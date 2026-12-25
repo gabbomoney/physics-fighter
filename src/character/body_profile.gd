@@ -30,6 +30,11 @@ const MASS_FRACTION: Array[float] = [
 @export var total_mass := 78.0        ## kg
 @export var scale := 1.0              ## Uniform size scale (1 = 1.81 m tall).
 @export var strength := 1.0           ## Per-character muscle multiplier.
+@export var look := &""             ## CharacterLook id; empty = neutral mannequin.
+@export var power := 1.0              ## Damage multiplier.
+@export var quickness := 1.0          ## Arm speed multiplier.
+@export var toughness := 1.0          ## Divides damage and shock received.
+@export var wind := 1.0               ## Stamina recovery multiplier.
 @export var color := Color(0.62, 0.66, 0.72)
 @export var accent := Color(0.30, 0.46, 0.68)
 

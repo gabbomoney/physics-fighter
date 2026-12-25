@@ -1,7 +1,13 @@
-# Physics Fighter: base fisica
+# Physics Fighter
 
-Sandbox di combattimento con ragdoll attivi. Godot 4.8, Jolt Physics, 3D con gioco su un piano (2.5D).
-Grafica volutamente provvisoria: manichini neutri, arena vuota.
+Gioco di combattimento 3D basato sulla fisica: i pugni non sono animazioni, li guidi tu. Godot 4.8, Jolt Physics.
+Si gioca offline, da soli, su telefono o computer.
+
+- **Due lottatori originali**: Nico Zolfo (veloce, fragile) e Bruno Cenere (lento, pesantissimo).
+- **Tre luoghi**: gabbia, ring, vicolo.
+- **Sfide senza fine**: ogni vittoria rende l'avversario più sveglio. Si vince al meglio dei tre round.
+- **Conta l'abilità**: chi schiva mentre l'altro carica il pugno guadagna un contrattacco molto più forte;
+  chi tira a caso resta senza fiato, e i suoi pugni diventano lenti e deboli.
 
 ## Gioca subito
 
@@ -32,15 +38,19 @@ Apri Godot, importa `project.godot`, premi F5. Oppure da terminale:
 | Schivata | **scorri** nell'area libera a destra, nella direzione voluta | Spazio + A/D/W/S |
 | Guardia | **tieni fermo** il dito nell'area libera a destra | Maiusc |
 | Camminare, abbassarsi | joystick a sinistra | A / D, S |
-| Ricomincia, pausa, rallentatore | pulsanti in alto | R, Esc, T |
-| Avversario: passivo, in guardia, attivo | pulsante in alto | O |
-| Pannello sviluppo | Pannello | F3 |
+| Pausa | II, in alto al centro | Esc |
 
 Le direzioni della schivata: indietro = arretri col busto, avanti = scatti dentro, giù = ti abbassi sotto
 il pugno, su = esci di lato dalla linea. Le diagonali combinano i due movimenti.
 
 Se colpisci da lontano il personaggio fa un affondo da solo. Uno scatto veloce diventa un pugno completo
 anche se alzi subito il dito. Tirando indietro il braccio prima di colpire, il colpo rientra ad arco.
+Trascinando dritto o verso l'alto miri alla testa, verso il basso al corpo.
+
+## Banco di prova per sviluppatori
+
+`scenes/playground.tscn` è l'arena neutra con pannello dei parametri (F3), strumenti di debug,
+rallentatore e avversario passivo. Il gioco vero parte da `scenes/main.tscn`.
 
 ## Test automatici
 

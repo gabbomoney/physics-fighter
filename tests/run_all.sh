@@ -6,8 +6,13 @@ cd "$(dirname "$0")/.." || exit 2
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 JOBS="${JOBS:-4}"
 export HZ="${HZ:-120}" QUALITY="${QUALITY:-1}"
-ALL="momentum stand push walk arm_tracking strikes guard_block knockdown fall_recover repeated_hits chaos quality touch desktop sparring solid reach dodge swipe"
+ALL="momentum stand push walk arm_tracking strikes guard_block knockdown fall_recover repeated_hits chaos quality touch desktop sparring solid reach dodge swipe guided counter ladder"
 OUT="$(mktemp -d)"
+# A script error would leave every process hanging, so check that things load first.
+CHECK="$(perl -e 'alarm 10; exec @ARGV' "$GODOT" --headless --path . res://tests/test_runner.tscn -- none 2>&1)"
+if ! grep -q "^Unknown scenario" <<< "$CHECK"; then
+  echo "Scripts do not load:"; grep -A1 "SCRIPT ERROR" <<< "$CHECK"; exit 2
+fi
 printf '%s\n' ${@:-$ALL} | xargs -P "$JOBS" -I{} sh -c \
   'perl -e "alarm 150; exec @ARGV" "$0" --headless --resolution 1280x720 --fixed-fps $HZ --path . res://tests/test_runner.tscn -- {} $QUALITY > "$1/{}.log" 2>&1' "$GODOT" "$OUT"
 FAILED=0

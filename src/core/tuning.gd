@@ -22,7 +22,7 @@ var arm_smoothing := 0.012   ## Low-pass time (s) on the drag. 0 = raw input.
 var arm_deadzone := 0.012    ## Metres of drag ignored right after the press.
 var arm_reach := 0.99        ## Fraction of the anatomical reach usable by the target.
 var depth_assist := 1.0      ## How strongly an extending hand aligns with the opponent in depth.
-var aim_assist := 0.65       ## How much a strike is drawn to the opponent's head or torso height.
+var aim_assist := 0.92       ## How much a strike is drawn to the opponent's head or torso height.
 var lunge := 1.0             ## Step-in that closes the distance while striking.
 # --- Combat ------------------------------------------------------------------
 var impact_multiplier := 1.0 ## 1 = pure solver impulse. >1 adds momentum-conserving extra.

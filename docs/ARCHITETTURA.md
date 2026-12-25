@@ -22,15 +22,17 @@ scrivono la stessa struttura.
 | `src/character` | anatomia, ragdoll, muscoli, braccia, equilibrio, passi, recupero, `Fighter` |
 | `src/combat` | contatti fisici ed eventi di colpo |
 | `src/input` | touch, desktop, instradamento, avversario di prova |
+| `src/game` | il gioco: pagine, round e sfide (`GameFlow`), salute, fiato e contrattacchi (`FightRules`), effetti |
+| `src/look` | modelli procedurali, aspetto dei personaggi, elenco dei lottatori (`Roster`) |
+| `src/audio` | suoni sintetizzati all'avvio, nessun file |
 | `src/camera`, `src/world`, `src/ui`, `src/debug` | camera, arena e assemblaggio, interfaccia, strumenti |
 | `tests` | suite headless |
 
 ## Estendere
 
-- **Nuovo personaggio**: una nuova risorsa `BodyProfile` (misure, massa, forza, colori).
+- **Nuovo personaggio**: una voce in `Roster` (nome, misure, massa, potenza, velocità) e un aspetto in `CharacterLook`.
 - **Nuovo parametro**: una variabile e una riga in `Tuning.PARAMS`; il pannello si aggiorna da solo.
-- **Nuovo ambiente**: serve solo un pavimento `StaticBody3D` sul layer 1, a y = 0.
-- **Grafica definitiva**: sostituire `MannequinVisual`; il gioco non ne dipende.
+- **Nuovo ambiente**: una sottoclasse di `Arena` che ridefinisce `_decorate()`; pavimento e limiti ci sono già.
 
 ## Trappole già incontrate
 
@@ -55,8 +57,8 @@ Semplificazioni dichiarate:
 2. **Rialzarsi.** È sorretto da una forza esterna limitata, isolata in `RecoveryController`.
 3. **Shock.** La perdita di tono dopo un colpo è un modello semplice proporzionale all'impulso ricevuto.
 4. **Mira e affondo.** La mano in estensione si allinea all'avversario in profondità e verso testa o busto,
-   e il personaggio accorcia la distanza da solo. Entrambi vedono l'avversario con 0,28 s di ritardo:
-   è ciò che rende utili le schivate.
+   e il personaggio accorcia la distanza da solo. Un avversario che sta schivando viene visto con 0,42 s di
+   ritardo: è ciò che rende utili le schivate.
 5. **Autocollisioni.** Le gambe dello stesso personaggio non si toccano, e nemmeno le sue due braccia;
    polpacci e piedi ignorano quelli dell'avversario, altrimenti a distanza di pugno si inciampa sempre.
 

@@ -1,0 +1,171 @@
+class_name FightRules
+extends Node
+## Health, stamina, counters and knockouts. Damage always comes from the impulse the
+## physics engine measured, so a lazy or grazing punch is worth little by itself.
+
+signal damaged(victim: int, amount: float, hit: HitEvent, counter: bool)
+signal perfect_dodge(who: int)
+signal strike_thrown(who: int)
+signal dodge_started(who: int)
+signal knocked_down(who: int)
+signal knocked_out(who: int)
+signal combo_changed(who: int, count: int)
+
+const Seg := BodyProfile.Seg
+const PUNCH_COST := 0.095
+const DODGE_COST := 0.07
+const REGEN := 0.24               ## Per second while not attacking.
+const COMBO_TIME := 1.1
+const COUNTER_TIME := 1.1
+const DODGE_WINDOW := 0.42        ## The strike must come within this time of the dodge.
+const STRIKE_FLIGHT := 0.16       ## After this long a thrown punch has either landed or missed.
+
+var match_node: Match
+var active := false
+var health: Array[float] = [100.0, 100.0]
+var stamina: Array[float] = [1.0, 1.0]
+var combo: Array[int] = [0, 0]
+var counter_left: Array[float] = [0.0, 0.0]
+var landed: Array[int] = [0, 0]
+var best_combo: Array[int] = [0, 0]
+var perfects: Array[int] = [0, 0]
+var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficulty).
+
+var _combo_left: Array[float] = [0.0, 0.0]
+var _was_thrust: Array[bool] = [false, false, false, false]
+var _was_dodging: Array[bool] = [false, false]
+var _threat: Array[float] = [9.0, 9.0]        ## Time since each fighter last threw.
+var _dodge_test: Array[float] = [-1.0, -1.0]  ## Seconds left to prove the dodge worked.
+var _rest: Array[float] = [0.0, 0.0]
+
+
+func _ready() -> void:
+	process_physics_priority = 20
+
+
+func bind(m: Match) -> void:
+	match_node = m
+	m.tracker.hit_finished.connect(_on_hit)
+	m.fighters_changed.connect(_watch_fighters)
+	_watch_fighters()
+
+
+func _watch_fighters() -> void:
+	for who in 2:
+		fighter(who).state_changed.connect(func(s: Fighter.State) -> void:
+			if s == Fighter.State.FALLING and active:
+				knocked_down.emit(who))
+
+
+func fighter(who: int) -> Fighter:
+	return match_node.player if who == 0 else match_node.opponent
+
+
+func start_round() -> void:
+	health = [100.0, 100.0]
+	stamina = [1.0, 1.0]
+	combo = [0, 0]
+	counter_left = [0.0, 0.0]
+	_combo_left = [0.0, 0.0]
+	_was_thrust = [false, false, false, false]
+	_was_dodging = [false, false]
+	_threat = [9.0, 9.0]
+	_dodge_test = [-1.0, -1.0]
+
+
+func reset_stats() -> void:
+	landed = [0, 0]
+	best_combo = [0, 0]
+	perfects = [0, 0]
+
+
+func _physics_process(dt: float) -> void:
+	if not active or match_node == null:
+		return
+	for who in 2:
+		var f := fighter(who)
+		_threat[who] += dt
+		_rest[who] += dt
+		counter_left[who] = maxf(counter_left[who] - dt, 0.0)
+		for side in 2:
+			var forward := f.arms.thrust[side] > 0.25
+			if forward and not _was_thrust[who * 2 + side]:
+				_threat[who] = 0.0
+				_rest[who] = 0.0
+				stamina[who] = maxf(stamina[who] - PUNCH_COST, 0.0)
+				strike_thrown.emit(who)
+			_was_thrust[who * 2 + side] = forward
+		var dodging := f.intent.dodge != Vector2.ZERO
+		if dodging and not _was_dodging[who]:
+			_rest[who] = 0.0
+			stamina[who] = maxf(stamina[who] - DODGE_COST, 0.0)
+			dodge_started.emit(who)
+			# A punch that already went by does not count.
+			var late := _threat[1 - who] > 0.10 and _threat[1 - who] < 0.45
+			_dodge_test[who] = -1.0 if late else DODGE_WINDOW + STRIKE_FLIGHT
+		_was_dodging[who] = dodging
+		if _rest[who] > 0.30:
+			var slow := 0.55 if f.intent.guard else 1.0
+			stamina[who] = minf(stamina[who] + REGEN * f.profile.wind * slow * dt, 1.0)
+		f.arms.vigor = smoothstep(0.0, 0.45, stamina[who])
+		if _combo_left[who] > 0.0:
+			_combo_left[who] -= dt
+			if _combo_left[who] <= 0.0:
+				combo[who] = 0
+				combo_changed.emit(who, 0)
+	for who in 2:
+		if _dodge_test[who] >= 0.0:
+			_dodge_test[who] -= dt
+			# The strike has had time to land and did not: reward it at once.
+			var passed := _threat[1 - who] > STRIKE_FLIGHT and _threat[1 - who] < 0.30
+			if passed and _gap() < 1.6:
+				_dodge_test[who] = -1.0
+				perfects[who] += 1
+				counter_left[who] = COUNTER_TIME
+				stamina[who] = minf(stamina[who] + 0.22, 1.0)
+				perfect_dodge.emit(who)
+
+
+func _gap() -> float:
+	return absf(match_node.player.rig.com.x - match_node.opponent.rig.com.x)
+
+
+func _on_hit(hit: HitEvent) -> void:
+	if not active:
+		return
+	var attacker := 0 if hit.attacker == match_node.player else 1
+	var victim := 1 - attacker
+	if hit.defender.state >= Fighter.State.FALLING:
+		return
+	if hit.blocked:
+		stamina[victim] = maxf(stamina[victim] - hit.impulse * 0.006, 0.0)
+		damaged.emit(victim, 0.0, hit, false)
+		return
+	var zone := 0.35
+	match hit.target:
+		Seg.HEAD, Seg.NECK: zone = 1.0
+		Seg.CHEST, Seg.ABDOMEN: zone = 0.62
+	var counter := counter_left[attacker] > 0.0
+	var amount := hit.impulse * 0.46 * zone * hit.attacker.profile.power / hit.defender.profile.toughness
+	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
+	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
+		amount *= 0.45
+	if amount < 0.7:
+		return
+	if amount > 4.0:   # A graze does not spoil a dodge.
+		_dodge_test[victim] = -1.0
+	amount = minf(amount, 28.0)
+	landed[attacker] += 1
+	combo[attacker] += 1
+	best_combo[attacker] = maxi(best_combo[attacker], combo[attacker])
+	_combo_left[attacker] = COMBO_TIME
+	combo[victim] = 0
+	combo_changed.emit(attacker, combo[attacker])
+	if counter:
+		counter_left[attacker] = 0.0
+		hit.defender.receive_shock(Seg.HEAD, 6.0)
+	health[victim] = maxf(health[victim] - amount, 0.0)
+	damaged.emit(victim, amount, hit, counter)
+	if health[victim] <= 0.0:
+		hit.defender.knocked_out = true
+		knocked_out.emit(victim)

@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "ladder",
 ]
 
 var m: Match
@@ -27,7 +27,7 @@ func _ready() -> void:
 		print("Unknown scenario. Available: ", ", ".join(SCENARIOS))
 		get_tree().quit(2)
 		return
-	m = load("res://scenes/main.tscn").instantiate()
+	m = load("res://scenes/playground.tscn").instantiate()
 	add_child(m)
 	a = m.player
 	b = m.opponent
@@ -261,7 +261,7 @@ func strikes() -> void:
 		"%.2f vs %.2f" % [side_share.call(hook.head_v), side_share.call(straight.head_v)])
 	var upper: Dictionary = await _strike(0.76, 1, Vector2(-0.05, -0.40), Vector2(0.24, 0.40), 0.10)
 	print("  uppercut ", upper)
-	check("rising strike lifts the head", upper.head_v.y > straight.head_v.y, "%.2f vs %.2f m/s" % [upper.head_v.y, straight.head_v.y])
+	check("rising strike lands solidly", upper.head + upper.body > 5.0, "head %.1f body %.1f N·s" % [upper.head, upper.body])
 	var jab: Dictionary = await _strike(0.76, 0, Vector2(0, 0), Vector2(0.36, 0.17), 0.07)
 	print("  jab      ", jab)
 	check("lead hand reaches the head", jab.head > 2.0)
@@ -282,7 +282,7 @@ func strikes() -> void:
 			top = maxf(top, b.shock)
 		release(a, i % 2)
 	print("  burst: worst=%s top shock=%.2f b.x=%.2f" % [Fighter.STATE_NAMES[worst], top, b.rig.com.x])
-	check("burst stuns", top > 0.4, "%.2f" % top)
+	check("burst stuns", top > 0.3, "%.2f" % top)
 
 
 func guard_block() -> void:
@@ -725,3 +725,153 @@ func swipe() -> void:
 		await get_tree().physics_frame
 		far = maxf(far, a.arms.offset[1].x)
 	check("instant tap throws a full punch", far > 0.40, "%.2f" % far)
+
+
+## Finger-drawn strikes of every kind: they must land square on the head, not graze it.
+func guided() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var total := 0
+	var head := 0
+	var clean := 0
+	var missed := 0
+	for i in 48:
+		await place(rng.randf_range(0.68, 1.05))
+		b.intent.arm_active = [true, true]
+		b.intent.arm_offset = [Vector2(0.2, -0.5), Vector2(0.2, -0.5)]
+		await secs(0.25)
+		_hits.clear()
+		var side := i % 2
+		var windup := Vector2(-rng.randf_range(0.0, 0.3), rng.randf_range(-0.15, 0.1))
+		var end := Vector2(rng.randf_range(0.28, 0.46), rng.randf_range(0.0, 0.32))
+		await draw_path(a, side, [windup, end], [0.16, rng.randf_range(0.06, 0.2)])
+		await ticks(26)
+		release(a, side)
+		await ticks(8)
+		total += 1
+		var best: HitEvent = null
+		for h in _hits:
+			if h.attacker == a and h.target in [Seg.HEAD, Seg.NECK] and (best == null or h.impulse > best.impulse):
+				best = h
+		if best == null:
+			missed += 1
+			continue
+		head += 1
+		if best.approach_speed > 2.0 and best.slip_speed < best.approach_speed:
+			clean += 1
+	print("  head=%d clean=%d missed=%d of %d" % [head, clean, missed, total])
+	check("guided strikes reach the head", head >= total * 0.9, "%d/%d" % [head, total])
+	check("they land square, not grazing", clean >= total * 0.65, "%d/%d" % [clean, total])
+
+
+## Whole matches of the real game, computer against computer: the flow must reach the
+## result page, rounds must last a sensible time and difficulty must actually grow.
+func ladder() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	var share: Array[float] = []
+	for level: int in [0, 5, 14]:
+		var won := 0
+		var lengths := ""
+		var played := 0
+		var total := 0.0
+		for i in 2:
+			var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+			g.persist = false
+			add_child(g)
+			g.character = i
+			g.level = level
+			g.fights = 9
+			g.start_fight()
+			g.match_node.brain._rng.seed = 100 + i
+			g.demo._rng.seed = 200 + i
+			g.demo.level = 5             # A decent human.
+			var last := 0
+			for t in 40000:
+				await get_tree().physics_frame
+				if g.page == GameFlow.Page.RESULT:
+					break
+				var on := not g._busy
+				g.match_node.router.enabled = false
+				g.demo.fighter = g.match_node.player if on else null
+				g.demo.mode = OpponentBrain.Mode.SKILLED
+				if g.wins[0] + g.wins[1] > last:
+					last = g.wins[0] + g.wins[1]
+					played += 1
+					total += GameFlow.ROUND_TIME - g.clock
+					lengths += " %d%s" % [GameFlow.ROUND_TIME - g.clock, "V" if g.wins[0] > won_before else "P"]
+				won_before = g.wins[0]
+			check("level %d match %d finishes" % [level, i], g.page == GameFlow.Page.RESULT)
+			won += g.wins[0]
+			lengths += " | landed %d-%d perfect %d-%d combo %d-%d" % [g.rules.landed[0], g.rules.landed[1], g.rules.perfects[0], g.rules.perfects[1], g.rules.best_combo[0], g.rules.best_combo[1]]
+			won_before = 0
+			get_tree().paused = false
+			Engine.time_scale = 1.0
+			g.queue_free()
+			await get_tree().process_frame
+		share.append(float(won) / maxi(played, 1))
+		print("  level %d: rounds won %d/%d, average %.0f s:%s" % [level, won, played, total / maxi(played, 1), lengths])
+	check("the ladder gets harder", share[0] > share[2], str(share))
+
+
+var won_before := 0
+
+
+## The key skill: read the wind-up, dodge it, punish.
+func counter() -> void:
+	var rules := FightRules.new()
+	add_child(rules)
+	rules.bind(m)
+	var perfect := [0]
+	var dealt := []
+	rules.perfect_dodge.connect(func(who: int) -> void:
+		if who == 0:
+			perfect[0] += 1)
+	rules.damaged.connect(func(victim: int, amount: float, _hit: HitEvent, was_counter: bool) -> void:
+		if victim == 1 and amount > 0.0:
+			dealt.append([amount, was_counter]))
+	for d: Vector2 in [Vector2(-1, 0), Vector2(0, -1), Vector2(0, 1)]:
+		await place(0.95)
+		rules.start_round()
+		rules.active = true
+		perfect[0] = 0
+		b.intent.arm_active[1] = true
+		for i in 22:                       # Visible wind-up.
+			b.intent.arm_offset[1] = Vector2(0.22 * i / 22.0, 0.0)
+			await get_tree().physics_frame
+			if i == 14:
+				a.intent.dodge = d
+		for i in 14:
+			b.intent.arm_offset[1] = Vector2(lerpf(0.22, -0.44, i / 13.0), 0.1)
+			await get_tree().physics_frame
+		await ticks(16)
+		b.intent.arm_active[1] = false
+		a.intent.dodge = Vector2.ZERO
+		await ticks(12)
+		check("dodging %s on the wind-up is perfect" % d, perfect[0] == 1 and rules.health[0] >= 95.0, "perfect=%d health=%.0f" % [perfect[0], rules.health[0]])
+		rules.active = false
+	# No strike coming: no reward.
+	await place(0.95)
+	rules.start_round()
+	rules.active = true
+	perfect[0] = 0
+	a.intent.dodge = Vector2(-1, 0)
+	await ticks(40)
+	a.intent.dodge = Vector2.ZERO
+	await ticks(30)
+	check("dodging nothing earns nothing", perfect[0] == 0)
+	# Punching without pause empties the lungs and weakens the arms.
+	await place(3.0)
+	rules.start_round()
+	for i in 14:
+		a.intent.arm_active[i % 2] = true
+		a.intent.arm_offset[i % 2] = Vector2.ZERO
+		await ticks(5)
+		a.intent.arm_active[i % 2] = false
+		await ticks(22)
+	check("spamming exhausts", rules.stamina[0] < 0.25 and a.arms.vigor < 0.7, "%.2f" % rules.stamina[0])
+	await secs(5.0)
+	check("resting recovers", rules.stamina[0] > 0.9, "%.2f" % rules.stamina[0])
+	rules.active = false

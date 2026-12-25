@@ -1,0 +1,60 @@
+class_name Style
+extends RefCounted
+## Shared look of menus and HUD: fight poster, cream and red on near-black.
+
+const INK := Color("14120f")
+const CREAM := Color("f3ead6")
+const RED := Color("e2452b")
+const BLUE := Color("3f7fe0")
+const GOLD := Color("f2b632")
+const DIM := Color(0.95, 0.92, 0.84, 0.62)
+
+static var _display: FontVariation
+
+
+## Heavy slanted face built from the default font: no font files to ship.
+static func display_font() -> Font:
+	if _display == null:
+		_display = FontVariation.new()
+		_display.base_font = ThemeDB.fallback_font
+		_display.variation_embolden = 1.15
+		_display.variation_transform = Transform2D(Vector2(1, 0), Vector2(0.20, 1), Vector2.ZERO)
+		_display.spacing_glyph = 1
+	return _display
+
+
+static func text(content: String, size: int, color := CREAM, display := false) -> Label:
+	var l := Label.new()
+	l.text = content
+	l.add_theme_font_size_override(&"font_size", size)
+	l.add_theme_color_override(&"font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if display:
+		l.add_theme_font_override(&"font", display_font())
+	return l
+
+
+static func button(content: String, action: Callable, primary := false, size := 30) -> Button:
+	var b := Button.new()
+	b.text = content
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override(&"font", display_font())
+	b.add_theme_font_size_override(&"font_size", size)
+	var fg := INK if primary else CREAM
+	for state: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
+		b.add_theme_color_override(state, fg)
+	for state: StringName in [&"normal", &"hover", &"pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = CREAM if primary else Color(0.08, 0.07, 0.06, 0.78)
+		if state == &"hover":
+			box.bg_color = box.bg_color.lightened(0.10)
+		elif state == &"pressed":
+			box.bg_color = RED
+		box.skew = Vector2(0.12, 0)
+		box.content_margin_left = 34
+		box.content_margin_right = 34
+		box.content_margin_top = 12
+		box.content_margin_bottom = 12
+		b.add_theme_stylebox_override(state, box)
+	b.pressed.connect(action)
+	return b

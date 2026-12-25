@@ -4,6 +4,7 @@ extends Node
 ## the fighters are simulated. Gameplay code never knows which device was used.
 
 var player: Fighter
+var enabled := true            ## Off during menus and between rounds.
 var touch: TouchInput
 var desktop: DesktopInput
 
@@ -22,6 +23,8 @@ func _physics_process(_dt: float) -> void:
 	if player == null:
 		return
 	var intent := player.intent
+	if not enabled:
+		return
 	intent.move = (desktop.move() + touch.stick).clamp(-Vector2.ONE, Vector2.ONE)
 	intent.guard = Input.is_action_pressed(&"guard") or touch.guard
 	intent.dodge = touch.dodge

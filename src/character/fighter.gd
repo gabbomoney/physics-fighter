@@ -19,6 +19,8 @@ const SHOCK_RECOVERY := 0.42          ## Muscle control regained per second.
 @export_range(0, 1) var team := 0
 @export var spawn_x := -0.6
 @export var auto_recover := true
+## Knocked out: the legs stay gone until the next reset.
+var knocked_out := false
 
 var intent := FighterIntent.new()
 var opponent: Fighter
@@ -79,6 +81,8 @@ func facing_basis() -> Basis:
 func reset() -> void:
 	var foe_x := opponent.spawn_x if opponent else spawn_x + (1.0 if team == 0 else -1.0)
 	facing_yaw = 0.0 if foe_x >= spawn_x else PI
+	knocked_out = false
+	arms.vigor = 1.0
 	shock = 0.0
 	leg_shock = 0.0
 	_crouch = 0.0
@@ -254,7 +258,7 @@ func _guard_tuck() -> float:
 
 func _update_arms(dt: float) -> void:
 	var foe := opponent.rig if opponent and opponent.state < State.FALLING else null
-	arms.update(dt, intent, facing_basis(), foe)
+	arms.update(dt, intent, facing_basis(), foe, opponent != null and opponent._dodge.length() > 0.2)
 
 
 ## Striking from too far steps in; it never pushes past punching distance.
@@ -339,7 +343,7 @@ func _update_state() -> void:
 			if _state_time > 0.5 and rig.com_vel.length() < 0.35:
 				_set_state(State.DOWN)
 		State.DOWN:
-			if auto_recover and _state_time > 0.9 and shock < 0.45 and Tuning.balance_strength > 0.05:
+			if auto_recover and not knocked_out and _state_time > 0.9 and shock < 0.45 and Tuning.balance_strength > 0.05:
 				recovery.begin()
 				_set_state(State.RISING)
 		State.RISING:
@@ -357,7 +361,7 @@ func _set_state(next: State) -> void:
 
 ## 0 = legs hold, 1 = legs gone. Only a badly stunned fighter gets here.
 func _buckle() -> float:
-	return smoothstep(0.62, 0.95, shock)
+	return 1.0 if knocked_out else smoothstep(0.62, 0.95, shock)
 
 
 func _update_tone(dt: float) -> void:
@@ -381,7 +385,7 @@ func _update_tone(dt: float) -> void:
 
 ## Called by the combat system with the impulse (N·s) a segment really received.
 func receive_shock(seg: int, impulse: float) -> void:
-	var gain := Tuning.shock_sensitivity / Tuning.body_mass
+	var gain := Tuning.shock_sensitivity / Tuning.body_mass / profile.toughness
 	if arms.is_guarding(0) and arms.is_guarding(1):
 		gain *= 0.5   # Chin tucked, neck braced: what slips through hurts less.
 	match seg:

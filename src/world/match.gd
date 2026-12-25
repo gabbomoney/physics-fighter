@@ -1,13 +1,17 @@
 class_name Match
 extends Node3D
-## Physics playground: assembles arena, fighters, input, camera, combat and UI.
-## Holds no gameplay rules, so other modes can reuse the same pieces.
+## Assembles arena, fighters, input, camera and combat. Holds no rules: the real game
+## (GameFlow) and the developer playground both drive this same object.
+
+signal fighters_changed
 
 const SLOW_MOTION := 0.2
 
 @export var player_profile: BodyProfile
 @export var opponent_profile: BodyProfile
 @export var start_distance := 1.35
+@export var arena_id: StringName = &""
+@export var dev_ui := true          ## Playground buttons, shortcuts and tuning panel.
 
 var player: Fighter
 var opponent: Fighter
@@ -16,48 +20,75 @@ var router: InputRouter
 var tracker: ImpactTracker
 var camera: FightCamera
 var overlay: DebugOverlay
+var arena: Arena
 var ui: GameUI
+var _world: Node3D
+var _blobs: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var world := Node3D.new()
-	world.name = "World"
-	world.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(world)
-	world.add_child(Arena.new())
+	_world = Node3D.new()
+	_world.name = "World"
+	_world.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_world)
+	set_arena(arena_id)
+	router = InputRouter.new()
+	router.name = "InputRouter"
+	_world.add_child(router)
+	brain = OpponentBrain.new()
+	brain.name = "OpponentBrain"
+	_world.add_child(brain)
+	tracker = ImpactTracker.new()
+	tracker.name = "ImpactTracker"
+	_world.add_child(tracker)
+	camera = FightCamera.new()
+	camera.name = "FightCamera"
+	add_child(camera)
 	if opponent_profile == null:
 		opponent_profile = BodyProfile.new()
 		opponent_profile.color = Color(0.70, 0.66, 0.60)
 		opponent_profile.accent = Color(0.68, 0.38, 0.28)
-	player = _spawn(world, "Player", player_profile if player_profile else BodyProfile.new(), 0, -start_distance * 0.5)
-	opponent = _spawn(world, "Opponent", opponent_profile, 1, start_distance * 0.5)
+	overlay = DebugOverlay.new()
+	overlay.name = "DebugOverlay"
+	overlay.tracker = tracker
+	add_child(overlay)
+	set_fighters(player_profile if player_profile else BodyProfile.new(), opponent_profile)
+	if dev_ui:
+		_build_ui()
+
+
+func set_arena(id: StringName) -> void:
+	if arena:
+		arena.queue_free()
+	arena_id = id
+	arena = Arena.create(id)
+	arena.name = "Arena"
+	_world.add_child(arena)
+
+
+func set_fighters(first: BodyProfile, second: BodyProfile) -> void:
+	for old: Fighter in [player, opponent]:
+		if old:
+			_world.remove_child(old)
+			old.queue_free()
+	for blob in _blobs:
+		blob.queue_free()
+	_blobs.clear()
+	player_profile = first
+	opponent_profile = second
+	player = _spawn("Player", first, 0, -start_distance * 0.5, Style.BLUE)
+	opponent = _spawn("Opponent", second, 1, start_distance * 0.5, Style.RED)
 	player.opponent = opponent
 	opponent.opponent = player
 	_untangle_feet()
-
-	router = InputRouter.new()
-	router.name = "InputRouter"
 	router.player = player
-	world.add_child(router)
-	brain = OpponentBrain.new()
-	brain.name = "OpponentBrain"
 	brain.fighter = opponent
-	world.add_child(brain)
-	tracker = ImpactTracker.new()
-	tracker.name = "ImpactTracker"
 	tracker.fighters = [player, opponent]
-	world.add_child(tracker)
-	camera = FightCamera.new()
-	camera.name = "FightCamera"
+	tracker.clear()
 	camera.fighters = [player, opponent]
-	add_child(camera)
-	overlay = DebugOverlay.new()
-	overlay.name = "DebugOverlay"
 	overlay.fighters = [player, opponent]
-	overlay.tracker = tracker
-	add_child(overlay)
-	_build_ui()
+	fighters_changed.emit()
 
 
 ## At punching range the stances overlap. Without a real "watch your feet" behaviour
@@ -70,15 +101,35 @@ func _untangle_feet() -> void:
 			opponent.rig.bodies[theirs].add_collision_exception_with(player.rig.bodies[mine])
 
 
-func _spawn(parent: Node, fighter_name: String, profile: BodyProfile, team: int, x: float) -> Fighter:
+func _spawn(fighter_name: String, profile: BodyProfile, team: int, x: float, corner: Color) -> Fighter:
 	var f := Fighter.new()
 	f.name = fighter_name
 	f.profile = profile
 	f.team = team
 	f.spawn_x = x
-	parent.add_child(f)
-	MannequinVisual.dress(f)
+	_world.add_child(f)
+	CharacterLook.dress(f, corner)
+	var blob := MeshInstance3D.new()
+	blob.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	blob.mesh = MeshKit.cylinder(0.42, 0.42, 0.002, 24)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0, 0, 0, 0.30)
+	blob.material_override = m
+	_world.add_child(blob)
+	_blobs.append(blob)
 	return f
+
+
+## Cheap contact shadow; the only one on phones.
+func _process(_dt: float) -> void:
+	var i := 0
+	for f: Fighter in [player, opponent]:
+		var p := f.rig.bodies[BodyProfile.Seg.PELVIS].get_global_transform_interpolated().origin
+		_blobs[i].position = Vector3(p.x, 0.010 + i * 0.001, p.z)
+		_blobs[i].scale = Vector3(1.0, 1.0, 0.62)
+		i += 1
 
 
 func _build_ui() -> void:
@@ -111,7 +162,8 @@ func toggle_pause() -> void:
 	var on := not get_tree().paused
 	router.release_all()
 	get_tree().paused = on
-	ui.set_paused(on)
+	if ui:
+		ui.set_paused(on)
 
 
 func toggle_slow_motion() -> void:
@@ -126,7 +178,7 @@ func cycle_opponent() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.pressed or event.echo:
+	if not dev_ui or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
 		KEY_R: reset()
@@ -138,5 +190,5 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED and is_inside_tree() and not get_tree().paused:
+	if dev_ui and what == NOTIFICATION_APPLICATION_PAUSED and is_inside_tree() and not get_tree().paused:
 		toggle_pause()

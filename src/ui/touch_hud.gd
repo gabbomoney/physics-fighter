@@ -2,11 +2,12 @@ class_name TouchHud
 extends Control
 ## Draws the touch controls. Purely visual: TouchInput owns layout and state.
 
-const LINE := Color(1, 1, 1, 0.55)
-const FILL := Color(1, 1, 1, 0.07)
-const FILL_ON := Color(1, 1, 1, 0.24)
+const LINE := Color(1, 1, 1, 0.85)
+const FILL := Color(0.08, 0.07, 0.06, 0.34)
+const FILL_ON := Color(0.89, 0.27, 0.17, 0.72)
 
 var touch: TouchInput
+var show_caption := true
 var _font: Font
 
 
@@ -46,9 +47,10 @@ func _draw() -> void:
 ## the finger gets immediate feedback.
 func _draw_free_area() -> void:
 	var view := get_viewport_rect().size
-	var caption := "Scorri: schiva     Tieni: guardia"
+	var caption := "Scorri: schiva     Tieni: guardia" if show_caption else ""
 	var w := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_CENTER, -1, 19).x
-	draw_string(_font, Vector2(view.x * 0.78 - w * 0.5, view.y * 0.52), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1, 1, 1, 0.38))
+	draw_string_outline(_font, Vector2(view.x * 0.78 - w * 0.5, view.y * 0.52), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, 6, Color(0.08, 0.07, 0.06, 0.7))
+	draw_string(_font, Vector2(view.x * 0.78 - w * 0.5, view.y * 0.52), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1, 1, 1, 0.75))
 	for i: int in touch.fingers:
 		var f: Dictionary = touch.fingers[i]
 		if f.role != TouchInput.Role.FREE:
