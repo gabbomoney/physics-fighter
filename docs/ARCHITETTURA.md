@@ -1,0 +1,73 @@
+# Architettura
+
+## Flusso di un tick fisico
+
+    InputRouter / OpponentBrain  ->  FighterIntent  ->  Fighter
+      1. RagdollRig.sense()          legge lo stato simulato, una volta sola
+      2. BalanceController.sense()   appoggi, punto di cattura
+      3. StepController              quale piede muovere e dove
+      4. ArmController               trascinamento -> bersaglio mano -> IK -> bersagli dei giunti
+      5. BalanceController.update()  forza a terra possibile -> busto (+) e piedi (-)
+      6. MuscleController.apply()    molle con coppia massima, risolte dentro Jolt
+    ImpactTracker (dopo)             legge i contatti veri -> HitEvent, shock
+
+`FighterIntent` è l'unico punto di contatto fra input e gioco: touch, mouse, IA e in futuro la rete
+scrivono la stessa struttura.
+
+## Cartelle
+
+| Cartella | Contenuto |
+|---|---|
+| `src/core` | `Tuning` (tutti i parametri), `Platform` (qualità, area sicura, scala del touch) |
+| `src/character` | anatomia, ragdoll, muscoli, braccia, equilibrio, passi, recupero, `Fighter` |
+| `src/combat` | contatti fisici ed eventi di colpo |
+| `src/input` | touch, desktop, instradamento, avversario di prova |
+| `src/camera`, `src/world`, `src/ui`, `src/debug` | camera, arena e assemblaggio, interfaccia, strumenti |
+| `tests` | suite headless |
+
+## Estendere
+
+- **Nuovo personaggio**: una nuova risorsa `BodyProfile` (misure, massa, forza, colori).
+- **Nuovo parametro**: una variabile e una riga in `Tuning.PARAMS`; il pannello si aggiorna da solo.
+- **Nuovo ambiente**: serve solo un pavimento `StaticBody3D` sul layer 1, a y = 0.
+- **Grafica definitiva**: sostituire `MannequinVisual`; il gioco non ne dipende.
+
+## Trappole già incontrate
+
+- I limiti angolari dei giunti 6DOF in Godot hanno il segno opposto a quello naturale.
+- Le maschere di collisione devono essere **simmetriche**: se solo uno dei due corpi vede l'altro, il
+  motore gli dà massa infinita e crea quantità di moto dal nulla.
+- L'impulso di contatto riportato dal motore ignora il braccio dietro il pugno: vedi `ImpactTracker`.
+
+## Cosa è fisica e cosa è assistito
+
+Fisica pura: traiettorie dei colpi, impatti, trasmissione attraverso i giunti, parate, cadute, passi.
+In assenza di gravità la quantità di moto si conserva esattamente (test `momentum`).
+
+Semplificazioni dichiarate:
+
+1. **Gambe.** La forza di sostegno va direttamente fra piedi e busto (uguale e contraria, limitata da
+   contatto, attrito e suola), non come coppia muscolare giunto per giunto.
+2. **Rialzarsi.** È sorretto da una forza esterna limitata, isolata in `RecoveryController`.
+3. **Shock.** La perdita di tono dopo un colpo è un modello semplice proporzionale all'impulso ricevuto.
+4. **Profondità.** L'allineamento laterale della mano è automatico (parametro "Assistenza profondità").
+5. **Autocollisioni.** Le gambe dello stesso personaggio non si toccano, e nemmeno le sue due braccia;
+   polpacci e piedi ignorano quelli dell'avversario, altrimenti a distanza di pugno si inciampa sempre.
+
+## Limiti noti
+
+- Mai provato su un telefono vero: il touch è verificato con eventi multitouch sintetici.
+- La camminata raggiunge circa il 70-80% della velocità impostata in avanti, meno all'indietro.
+- Con parametri estremi (forza braccia x3, smorzamento 0,1, massa 0,5) i giunti possono aprirsi
+  visibilmente; ai valori base lo scarto resta sotto 5 cm anche con input casuali violenti.
+- Non ci si può girare di spalle o spostare in profondità di proposito.
+
+## Taratura: da dove partire
+
+| Sensazione voluta | Parametri |
+|---|---|
+| Colpi più pesanti | Moltiplicatore impatto 1,3-1,6 |
+| KO più facili o più difficili | Sensibilità allo shock |
+| Personaggi più barcollanti | Forza equilibrio 0,7-0,8 |
+| Braccia più pesanti | Forza braccia 0,7, Velocità braccia 9 |
+| Telefono meno potente | Qualità fisica 0 (90 Hz, senza ombre) |

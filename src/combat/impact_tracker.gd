@@ -1,0 +1,139 @@
+class_name ImpactTracker
+extends Node
+## Reads the contacts the physics solver produced between fighters and turns them
+## into HitEvents. It never decides a reaction: bodies are already moving because
+## of the solver. Its only effects are the optional impact multiplier (equal and
+## opposite impulse) and telling the defender how hard it was hit (muscle shock).
+
+signal hit_started(hit: HitEvent)
+signal hit_finished(hit: HitEvent)
+
+const MIN_SPEED := 0.9         ## Below this closing speed a contact is just a push.
+const WINDOW := 0.07           ## Seconds during which one strike accumulates impulse.
+const REARM := 0.10            ## Seconds without contact before the same pair can hit again.
+
+var fighters: Array[Fighter] = []
+var last_hit: HitEvent
+var _active := {}              ## key -> HitEvent (null when it is only a push)
+var _last_seen := {}           ## key -> time of last contact
+var _time := 0.0
+
+
+func _ready() -> void:
+	process_physics_priority = 10  # After both fighters refreshed their state.
+
+
+func clear() -> void:
+	_active.clear()
+	_last_seen.clear()
+	last_hit = null
+
+
+func _physics_process(dt: float) -> void:
+	_time += dt
+	for f in fighters:
+		for first: int in [BodyProfile.Seg.UPPER_ARM_L, BodyProfile.Seg.UPPER_ARM_R]:
+			_scan_arm(f, first, dt)
+	for key: int in _last_seen.keys():
+		var hit: HitEvent = _active[key]
+		if hit and hit.age >= 0.0:
+			hit.age += dt
+			if hit.age > WINDOW:
+				hit.age = -1.0
+				hit_finished.emit(hit)
+		if _time - _last_seen[key] > REARM:
+			_last_seen.erase(key)
+			_active.erase(key)
+
+
+## Collects every contact of one arm (fist and forearm) before using them: a fist
+## touching head and neck together delivers its momentum once, shared between both.
+func _scan_arm(f: Fighter, first: int, dt: float) -> void:
+	var contacts: Array[Dictionary] = []
+	var reported_sum := 0.0
+	for seg: int in [first + 1, first + 2]:
+		var state := PhysicsServer3D.body_get_direct_state(f.rig.bodies[seg].get_rid())
+		for c in state.get_contact_count():
+			var other := state.get_contact_collider_object(c) as RigidBody3D
+			if other == null or not other.has_meta(&"segment"):
+				continue
+			var foe := other.get_parent().get_parent() as Fighter
+			if foe == null or foe == f:
+				continue
+			var target: int = other.get_meta(&"segment")
+			# Two arms touching would be reported from both sides: count it once.
+			if RagdollRig.is_striker(target) and _speed(f, seg) < _speed(foe, target):
+				continue
+			var normal := -state.get_contact_local_normal(c)
+			var reported := absf(state.get_contact_impulse(c).dot(normal))
+			reported_sum += reported
+			contacts.append({seg = seg, foe = foe, target = target, body = other, normal = normal,
+				point = state.get_contact_collider_position(c), reported = reported})
+	for contact in contacts:
+		var share: float = contact.reported / reported_sum if reported_sum > 1e-4 else 1.0 / contacts.size()
+		_use_contact(f, first, contact, share, dt)
+
+
+func _use_contact(f: Fighter, first: int, contact: Dictionary, share: float, dt: float) -> void:
+	var seg: int = contact.seg
+	var target: int = contact.target
+	var normal: Vector3 = contact.normal
+	var key := f.team * 4096 + seg * 64 + target
+	if not _last_seen.has(key):
+		_active[key] = _open(f, contact.foe, seg, target, contact.point, normal)
+	_last_seen[key] = _time
+	var hit: HitEvent = _active[key]
+	if hit == null or hit.age < 0.0:
+		return
+	# The engine reports the impulse two *isolated* bodies would exchange, ignoring
+	# the arm pushing behind the fist. What the whole arm lost in momentum during the
+	# tick is closer to the truth, so the larger of the two is used.
+	var lost := 0.0
+	for s in range(first, first + 3):
+		lost += (f.rig.prev_vel[s] - f.rig.vel[s]).dot(normal) * f.rig.masses[s]
+	var j := maxf(contact.reported, lost * share)
+	hit.impulse += j
+	hit.peak_force = maxf(hit.peak_force, j / dt)
+	_apply_multiplier(f, first, contact.body, contact.point, normal, j)
+	contact.foe.receive_shock(target, j * Tuning.impact_multiplier)
+
+
+## Adds (multiplier - 1) times the physical impulse to the target. The reaction goes
+## to the whole striking side of the attacker, so total momentum is unchanged and a
+## light fist is not catapulted away at high multipliers.
+func _apply_multiplier(f: Fighter, first: int, other: RigidBody3D, point: Vector3, normal: Vector3, j: float) -> void:
+	var extra := (Tuning.impact_multiplier - 1.0) * j
+	extra = clampf(extra, -0.5 * j, 4.0 * other.mass)
+	if absf(extra) < 0.001:
+		return
+	other.apply_impulse(normal * extra, point - other.global_position)
+	var chain: Array[int] = [first, first + 1, first + 2, BodyProfile.Seg.CHEST]
+	var mass := 0.0
+	for s in chain:
+		mass += f.rig.bodies[s].mass
+	for s in chain:
+		f.rig.bodies[s].apply_central_impulse(-normal * extra * f.rig.bodies[s].mass / mass)
+
+
+static func _speed(f: Fighter, seg: int) -> float:
+	return f.rig.prev_vel[seg].length_squared()
+
+
+func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, normal: Vector3) -> HitEvent:
+	var relative := f.rig.velocity_at(seg, point, true) - foe.rig.velocity_at(target, point, true)
+	var approach := relative.dot(normal)
+	if approach < MIN_SPEED:
+		return null
+	var hit := HitEvent.new()
+	hit.attacker = f
+	hit.defender = foe
+	hit.striker = seg
+	hit.target = target
+	hit.point = point
+	hit.normal = normal
+	hit.approach_speed = approach
+	hit.slip_speed = (relative - normal * approach).length()
+	hit.blocked = target >= BodyProfile.Seg.UPPER_ARM_L and target <= BodyProfile.Seg.HAND_R
+	last_hit = hit
+	hit_started.emit(hit)
+	return hit

@@ -1,0 +1,21 @@
+class_name FighterIntent
+extends RefCounted
+## What a controller (touch, keyboard/mouse, AI, network...) wants a fighter to do.
+## This is the only thing input layers and gameplay share.
+
+## x: walk (screen right = +1). y: +1 lean in, -1 crouch.
+var move := Vector2.ZERO
+var guard := false
+var dodge := false
+## Index 0 = left arm, 1 = right arm.
+var arm_active: Array[bool] = [false, false]
+## Hand displacement from its neutral position, in metres, screen axes (x right, y up).
+var arm_offset: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+
+
+func clear() -> void:
+	move = Vector2.ZERO
+	guard = false
+	dodge = false
+	arm_active = [false, false]
+	arm_offset = [Vector2.ZERO, Vector2.ZERO]
