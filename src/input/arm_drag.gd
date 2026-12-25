@@ -8,18 +8,26 @@ extends RefCounted
 const RANGE := Rect2(-0.46, -0.62, 0.92, 1.14)   ## Metres around neutral (x right, y up).
 
 var active := false
+var pulse := false              ## Set by a press until read once: no tap is ever lost.
 var offset := Vector2.ZERO
 var _travel := 0.0
 
 
 func press() -> void:
 	active = true
+	pulse = true
 	offset = Vector2.ZERO
 	_travel = 0.0
 
 
 func release() -> void:
 	active = false
+
+
+func consume_active() -> bool:
+	var result := active or pulse
+	pulse = false
+	return result
 
 
 ## delta: pointer motion in canvas pixels (y down, as delivered by events).

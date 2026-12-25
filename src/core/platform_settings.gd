@@ -7,7 +7,7 @@ signal quality_applied(ticks: int)
 ## timestep, so behaviour stays close between levels; higher = crisper contacts.
 const QUALITY_TICKS: Array[int] = [90, 120, 180]
 ## Finger travel (cm) that maps to one metre of hand travel at sensitivity 1.
-const FINGER_CM_PER_METRE := 5.0
+const FINGER_CM_PER_METRE := 3.8
 
 var is_mobile := false
 var show_touch_controls := false

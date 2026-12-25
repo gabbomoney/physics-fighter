@@ -11,6 +11,8 @@ const Seg := BodyProfile.Seg
 const Group := MuscleController.Group
 const STATE_NAMES: Array[String] = ["Stabile", "Sbilanciato", "In caduta", "A terra", "Si rialza"]
 
+const STRIKE_DISTANCE := 0.70         ## Pelvis to pelvis distance where fists land with power.
+const LANE_SLIP := 0.24               ## Metres a slip moves off the fighting line.
 const SHOCK_RECOVERY := 0.42          ## Muscle control regained per second.
 
 @export var profile: BodyProfile
@@ -27,6 +29,7 @@ var arms: ArmController
 var steps: StepController
 var balance: BalanceController
 var recovery: RecoveryController
+var footing: FootingController
 var facing_yaw := 0.0
 var torso_target := Basis.IDENTITY
 ## Loss of muscle control caused by impacts, 0..1. Decays over time.
@@ -37,7 +40,10 @@ var control_usec := 0.0               ## Smoothed cost of this controller per ti
 var _state_time := 0.0
 var _crouch := 0.0
 var _lean := 0.0
-var _dodge := 0.0
+var _dodge := Vector2.ZERO             ## Current dodge, fighter axes (forward, up).
+var _dash := 0.0                       ## Burst speed left from a dodge.
+var _was_dodging := false
+var _seen_gap := 1.0                   ## Distance as perceived, with a human delay.
 var _limp := 0.0
 var _walk := 0.0                       ## Walking speed after acceleration limits.
 
@@ -55,6 +61,7 @@ func _ready() -> void:
 	balance = BalanceController.new(rig)
 	steps = StepController.new(rig, balance)
 	recovery = RecoveryController.new(rig)
+	footing = FootingController.new(rig)
 	Tuning.changed.connect(func(param: StringName) -> void:
 		if param == &"body_mass":
 			rig.refresh_mass())
@@ -76,11 +83,13 @@ func reset() -> void:
 	leg_shock = 0.0
 	_crouch = 0.0
 	_lean = 0.0
-	_dodge = 0.0
+	_dodge = Vector2.ZERO
+	_dash = 0.0
 	_limp = 0.0
 	_walk = 0.0
 	intent.clear()
 	_place_in_stance()
+	_seen_gap = absf(opponent.spawn_x - spawn_x) if opponent else 1.0
 	arms.reset()
 	steps.reset()
 	balance.reset()
@@ -158,11 +167,12 @@ func _physics_process(dt: float) -> void:
 	_update_posture_inputs(dt)
 	var controlled := state == State.STABLE or state == State.STUMBLING
 	var walk_goal := intent.move.x * Tuning.move_speed * (1.0 - shock) if controlled else 0.0
-	_walk = move_toward(_walk, walk_goal, dt * 7.0)
-	var desired_vel := Vector3(_walk, 0, 0)
+	_walk = move_toward(_walk, walk_goal, dt * 14.0)
+	var desired_vel := Vector3(_walk + (_dash + _lunge_speed()) * facing_basis().x.x, 0, 0) if controlled else Vector3.ZERO
 
 	balance.sense(dt, steps, desired_vel)
-	steps.update(dt, facing_basis(), desired_vel, controlled)
+	footing.sense(dt, balance.supported, 1.0 - _buckle() if controlled else 0.0)
+	steps.update(dt, facing_basis(), desired_vel, controlled, footing.strength)
 	_update_state()
 	_update_tone(dt)
 	_update_spine()
@@ -183,23 +193,36 @@ func _physics_process(dt: float) -> void:
 # --- Intent -> posture -----------------------------------------------------------
 
 func _update_facing(dt: float) -> void:
-	if opponent and state == State.STABLE:
+	if opponent and state != State.FALLING and state != State.DOWN:
 		var dx := opponent.rig.pos[Seg.PELVIS].x - rig.pos[Seg.PELVIS].x
-		if absf(dx) > 0.25:
+		# Own movement is known at once; the opponent's only after the delay.
+		_seen_gap -= rig.com_vel.x * signf(dx) * dt
+		_seen_gap = lerpf(_seen_gap, absf(dx), 1.0 - exp(-dt / ArmController.PERCEPTION))
+		if absf(dx) > 0.15:
 			var wanted := 0.0 if dx > 0.0 else PI
-			facing_yaw = move_toward(facing_yaw, wanted, dt * 5.0)
+			facing_yaw = move_toward(facing_yaw, wanted, dt * 9.0)
 
 
 func _update_posture_inputs(dt: float) -> void:
 	var f := facing_basis().x.x
-	_dodge = move_toward(_dodge, 1.0 if intent.dodge else 0.0, dt / (0.10 if intent.dodge else 0.22))
-	var dodge_dir := signf(intent.move.x * f) if absf(intent.move.x) > 0.3 else -1.0
-	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + _dodge * 0.13
-	_crouch = lerpf(_crouch, crouch_goal, 1.0 - exp(-dt / 0.08))
+	var dodging := intent.dodge.length() > 0.1
+	var wanted := Vector2(intent.dodge.x * f, intent.dodge.y)
+	if dodging:
+		wanted /= maxf(absf(wanted.x), absf(wanted.y))   # Diagonals do both moves fully.
+	_dodge = _dodge.lerp(wanted, 1.0 - exp(-dt / (0.03 if dodging else 0.10)))
+	if dodging and not _was_dodging:
+		# Ducking gives a little ground, or the head would bump the opponent's gloves.
+		_dash = wanted.x * 4.0 - maxf(-wanted.y, 0.0) * (1.0 - absf(wanted.x)) * 1.8
+	_was_dodging = dodging
+	_dash = move_toward(_dash, 0.0, dt * 13.0)
+	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.44 + absf(_dodge.x) * 0.04
+	crouch_goal = minf(crouch_goal, 0.46)
+	# Dodges are reflexes: no smoothing on the way in.
+	_crouch = lerpf(_crouch, crouch_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.08)))
 	var reach_lean := maxf(arms.extension[0] * 0.18, arms.extension[1] * 0.26)
 	var lean_goal := 0.06 + clampf(intent.move.y, 0.0, 1.0) * 0.28 + reach_lean \
-		+ _dodge * dodge_dir * 0.42 + clampf(-intent.move.y, 0.0, 1.0) * 0.22 + intent.move.x * f * 0.05
-	_lean = lerpf(_lean, lean_goal, 1.0 - exp(-dt / 0.07))
+		+ _dodge.x * 0.50 + maxf(-_dodge.y, 0.0) * 0.14 + clampf(-intent.move.y, 0.0, 1.0) * 0.22 + intent.move.x * f * 0.05
+	_lean = lerpf(_lean, lean_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.07)))
 
 
 func _update_spine() -> void:
@@ -208,6 +231,10 @@ func _update_spine() -> void:
 	var pitch := Basis(Vector3.BACK, -_lean)
 	var pelvis := facing * Basis(Vector3.BACK, -_lean * 0.55) * Basis(Vector3.UP, _pelvis_yaw())
 	var chest := facing * pitch * Basis(Vector3.UP, _chest_yaw())
+	# Slipping off the line tilts the whole torso toward the background.
+	var slip := Basis(Vector3.RIGHT, -0.42 * maxf(_dodge.y, 0.0))
+	pelvis = slip * pelvis
+	chest = slip * chest
 	torso_target = pelvis.slerp(chest, 0.5)
 	var head := facing * Basis(Vector3.BACK, -0.10 - _guard_tuck())
 	if state == State.FALLING or state == State.DOWN:
@@ -226,8 +253,20 @@ func _guard_tuck() -> float:
 
 
 func _update_arms(dt: float) -> void:
-	var aim := opponent.rig.pos[Seg.HEAD] if opponent else Vector3.ZERO
-	arms.update(dt, intent, facing_basis(), aim, opponent != null)
+	var foe := opponent.rig if opponent and opponent.state < State.FALLING else null
+	arms.update(dt, intent, facing_basis(), foe)
+
+
+## Striking from too far steps in; it never pushes past punching distance.
+func _lunge_speed() -> float:
+	if opponent == null or opponent.state >= State.FALLING:
+		return 0.0
+	var push := maxf(arms.thrust[0], arms.thrust[1])
+	# A step-in is committed to where the opponent was seen: backing off beats it.
+	var gap := minf(_seen_gap, absf(opponent.rig.pos[Seg.PELVIS].x - rig.pos[Seg.PELVIS].x))
+	if push < 0.05 or gap > 1.6:
+		return 0.0
+	return clampf((gap - STRIKE_DISTANCE) * 14.0, 0.0, 4.6) * push * Tuning.lunge
 
 
 func _update_legs() -> void:
@@ -256,8 +295,7 @@ func _update_balance(dt: float, desired_vel: Vector3) -> void:
 	# back when an arm is loaded or when slipping a punch.
 	var shift := 0.13 * maxf(arms.extension[0], arms.extension[1]) + 0.05 * clampf(intent.move.y, 0.0, 1.0)
 	shift -= 0.06 * clampf(-minf(arms.offset[0].x, arms.offset[1].x) / 0.3, 0.0, 1.0)
-	var dodge_dir := signf(intent.move.x * facing.x.x) if absf(intent.move.x) > 0.3 else -1.0
-	shift += _dodge * dodge_dir * 0.12
+	shift += _dodge.x * 0.12
 	var center := (rig.sole_position(0) + rig.sole_position(1)) * 0.5
 	center.y = 0.0
 	center += facing.x * shift
@@ -277,20 +315,23 @@ func _update_balance(dt: float, desired_vel: Vector3) -> void:
 			var limit := sqrt(maxf(leg * leg - dx * dx, 0.05)) + (profile.ankle_height + 0.05) * profile.scale
 			height = minf(height, limit)
 	balance.update(dt, torso_target, height, center, desired_vel)
+	footing.update(torso_target, height, desired_vel, -LANE_SLIP * maxf(_dodge.y, 0.0),
+		opponent.rig if opponent and opponent.state < State.FALLING else null, facing.x.x)
 
 
 # --- Stability -------------------------------------------------------------------
 
 func _update_state() -> void:
 	var up := rig.rot[Seg.PELVIS].y.y * 0.5 + rig.rot[Seg.CHEST].y.y * 0.5
-	var height := rig.pos[Seg.PELVIS].y / stand_height()
+	# Measured against the posture the player asked for: ducking is not falling.
+	var height := rig.pos[Seg.PELVIS].y / (stand_height() - _crouch * profile.scale)
 	match state:
 		State.STABLE, State.STUMBLING:
 			# Beyond the longest stride no step can catch the body any more.
-			var lost := balance.runaway > 0.72 * profile.scale * Tuning.balance_strength
+			var lost := balance.runaway > 0.72 * profile.scale * Tuning.balance_strength * (1.0 + 4.0 * footing.strength)
 			if height < 0.58 or up < 0.45 or lost:
 				_set_state(State.FALLING)
-			elif balance.capture_offset > 0.10:
+			elif balance.capture_offset > 0.10 + footing.strength * 2.0:
 				_set_state(State.STUMBLING)
 			elif state == State.STUMBLING and balance.capture_offset < 0.02 and _state_time > 0.25:
 				_set_state(State.STABLE)
@@ -298,7 +339,7 @@ func _update_state() -> void:
 			if _state_time > 0.5 and rig.com_vel.length() < 0.35:
 				_set_state(State.DOWN)
 		State.DOWN:
-			if auto_recover and _state_time > 1.3 and shock < 0.35 and Tuning.balance_strength > 0.05:
+			if auto_recover and _state_time > 0.9 and shock < 0.45 and Tuning.balance_strength > 0.05:
 				recovery.begin()
 				_set_state(State.RISING)
 		State.RISING:
@@ -314,6 +355,11 @@ func _set_state(next: State) -> void:
 	state_changed.emit(state)
 
 
+## 0 = legs hold, 1 = legs gone. Only a badly stunned fighter gets here.
+func _buckle() -> float:
+	return smoothstep(0.62, 0.95, shock)
+
+
 func _update_tone(dt: float) -> void:
 	var limp_goal := 1.0 if state == State.FALLING or state == State.DOWN else 0.0
 	_limp = move_toward(_limp, limp_goal, dt / 0.25)
@@ -325,7 +371,7 @@ func _update_tone(dt: float) -> void:
 	muscles.tone[Group.ARM_R] = body * control
 	# A light shock only loosens the body. Past a threshold the legs give way: they
 	# stop carrying the weight and the fall is whatever gravity makes of it.
-	var buckle := smoothstep(0.40, 0.85, shock)
+	var buckle := _buckle()
 	var legs := body * (1.0 - 0.3 * shock) * (1.0 - 0.85 * buckle) * (1.0 - 0.6 * leg_shock)
 	muscles.tone[Group.LEG_L] = legs
 	muscles.tone[Group.LEG_R] = legs
@@ -336,8 +382,10 @@ func _update_tone(dt: float) -> void:
 ## Called by the combat system with the impulse (N·s) a segment really received.
 func receive_shock(seg: int, impulse: float) -> void:
 	var gain := Tuning.shock_sensitivity / Tuning.body_mass
+	if arms.is_guarding(0) and arms.is_guarding(1):
+		gain *= 0.5   # Chin tucked, neck braced: what slips through hurts less.
 	match seg:
-		Seg.HEAD, Seg.NECK: shock += impulse * 0.048 * gain
+		Seg.HEAD, Seg.NECK: shock += impulse * 0.031 * gain
 		Seg.ABDOMEN: shock += impulse * 0.014 * gain
 		Seg.CHEST, Seg.PELVIS: shock += impulse * 0.007 * gain
 		Seg.THIGH_L, Seg.THIGH_R, Seg.SHIN_L, Seg.SHIN_R: leg_shock += impulse * 0.02 * gain

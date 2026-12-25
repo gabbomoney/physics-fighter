@@ -45,9 +45,9 @@ const MASS_FRACTION: Array[float] = [
 
 @export_group("Stance")
 ## Feet offsets from the centre of the stance, (forward, right) in metres.
-@export var lead_foot_offset := Vector2(0.21, -0.12)
-@export var rear_foot_offset := Vector2(-0.21, 0.13)
-@export var stance_drop := 0.055       ## How much the pelvis sits below straight legs.
+@export var lead_foot_offset := Vector2(0.25, -0.13)
+@export var rear_foot_offset := Vector2(-0.24, 0.14)
+@export var stance_drop := 0.085       ## How much the pelvis sits below straight legs.
 
 
 class SegmentDef:

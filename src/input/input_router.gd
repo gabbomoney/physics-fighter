@@ -24,11 +24,17 @@ func _physics_process(_dt: float) -> void:
 	var intent := player.intent
 	intent.move = (desktop.move() + touch.stick).clamp(-Vector2.ONE, Vector2.ONE)
 	intent.guard = Input.is_action_pressed(&"guard") or touch.guard
-	intent.dodge = Input.is_action_pressed(&"dodge") or touch.dodge
+	intent.dodge = touch.dodge
+	if Input.is_action_pressed(&"dodge"):
+		# Dodge toward the held keys; with none, sway back from the opponent.
+		var keys := desktop.move()
+		intent.dodge = keys.normalized() if keys.length() > 0.1 else Vector2(-player.facing_basis().x.x, 0.0)
+		intent.move = Vector2.ZERO
 	for side in 2:
-		var source := touch.arms[side] if touch.arms[side].active else desktop.arms[side]
-		intent.arm_active[side] = source.active
-		if source.active:
+		var by_touch := touch.arms[side].active or touch.arms[side].pulse
+		var source := touch.arms[side] if by_touch else desktop.arms[side]
+		intent.arm_active[side] = source.consume_active()
+		if intent.arm_active[side]:
 			intent.arm_offset[side] = source.offset
 
 

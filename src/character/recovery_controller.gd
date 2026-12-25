@@ -23,7 +23,7 @@ func begin() -> void:
 ## Returns true when the fighter is upright over its feet again.
 func update(dt: float, target: Basis, stand_height: float, ideal_feet: Array[Vector3], capture_offset: float) -> bool:
 	var s := Tuning.recovery_strength
-	progress = minf(progress + dt * s / 1.5, 1.0)
+	progress = minf(progress + dt * s / 1.1, 1.0)
 	var ease := smoothstep(0.0, 1.0, progress)
 	var goal := lerpf(_height, stand_height, ease)
 	var mass := rig.total_mass
@@ -44,4 +44,4 @@ func update(dt: float, target: Basis, stand_height: float, ideal_feet: Array[Vec
 		rig.bodies[f].apply_central_force(pull * ease)
 	var up := torso.y.y
 	return progress >= 1.0 and up > 0.9 and rig.pos[Seg.PELVIS].y > stand_height * 0.88 \
-		and rig.foot_contact[0] and rig.foot_contact[1] and capture_offset < 0.03
+		and rig.foot_contact[0] and rig.foot_contact[1] and capture_offset < lerpf(0.03, 0.40, Tuning.stability)

@@ -72,7 +72,7 @@ func build(p_profile: BodyProfile, team: int) -> void:
 		if arm or is_foot(i):
 			body.contact_monitor = true
 			body.max_contacts_reported = 6
-		if arm:
+		if arm or is_foot(i):   # Fast fists, and feet pressed hard into the floor.
 			body.continuous_cd = true
 		body.set_meta(&"segment", i)
 		body.position = segments[i].center

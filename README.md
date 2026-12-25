@@ -25,28 +25,28 @@ Apri Godot, importa `project.godot`, premi F5. Oppure da terminale:
 
 ## Comandi
 
-| Azione | Desktop | Touch |
+| Azione | Touch | Desktop |
 |---|---|---|
-| Braccio sinistro / destro | tieni premuto tasto sinistro / destro del mouse e muovi | tieni premuto SX / DX e trascina |
-| Camminare | A / D | joystick, orizzontale |
-| Inclinarsi / abbassarsi | W / S | joystick, verticale |
-| Guardia | Maiusc | Guardia |
-| Schivata (tenere premuto) | Spazio, con A/D per la direzione | Schiva |
-| Ricomincia | R | Ricomincia |
-| Pausa | Esc | Pausa |
-| Rallentatore | T | Rallentatore |
-| Avversario: passivo, in guardia, attivo | O | Avversario |
-| Pannello sviluppo | F3 | Pannello |
-| Mostra i comandi touch su desktop | F2 | |
+| Pugno diretto | tocco secco su SX o DX | clic secco sinistro o destro |
+| Braccio libero (ganci, montanti, finte) | tieni SX o DX e trascina | tieni il tasto del mouse e muovi |
+| Schivata | **scorri** nell'area libera a destra, nella direzione voluta | Spazio + A/D/W/S |
+| Guardia | **tieni fermo** il dito nell'area libera a destra | Maiusc |
+| Camminare, abbassarsi | joystick a sinistra | A / D, S |
+| Ricomincia, pausa, rallentatore | pulsanti in alto | R, Esc, T |
+| Avversario: passivo, in guardia, attivo | pulsante in alto | O |
+| Pannello sviluppo | Pannello | F3 |
 
-Il punto in cui premi è solo un'ancora: conta lo spostamento. Orizzontale = estendi o ritrai,
-verticale = altezza, velocità del gesto = velocità della mano. Tirando indietro il braccio prima di
-colpire, la mano si apre verso l'esterno e il colpo rientra ad arco, come un gancio.
+Le direzioni della schivata: indietro = arretri col busto, avanti = scatti dentro, giù = ti abbassi sotto
+il pugno, su = esci di lato dalla linea. Le diagonali combinano i due movimenti.
+
+Se colpisci da lontano il personaggio fa un affondo da solo. Uno scatto veloce diventa un pugno completo
+anche se alzi subito il dito. Tirando indietro il braccio prima di colpire, il colpo rientra ad arco.
 
 ## Test automatici
 
     tests/run_all.sh                 # tutti gli scenari, in parallelo
     VERBOSE=1 tests/run_all.sh push  # uno solo, con i dettagli
+    QUALITY=0 HZ=90 tests/run_all.sh # alla frequenza usata dal browser del telefono
 
 ## Build Android
 

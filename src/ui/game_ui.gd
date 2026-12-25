@@ -50,7 +50,7 @@ func _ready() -> void:
 	_mode = _button("Avversario: Passivo", func() -> void: opponent_mode_requested.emit())
 	_button("Pannello", toggle_panel)
 	_hint = Label.new()
-	_hint.text = "Tieni premuto il tasto sinistro o destro del mouse e muovi: controlli quel braccio.\nA/D cammina   W/S busto   Maiusc guardia   Spazio schiva   R ricomincia   T rallenta   F3 pannello"
+	_hint.text = "Tieni premuto il tasto sinistro o destro del mouse e muovi: controlli quel braccio. Clic secco: pugno diretto.\nA/D cammina   W/S busto   Maiusc guardia   Spazio + direzione schiva   R ricomincia   T rallenta   F3 pannello"
 	_hint.add_theme_font_size_override(&"font_size", 15)
 	_hint.modulate = Color(1, 1, 1, 0.65)
 	_hint.visible = not Platform.show_touch_controls

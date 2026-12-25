@@ -22,13 +22,16 @@ var arm_smoothing := 0.012   ## Low-pass time (s) on the drag. 0 = raw input.
 var arm_deadzone := 0.012    ## Metres of drag ignored right after the press.
 var arm_reach := 0.99        ## Fraction of the anatomical reach usable by the target.
 var depth_assist := 1.0      ## How strongly an extending hand aligns with the opponent in depth.
+var aim_assist := 0.65       ## How much a strike is drawn to the opponent's head or torso height.
+var lunge := 1.0             ## Step-in that closes the distance while striking.
 # --- Combat ------------------------------------------------------------------
 var impact_multiplier := 1.0 ## 1 = pure solver impulse. >1 adds momentum-conserving extra.
 var shock_sensitivity := 1.0 ## How much muscle tone is lost when struck.
 # --- Balance -----------------------------------------------------------------
 var balance_strength := 1.0  ## Max corrective force/moment the legs can produce.
 var recovery_strength := 1.0 ## Speed/strength of getting back up.
-var move_speed := 1.5        ## Walking speed (m/s).
+var stability := 1.0         ## 0 = pure physical balance, 1 = firmly planted (falls only when stunned).
+var move_speed := 1.9        ## Walking speed (m/s).
 # --- World -------------------------------------------------------------------
 var gravity := 9.8
 var time_scale := 1.0
@@ -47,8 +50,11 @@ const PARAMS: Array = [
 	[&"arm_deadzone", "Zona morta (m)", 0.0, 0.08, 0.002, "Braccia"],
 	[&"arm_reach", "Portata massima", 0.5, 1.0, 0.01, "Braccia"],
 	[&"depth_assist", "Assistenza profondità", 0.0, 1.0, 0.05, "Braccia"],
+	[&"aim_assist", "Assistenza mira", 0.0, 1.0, 0.05, "Braccia"],
+	[&"lunge", "Affondo automatico", 0.0, 1.5, 0.05, "Braccia"],
 	[&"impact_multiplier", "Moltiplicatore impatto", 0.5, 4.0, 0.05, "Combattimento"],
 	[&"shock_sensitivity", "Sensibilità allo shock", 0.0, 3.0, 0.05, "Combattimento"],
+	[&"stability", "Stabilità", 0.0, 1.0, 0.05, "Equilibrio"],
 	[&"balance_strength", "Forza equilibrio", 0.0, 2.0, 0.05, "Equilibrio"],
 	[&"recovery_strength", "Forza recupero", 0.2, 3.0, 0.05, "Equilibrio"],
 	[&"move_speed", "Velocità passo (m/s)", 0.3, 3.0, 0.05, "Equilibrio"],

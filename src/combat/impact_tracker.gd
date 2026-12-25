@@ -134,6 +134,8 @@ func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, norm
 	hit.approach_speed = approach
 	hit.slip_speed = (relative - normal * approach).length()
 	hit.blocked = target >= BodyProfile.Seg.UPPER_ARM_L and target <= BodyProfile.Seg.HAND_R
+	if hit.blocked and foe.arms.is_guarding(0 if target <= BodyProfile.Seg.HAND_L else 1):
+		f.arms.on_blocked(0 if seg <= BodyProfile.Seg.HAND_L else 1)
 	last_hit = hit
 	hit_started.emit(hit)
 	return hit

@@ -46,18 +46,23 @@ In assenza di gravità la quantità di moto si conserva esattamente (test `momen
 
 Semplificazioni dichiarate:
 
+0. **Stabilità.** `FootingController` aggiunge forze esterne che tengono il busto eretto, rivolto
+   all'avversario e sulla linea di combattimento, e impediscono ai due di scambiarsi di lato. Molla la
+   presa quando il personaggio è stordito o in aria, quindi i KO restano fisici. Con "Stabilità" a 0 si
+   torna all'equilibrio interamente simulato.
 1. **Gambe.** La forza di sostegno va direttamente fra piedi e busto (uguale e contraria, limitata da
    contatto, attrito e suola), non come coppia muscolare giunto per giunto.
 2. **Rialzarsi.** È sorretto da una forza esterna limitata, isolata in `RecoveryController`.
 3. **Shock.** La perdita di tono dopo un colpo è un modello semplice proporzionale all'impulso ricevuto.
-4. **Profondità.** L'allineamento laterale della mano è automatico (parametro "Assistenza profondità").
+4. **Mira e affondo.** La mano in estensione si allinea all'avversario in profondità e verso testa o busto,
+   e il personaggio accorcia la distanza da solo. Entrambi vedono l'avversario con 0,28 s di ritardo:
+   è ciò che rende utili le schivate.
 5. **Autocollisioni.** Le gambe dello stesso personaggio non si toccano, e nemmeno le sue due braccia;
    polpacci e piedi ignorano quelli dell'avversario, altrimenti a distanza di pugno si inciampa sempre.
 
 ## Limiti noti
 
 - Mai provato su un telefono vero: il touch è verificato con eventi multitouch sintetici.
-- La camminata raggiunge circa il 70-80% della velocità impostata in avanti, meno all'indietro.
 - Con parametri estremi (forza braccia x3, smorzamento 0,1, massa 0,5) i giunti possono aprirsi
   visibilmente; ai valori base lo scarto resta sotto 5 cm anche con input casuali violenti.
 - Non ci si può girare di spalle o spostare in profondità di proposito.

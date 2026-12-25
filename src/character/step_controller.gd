@@ -20,6 +20,7 @@ var _prepare_time := 0.0
 var foot_ref: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  ## Sole reference points.
 var ideal: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var steps_taken := 0
+var _planted_mode := false            ## The footing controller carries the balance: just walk.
 var _last := -1                      ## Foot that moved most recently.
 var _start := Vector3.ZERO
 var _cooldown := 0.0
@@ -53,7 +54,8 @@ func weight_on() -> int:
 
 
 ## facing: yaw basis. drift: extra centre-of-mass travel expected (walk intention).
-func update(dt: float, facing: Basis, desired_vel: Vector3, enabled: bool) -> void:
+func update(dt: float, facing: Basis, desired_vel: Vector3, enabled: bool, footing := 0.0) -> void:
+	_planted_mode = footing > 0.5
 	_cooldown = maxf(_cooldown - dt, 0.0)
 	_prepare_time += dt
 	if absf(desired_vel.x) > 0.1 or balance.capture_offset > 0.05 and swinging < 0 or not enabled:
@@ -62,6 +64,8 @@ func update(dt: float, facing: Basis, desired_vel: Vector3, enabled: bool) -> vo
 	# While the feet already contain the motion there is no reason to chase it.
 	var contained := swinging < 0 and balance.capture_offset < 0.005 and absf(desired_vel.x) < 0.1
 	_compute_ideals(facing, desired_vel, contained)
+	if _planted_mode and enabled:
+		_release_stretched_feet()
 	if swinging >= 0:
 		if enabled:
 			_advance_swing(dt)
@@ -78,7 +82,10 @@ func update(dt: float, facing: Basis, desired_vel: Vector3, enabled: bool) -> vo
 
 func _compute_ideals(facing: Basis, desired_vel: Vector3, contained: bool) -> void:
 	var center := Vector3(rig.com.x, 0, rig.com.z)
-	if not contained:
+	if _planted_mode:
+		center += Vector3(desired_vel.x, 0, desired_vel.z) * 0.13 \
+			+ Vector3(rig.com_vel.x - desired_vel.x, 0, rig.com_vel.z) * 0.06
+	elif not contained:
 		# Inverted pendulum: while standing on one foot the capture point runs away
 		# from the pivot exponentially. Aim where it will be at touchdown; landing
 		# there stops the body, landing short of it keeps the wanted walking speed.
@@ -147,6 +154,9 @@ func _maybe_start(facing: Basis, desired_vel: Vector3, capture_offset: float) ->
 	if _cooldown > 0.0 and not losing_balance:
 		return
 	var moving := absf(desired_vel.x) > 0.1
+	if _planted_mode:
+		_walk_step(moving)
+		return
 	# Feet already in the right place to stop: stay planted and brake. Tidy up the
 	# stance only once the body is nearly still.
 	if not moving and not losing_balance:
@@ -173,6 +183,38 @@ func _maybe_start(facing: Basis, desired_vel: Vector3, capture_offset: float) ->
 		_begin_swing(best)
 
 
+## A dash can outrun a planted foot. Once the leg is fully stretched the foot must
+## come along, or the solver would pull the ankle apart.
+func _release_stretched_feet() -> void:
+	var reach := rig.profile.leg_length() * 0.97
+	for side in 2:
+		var foot := Seg.FOOT_L + side * 3
+		var to_hip := rig.joint_position(Seg.THIGH_L + side * 3) - rig.joint_position(foot)
+		var excess := to_hip.length() - reach
+		if excess <= 0.0:
+			continue
+		if swinging < 0:
+			_begin_swing(side)
+		var relative := rig.vel[Seg.PELVIS] - rig.vel[foot]
+		var pull := (to_hip.normalized() * excess * 9000.0 + relative * 45.0).limit_length(650.0)
+		rig.bodies[foot].apply_central_force(pull)
+		rig.apply_core_wrench(-pull, Vector3.ZERO, rig.pos[foot])
+
+
+## Plain stepping: whichever foot is furthest from where the stance wants it.
+func _walk_step(moving: bool) -> void:
+	var best := -1
+	var best_score := 0.09 if moving else 0.12
+	for side in 2:
+		var error := ideal[side] - rig.sole_position(side)
+		var score := Vector2(error.x, error.z).length() - (0.05 if side == _last else 0.0)
+		if score > best_score:
+			best_score = score
+			best = side
+	if best >= 0:
+		_begin_swing(best)
+
+
 func _begin_swing(side: int) -> void:
 	swinging = side
 	_last = side
@@ -185,7 +227,7 @@ func _begin_swing(side: int) -> void:
 
 func _advance_swing(dt: float) -> void:
 	var side := swinging
-	swing_t += dt / SWING_TIME
+	swing_t += dt / (0.16 if _planted_mode else SWING_TIME)
 	var s := clampf(swing_t, 0.0, 1.0)
 	# The foot leaves the floor first, then travels.
 	var glide := smoothstep(0.08, 0.88, s)

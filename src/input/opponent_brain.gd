@@ -48,7 +48,7 @@ func _fight(dt: float, intent: FighterIntent) -> void:
 	var foe_up := fighter.opponent.state < Fighter.State.FALLING
 	var distance := absf(to_foe)
 	intent.move.x = 0.0
-	if distance > 0.84 or not foe_up and distance < 1.3:
+	if distance > 1.05 or not foe_up and distance < 1.3:
 		intent.move.x = toward * 0.6 if foe_up else -toward * 0.5
 	elif distance < 0.58:
 		intent.move.x = -toward * 0.6
@@ -56,7 +56,7 @@ func _fight(dt: float, intent: FighterIntent) -> void:
 	if _time < 0.0:
 		_wait -= dt
 		intent.arm_active = [false, false]
-		if _wait <= 0.0 and distance < 0.95 and foe_up:
+		if _wait <= 0.0 and distance < 1.25 and foe_up:
 			_side = _rng.randi_range(0, 1)
 			_time = 0.0
 			_duration = _rng.randf_range(0.10, 0.22)
