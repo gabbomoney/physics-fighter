@@ -12,7 +12,7 @@ Per averlo come app sul telefono:
 - **iPhone / iPad**: apri il link in Safari, tocca *Condividi*, poi *Aggiungi alla schermata Home*.
 - **Android**: apri il link in Chrome, menu con i tre puntini, poi *Installa app* o *Aggiungi a schermata Home*.
 
-Si gioca con il telefono in orizzontale. Dopo la prima apertura funziona anche senza connessione.
+Si gioca con il telefono in orizzontale. Dalla seconda apertura l'app installata funziona anche senza connessione.
 La versione web è più lenta di una nativa, perciò sul telefono parte con qualità fisica bassa.
 
 Per aggiornare il link dopo una modifica: fai il commit, poi `tools/publish_web.sh`.
