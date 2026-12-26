@@ -118,11 +118,14 @@ func _spawn(fighter_name: String, profile: BodyProfile, team: int, x: float, bui
 		MannequinVisual.dress(f)
 	var blob := MeshInstance3D.new()
 	blob.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	blob.mesh = MeshKit.cylinder(0.42, 0.42, 0.002, 24)
+	var shade := PlaneMesh.new()
+	shade.size = Vector2(1.15, 1.15)
+	blob.mesh = shade
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0, 0, 0, 0.26)
+	m.albedo_texture = StageArena._soft_disc()
+	m.albedo_color = Color(0.01, 0.01, 0.03, 0.62)
 	blob.material_override = m
 	_world.add_child(blob)
 	f.lively = build != null

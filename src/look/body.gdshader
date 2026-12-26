@@ -1,18 +1,27 @@
 shader_type spatial;
-render_mode specular_schlick_ggx, cull_back;
+render_mode cull_back;
 
 // UV  = body atlas (blood and bruises are painted here while fighting)
 // COLOR.rgb = base colour, COLOR.a = material: 1 skin, 0.6 leather, 0.3 cloth, 0.1 hair
+//
+// Painted light: the shadow side keeps its colour, the edge of the light on skin glows
+// red, broad strokes break up the surface, and a coloured rim cuts the figure out.
 uniform sampler2D blood_map : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform sampler2D paint_map : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform sampler2D cloth_map : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform float sweat : hint_range(0.0, 1.0) = 0.15;
 uniform float flush : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 rim_color = vec3(0.55, 0.68, 1.0);
+uniform float rim_power = 0.55;
 
-varying vec3 bind_normal;
+varying float is_skin;
+varying float gloss;
 
-vec3 to_linear(vec3 c) { return pow(c, vec3(2.2)); }
+// The browser renderer works in sRGB, the others in linear light. Colours are written as
+// they should look (tone) or as physical amounts (ink) and brought to the right space.
+vec3 tone(vec3 c, bool srgb) { return srgb ? c : pow(c, vec3(2.2)); }
+vec3 ink(vec3 c, bool srgb) { return srgb ? pow(c, vec3(0.4545)) : c; }
 
 void fragment() {
 	float skin = smoothstep(0.85, 0.95, COLOR.a);
@@ -20,14 +29,16 @@ void fragment() {
 	float hair = 1.0 - smoothstep(0.12, 0.2, COLOR.a);
 	float g = texture(grain, UV * vec2(9.0, 5.0)).r;
 	float fine = texture(grain, UV * vec2(44.0, 26.0)).r;
+	float stroke = texture(grain, UV * vec2(3.1, 4.3) + texture(grain, UV * 2.0).rr * 0.12).r;
 	vec4 paint = texture(paint_map, UV);
 	vec3 marks = texture(blood_map, UV).rgb;       // r blood, g bruise, b drying
-	vec3 base = to_linear(COLOR.rgb);
-	base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, mix(1.0, 0.80, skin));
-	base *= mix(0.95, 1.05, g);
-	base *= mix(1.0, mix(0.90, 1.08, fine), mix(1.0, 0.35, skin));
+	vec3 base = tone(COLOR.rgb, OUTPUT_IS_SRGB);
+	base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, mix(1.02, 1.10, skin));
+	base *= mix(1.0, 0.93, skin);
+	base *= mix(vec3(0.965), vec3(1.035), smoothstep(0.35, 0.65, stroke));
+	base *= mix(1.0, mix(0.92, 1.06, fine), mix(1.0, 0.25, skin));
 	// Blood under the skin: red cheeks and knuckles, purple swelling.
-	base = mix(base, base * vec3(1.22, 0.78, 0.74), skin * (0.05 + 0.10 * g + 0.40 * flush));
+	base = mix(base, base * vec3(1.12, 0.86, 0.82), skin * (0.06 + 0.03 * g + 0.40 * flush));
 	base = mix(base, paint.rgb, paint.a * skin);
 	float cloth = smoothstep(0.20, 0.26, COLOR.a) * (1.0 - smoothstep(0.34, 0.42, COLOR.a));
 	vec4 print = texture(cloth_map, UV);
@@ -35,25 +46,37 @@ void fragment() {
 	float bruise = marks.g * skin * smoothstep(0.1, 0.7, marks.g + g * 0.25);
 	base = mix(base, base * vec3(0.58, 0.30, 0.42), bruise * 0.85);
 
-	float rough = mix(0.88, 0.58, skin);
-	rough = mix(rough, 0.42, leather);
-	rough = mix(rough, 0.62, hair);
 	float wet = skin * sweat;
-	rough = mix(rough, 0.24 + 0.22 * fine, wet);
-
 	// Blood: thick where the mask is strong, feathered by the grain, darker as it dries.
 	float edge = marks.r + (g - 0.5) * 0.38 * smoothstep(0.02, 0.3, marks.r);
 	float cover = smoothstep(0.20, 0.46, edge);
-	vec3 fresh = mix(vec3(0.30, 0.004, 0.004), vec3(0.085, 0.002, 0.003), smoothstep(0.4, 1.0, edge));
+	vec3 fresh = ink(mix(vec3(0.30, 0.004, 0.004), vec3(0.085, 0.002, 0.003), smoothstep(0.4, 1.0, edge)), OUTPUT_IS_SRGB);
 	vec3 soaked = mix(fresh * 0.62, base * vec3(0.30, 0.02, 0.02) + vec3(0.05, 0.0, 0.0), 0.35);
 	vec3 blood = mix(soaked, fresh, max(skin, leather));
 	base = mix(base, blood, cover * 0.94);
-	rough = mix(rough, mix(0.62, 0.16, max(skin, leather)), cover);
 
+	is_skin = skin * (1.0 - cover);
+	gloss = max(max(0.16 * skin + 0.40 * wet, 0.55 * leather), max(0.20 * hair, 0.75 * cover * max(skin, leather)));
 	ALBEDO = base;
-	ROUGHNESS = rough;
-	SPECULAR = mix(0.32, 0.55, max(max(wet, cover), leather));
-	// Cheap translucency: light bleeds warm around thin edges.
-	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = base * vec3(0.42, 0.24, 0.18) * rim * skin * (1.0 - cover);
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+	// The rim comes from behind and above, broken by the strokes.
+	vec3 up = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float rim = smoothstep(0.52, 0.12, facing + (stroke - 0.5) * 0.12) * smoothstep(-0.55, 0.65, dot(NORMAL, up));
+	EMISSION = rim * rim_power * rim_color * (0.10 + 0.55 * base);
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	// Wide, soft edge between light and shade.
+	float lit = smoothstep(-0.22, 0.80, ndl);
+	float cast = mix(ATTENUATION, smoothstep(0.0, 1.0, ATTENUATION), 0.5);
+	vec3 tone = vec3(lit * cast);
+	// Light bleeding through skin where it turns away.
+	float turn = lit * (1.0 - lit) * 4.0;
+	tone += is_skin * turn * cast * vec3(0.10, 0.018, 0.006);
+	DIFFUSE_LIGHT += tone * LIGHT_COLOR / PI;
+	float shine = pow(clamp(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0, 1.0), 26.0);
+	SPECULAR_LIGHT += smoothstep(0.25, 0.75, shine) * gloss * cast * LIGHT_COLOR / PI * 0.42;
 }

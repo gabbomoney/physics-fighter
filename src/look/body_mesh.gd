@@ -58,14 +58,14 @@ static func create(profile: BodyProfile, build: Build, material: Material) -> Ar
 # --- Shapes -------------------------------------------------------------------------
 
 func _prepare() -> void:
-	var w := 1.0 + 0.10 * m + 0.10 * f
+	var w := 1.035 + 0.10 * m + 0.10 * f
 	# y, front depth, back depth, half width
 	_torso_table = [
 		[0.86, 0.060, 0.070, 0.090],
 		[0.91, 0.098 + 0.02 * f, 0.108, 0.150 + 0.02 * f],
 		[0.97, 0.104 + 0.04 * f, 0.112, 0.160 + 0.03 * f],
 		[1.05, 0.098 + 0.07 * f, 0.094, 0.143 + 0.05 * f],
-		[1.13, 0.094 + 0.09 * f, 0.086, 0.133 + 0.05 * f - 0.006 * m],
+		[1.13, 0.090 + 0.09 * f, 0.084, 0.128 + 0.05 * f - 0.006 * m],
 		[1.22, 0.100 + 0.06 * f, 0.094, 0.143 + 0.035 * f + 0.010 * m],
 		[1.31, 0.108 + 0.03 * f, 0.108, 0.160 * w],
 		[1.39, 0.108 + 0.02 * f, 0.112, 0.172 * w],
@@ -132,7 +132,7 @@ func _skin_tint(_y: float, _angle: float, hollow: float) -> Color:
 
 func _cloth(color: Color) -> Callable:
 	return func(_y: float, _angle: float, hollow: float) -> Color:
-		return _shade(Color(color.r, color.g, color.b, 0.3), hollow, 0.30)
+		return _shade(Color(color.r, color.g, color.b, 0.3), hollow, 0.17)
 
 
 func _folds(y: float, angle: float, amount: float, seed_offset: float) -> float:
@@ -175,16 +175,18 @@ func _torso() -> void:
 	# Waistband.
 	var bottom: Color = Build.CLOTH_COLORS[b.bottom_color]
 	sc.tube(0.865, 1.035, 9, 36, func(y: float, angle: float) -> Vector3:
-		return _torso_point(y, angle, 0.013 + _folds(y, angle, 0.004, 5.0) * smoothstep(1.02, 0.98, y), 0.0),
+		return _torso_point(y, angle, (0.013 if b.sash < 0 else 0.024 + 0.004 * sin(y * 210.0)) + _folds(y, angle, 0.004, 5.0) * smoothstep(1.02, 0.98, y), 0.0),
 		_torso_weights, func(y: float, _a: float, hollow: float) -> Color:
 			var c := bottom.darkened(0.45) if y > 1.0 else bottom
-			return _shade(Color(c.r, c.g, c.b, 0.3), hollow, 0.30), TORSO, TORSO_Y, false, true)
+			if b.sash >= 0:
+				c = Build.CLOTH_COLORS[b.sash]
+			return _shade(Color(c.r, c.g, c.b, 0.3), hollow, 0.17), TORSO, TORSO_Y, false, true)
 
 
 func _arm(side: int) -> void:
 	var sg := -1.0 if side == 0 else 1.0
 	var z0 := sg * 0.19
-	var k := 0.86 + 0.30 * m + 0.14 * f
+	var k := 0.91 + 0.30 * m + 0.14 * f
 	var table := [
 		[0.90, 0.026], [0.93, 0.0265], [1.00, 0.032 * (0.9 + 0.2 * m)], [1.09, 0.041 * k], [1.14, 0.041 * k], [1.18, 0.037 * (0.9 + 0.15 * m)],
 		[1.24, 0.041 * k], [1.32, 0.045 * k], [1.40, 0.047 * k], [1.445, 0.052 * k], [1.472, 0.047 * k], [1.490, 0.038 * k], [1.502, 0.026 * k], [1.508, 0.013], [1.510, 0.001]]
@@ -211,7 +213,11 @@ func _arm(side: int) -> void:
 			var q: Vector3 = point.call(y, angle)
 			var tuck := smoothstep(from, from + 0.03, y)
 			return Vector3(q.x * (1.0 - 0.35 * tuck), q.y - 0.03 * tuck * smoothstep(1.40, 1.51, y), z0 + (q.z - z0) * (1.0 - 0.35 * tuck)),
-			weigh, _skin_tint, ARM[side], ARM_Y))
+			weigh, func(y: float, angle: float, hollow: float) -> Color:
+				if Build.HANDS[b.hands] != &"fasce" or y > 1.075:
+					return _skin_tint(y, angle, hollow)
+				var c: Color = Build.CLOTH_COLORS[b.glove_color]
+				return _shade(Color(c.r, c.g, c.b, 0.3).darkened(0.20 * float(fposmod(y + angle * 0.00012, 0.021) < 0.0035)), hollow, 0.3), ARM[side], ARM_Y))
 	var tee := b.short_sleeves()
 	if tee or b.long_sleeves():
 		var low := 1.26 if tee else 0.925
@@ -270,6 +276,9 @@ func _leg(side: int) -> void:
 				q += Vector3(cos(deg_to_rad(angle)), 0, sg * sin(deg_to_rad(angle))) * 0.004
 			return q,
 			weigh, func(y: float, angle: float, hollow: float) -> Color:
+				if b.socks < 0 and b.barefoot and Build.HANDS[b.hands] == &"fasce" and y < 0.235:
+					var wrap: Color = Build.CLOTH_COLORS[b.glove_color]
+					return _shade(Color(wrap.r, wrap.g, wrap.b, 0.3).darkened(0.18 * float(fposmod(y, 0.024) < 0.004)), hollow, 0.3)
 				if b.socks < 0 or y > 0.44:
 					return _skin_tint(y, angle, hollow)
 				var s := Build.CLOTH_COLORS[b.socks]
@@ -290,7 +299,7 @@ func _leg(side: int) -> void:
 			return base + out * loose,
 			weigh, func(_y: float, angle: float, hollow: float) -> Color:
 				var cc := stripe if not long and b.bottom_accent == -1 and absf(angle - 90.0) < 9.0 else c
-				return _shade(Color(cc.r, cc.g, cc.b, 0.3), hollow, 0.30), LEG[side], LEG_Y))
+				return _shade(Color(cc.r, cc.g, cc.b, 0.3), hollow, 0.17), LEG[side], LEG_Y))
 
 
 func _hand(side: int) -> void:
@@ -299,10 +308,13 @@ func _hand(side: int) -> void:
 	var c := Vector3(0, SHOULDER - 0.29 - 0.26 - 0.08, sg * 0.19)     # Fist centre, bind pose.
 	var uv := HAND[side].get_center()
 	var skin := Color(_skin.r, _skin.g, _skin.b, 1.0)
+	var palm := skin
 	var glove: Color = Build.CLOTH_COLORS[b.glove_color]
 	var leather := Color(glove.r, glove.g, glove.b, 0.6)
 	var at := func(x: float, y: float, z: float, deg := Vector3.ZERO) -> Transform3D:
 		return Transform3D(Basis.from_euler(deg * PI / 180.0), c + Vector3(x, y, sg * z))
+	if Build.HANDS[b.hands] == &"fasce":
+		palm = Color(glove.r, glove.g, glove.b, 0.3)
 	match Build.HANDS[b.hands]:
 		&"guantoni":
 			sc.lump(bone, at.call(0.010, -0.018, 0.0), Vector3(0.074, 0.070, 0.062), leather, uv, 12, 18, 2.6)
@@ -316,8 +328,8 @@ func _hand(side: int) -> void:
 			sc.lump(bone, at.call(-0.012, -0.030, 0.004), Vector3(0.033, 0.026, 0.050), leather, uv, 8, 14, 3.0)
 			sc.lump(bone, at.call(0.0, 0.078, 0.0), Vector3(0.034, 0.026, 0.032), Color(leather.r * 0.7, leather.g * 0.7, leather.b * 0.7, 0.6), uv, 6, 14, 3.0)
 		_:
-			sc.lump(bone, at.call(-0.002, 0.018, 0.0), Vector3(0.030, 0.050, 0.041), skin, uv, 10, 14, 2.8)
-			sc.lump(bone, at.call(0.0, 0.070, 0.0), Vector3(0.025, 0.030, 0.024), skin, uv, 6, 12)
+			sc.lump(bone, at.call(-0.002, 0.018, 0.0), Vector3(0.030, 0.050, 0.041) * (1.0 if palm == skin else 1.10), palm, uv, 10, 14, 2.8)
+			sc.lump(bone, at.call(0.0, 0.070, 0.0), Vector3(0.025, 0.030, 0.024) * (1.0 if palm == skin else 1.18), palm, uv, 6, 12)
 	# Curled fingers and thumb.
 	for i in 4:
 		var z := 0.033 - i * 0.0215
@@ -406,7 +418,7 @@ func _head() -> void:
 			var t := i / 4.0
 			var ang := s * lerpf(8.0, 36.0, t)
 			var q := _head_point(0.0405 + 0.004 * sin(t * PI) - 0.004 * b.brow * (1.0 - t), ang)
-			sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, deg_to_rad(-ang)), q), Vector3(0.0038, lerpf(0.0048, 0.0028, t), 0.0072), Color(hc.r * 0.8, hc.g * 0.8, hc.b * 0.8, 0.1), uv, 5, 8)
+			sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, deg_to_rad(-ang)), q), Vector3(0.0042, lerpf(0.0060, 0.0034, t), 0.0074), Color(hc.r * 0.8, hc.g * 0.8, hc.b * 0.8, 0.1), uv, 5, 8)
 		# Ears.
 		var ear: Vector3 = to_head.call(Vector3(-0.004, 0.004, s * 0.0745))
 		var euv := HEAD.position + HEAD.size * Vector2(0.5 + s * 0.26, 0.5)
@@ -495,6 +507,11 @@ func _hair(weigh: Callable, color: Color) -> void:
 				var a := absf(angle)
 				var lock := _noise.get_noise_2d(angle * 1.1 + y * 260.0, y * 9.0)
 				return 0.011 + 0.017 * smoothstep(0.045, 0.10, y) + 0.007 * smoothstep(70.0, 20.0, a) + 0.005 * smoothstep(100.0, 150.0, a) + 0.006 * lock)
+		&"trecce":
+			_shell(weigh, color, _hairline, func(y: float, angle: float) -> float:
+				# Tight rows running to the back of the head.
+				var row := absf(sin(deg_to_rad(angle) * 5.0)) if y < 0.085 else absf(sin(_head_point(y, angle).z * 210.0))
+				return 0.004 + 0.0075 * row)
 		&"mosso":
 			_shell(weigh, color, _wavy_area, func(y: float, angle: float) -> float:
 				var r := deg_to_rad(angle)

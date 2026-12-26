@@ -39,6 +39,12 @@ const FIGHTERS: Array[Dictionary] = [
 	{name = "Mattia T.", nick = "Fuorigioco", weight = 1, stats = [6, 7, 8, 5], tall = 1.03, kg = 78,
 		look = {skin = 0, hair = 7, hair_color = 6, muscle = 0.45, fat = 0.05, nose = 0.1, jaw = 0.0, brow = 0.3, dressed = true,
 			top = 2, top_color = 10, top_accent = 11, bottom = 0, bottom_color = 11, bottom_accent = -2, socks = 11, hands = 2, barefoot = false, shoes = 9}},
+	{name = "Caio Marea", nick = "Ginga", weight = 0, stats = [6, 8, 8, 4], tall = 1.03, kg = 69,
+		look = {skin = 2, hair = 8, hair_color = 0, muscle = 0.80, fat = 0.0, nose = 0.1, jaw = 0.3, brow = 0.3,
+			top = 1, top_color = 3, bottom = 2, bottom_color = 1, bottom_accent = -2, sash = 5, hands = 2, barefoot = true}},
+	{name = "Anan Saetta", nick = "Otto Armi", weight = 0, stats = [8, 7, 6, 5], tall = 0.99, kg = 70,
+		look = {skin = 3, hair = 1, hair_color = 0, muscle = 0.88, fat = 0.0, nose = -0.2, jaw = 0.2, brow = 0.5,
+			bottom = 0, bottom_color = 2, bottom_accent = -2, sash = 3, hands = 3, glove_color = 8, barefoot = true}},
 ]
 
 const FIRST: Array[String] = ["Aldo", "Brando", "Cesare", "Davor", "Elia", "Fausto", "Goran", "Hamid", "Ivo", "Jacopo", "Karim", "Lapo",

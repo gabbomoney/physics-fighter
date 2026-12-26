@@ -3,15 +3,20 @@ extends Node3D
 ## Base arena: a physical floor at y = 0 and invisible limits. Subclasses only add
 ## scenery and light; gameplay is identical everywhere except for the usable length.
 
-const IDS: Array[StringName] = [&"cage", &"ring", &"alley"]
-const NAMES: Array[String] = ["Gabbia", "Ring", "Vicolo"]
+const IDS: Array[StringName] = [&"cage", &"ring", &"alley", &"stage"]
+const NAMES: Array[String] = ["Gabbia", "Ring", "Vicolo", "Arena"]
 const BLURBS: Array[String] = [
 	"Rete metallica e luci bianche. Spazio largo.",
 	"Corde, angoli e folla. Spazio stretto: si combatte vicini.",
-	"Asfalto bagnato e neon. Nessun arbitro."]
+	"Asfalto bagnato e neon. Nessun arbitro.",
+	"Buio, un solo faro e migliaia di occhi."]
 
 @export var half_length := 5.0
 @export var half_depth := 2.2
+## Light that outlines the fighters from behind.
+var rim_color := Color(0.60, 0.70, 1.0)
+var rim_power := 0.55
+var exposure := 1.0
 
 var _t := 0.0
 
@@ -21,10 +26,12 @@ static func create(id: StringName) -> Arena:
 		&"cage": return CageArena.new()
 		&"ring": return RingArena.new()
 		&"alley": return AlleyArena.new()
+		&"stage": return StageArena.new()
 	return Arena.new()
 
 
 func _ready() -> void:
+	BodyVisual.rim = [Vector3(rim_color.r, rim_color.g, rim_color.b), rim_power]
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_solid(Vector3(half_length * 2.0 + 12.0, 0.5, 14.0), Vector3(0, -0.25, 0))
 	# Invisible limits keep bodies inside the playable strip.
@@ -152,9 +159,10 @@ func _sky(background: Color, ambient: Color, energy: float, fog := 0.0) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = ambient
 	env.ambient_light_energy = energy
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
-	env.tonemap_white = 1.6
+	# Highlights roll off gently: burnt skin looks like plastic.
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR if RenderingServer.get_current_rendering_method() == "gl_compatibility" else Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = exposure
+	env.tonemap_white = 6.0
 	if fog > 0.0:
 		env.fog_enabled = true
 		env.fog_light_color = background

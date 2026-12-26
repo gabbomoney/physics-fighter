@@ -352,7 +352,7 @@ func show_outfit(b: Build) -> void:
 	var y := 152.0
 	match TABS[flow.outfit_tab]:
 		"Testa":
-			y = _chips("Capelli", Build.HAIR_NAMES, b.hair, y, 4, set_key.call("hair"))
+			y = _chips("Capelli", Build.HAIR_NAMES, b.hair, y, 5, set_key.call("hair"))
 			y = _palette("Colore", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color"))
 			y = _chips("Barba", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard"))
 			_palette("Pelle", Build.SKINS, b.skin, y, set_key.call("skin"))
@@ -370,11 +370,13 @@ func show_outfit(b: Build) -> void:
 			y = _chips("Piedi", ["Nudi", "Scarpe"], 0 if b.barefoot else 1, y, 3, func(i: int) -> void: flow.restyle("barefoot", i == 0))
 			if not b.barefoot:
 				_palette("Colore scarpe", Build.CLOTH_COLORS, b.shoes, y, set_key.call("shoes"))
+			else:
+				_palette("Fusciacca (tocca di nuovo per toglierla)", Build.CLOTH_COLORS, b.sash, y, func(i: int) -> void: flow.restyle("sash", -1 if i == b.sash else i))
 		"Mani":
-			y = _chips("Con cosa colpisce", Build.HAND_NAMES, b.hands, y, 3, set_key.call("hands"))
+			y = _chips("Con cosa colpisce", Build.HAND_NAMES, b.hands, y, 2, set_key.call("hands"))
 			if Build.HANDS[b.hands] != &"nude":
 				y = _palette("Colore", Build.CLOTH_COLORS, b.glove_color, y, set_key.call("glove_color"))
-			_text(["Più ammortizzati: stordiscono, tagliano poco.", "Equilibrati.", "Tagliano di più, stordiscono meno."][b.hands], 19, 0, y + 4, Style.GOLD, false, 520)
+			_text(["Più ammortizzati: stordiscono, tagliano poco.", "Equilibrati.", "Tagliano di più, stordiscono meno.", "Più secche dei guantini, tagliano un po' di più."][b.hands], 19, 0, y + 4, Style.GOLD, false, 520)
 		"Extra":
 			y = _chips("Tatuaggi", Build.TATTOO_NAMES, b.tattoo, y, 2, set_key.call("tattoo"))
 			if b.tattoo > 0 and b.long_sleeves():

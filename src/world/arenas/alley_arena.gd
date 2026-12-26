@@ -8,6 +8,7 @@ var _neon_light: OmniLight3D
 
 func _init() -> void:
 	half_length = 4.6
+	rim_color = Color(0.86, 0.56, 1.0)
 
 
 func _decorate() -> void:

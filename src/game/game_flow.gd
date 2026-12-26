@@ -17,6 +17,7 @@ var page := Page.TITLE
 var match_node: Match
 var rules: FightRules
 var blood: BloodSystem
+var air: AirFx
 var sound: SoundKit
 var menu: MenuScreen
 var hud: FightHud
@@ -27,7 +28,7 @@ var career := Career.new()
 # --- Free fight choices
 var picks: Array[int] = [0, 6]
 var outfits := {}                 ## Roster index -> customised Build dictionary.
-var place := 0
+var place := 3
 var format := 0
 var difficulty := 0
 var gore := 2
@@ -82,10 +83,17 @@ func _ready() -> void:
 	blood.level = gore
 	match_node.add_child(blood)
 	blood.bind([match_node.player, match_node.opponent])
+	air = AirFx.new()
+	air.process_mode = Node.PROCESS_MODE_PAUSABLE
+	match_node.add_child(air)
+	air.fighters = [match_node.player, match_node.opponent]
 	sound = SoundKit.new()
 	add_child(sound)
 	_build_interface()
-	match_node.fighters_changed.connect(func() -> void: blood.bind([match_node.player, match_node.opponent]))
+	match_node.fighters_changed.connect(func() -> void:
+		blood.bind([match_node.player, match_node.opponent])
+		air.clear()
+		air.fighters = [match_node.player, match_node.opponent])
 	match_node.tracker.hit_started.connect(_on_impact)
 	rules.damaged.connect(_on_damaged)
 	rules.drew_blood.connect(func(hit: HitEvent, victim: int, power: float, cut: float) -> void:
@@ -191,13 +199,14 @@ func _enter(next: Page) -> void:
 	for who in 2:
 		if rules.fighter(who).visual:
 			rules.fighter(who).visual.turn = 0.0
+	match_node.camera.drama = 0.0
 	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5, Page.CAREER: 0.55}.get(next, 0.0)
 	if fighting:
 		menu.clear()
 
 
 ## Whole figure beside the menu, turned toward us. frame: height looked at, distance.
-func _present(who: int, frame := Vector2(0.95, 3.0), angle := 0.9) -> void:
+func _present(who: int, frame := Vector2(0.95, 3.85), angle := 0.9) -> void:
 	var cam := match_node.camera
 	cam.shot = FightCamera.Shot.DRESS
 	cam.subject = who
@@ -339,8 +348,8 @@ func show_outfit_tab(which: int) -> void:
 	if MenuScreen.TABS[which] == "Extra":
 		f.intent.clear()              # In guard, as the camera sees him when he fights.
 	match MenuScreen.TABS[which]:
-		"Testa": _present(who, Vector2(1.60, 1.15), 1.0)
-		"Extra": _present(who, Vector2(1.28, 1.9), 0.25)
+		"Testa": _present(who, Vector2(1.60, 1.48), 1.0)
+		"Extra": _present(who, Vector2(1.28, 2.45), 0.25)
 		_: _present(who)
 	menu.show_outfit(_editing())
 
@@ -412,7 +421,7 @@ func career_fight(at: int) -> void:
 	career_rank = at
 	_stage_career(at)
 	# From back alleys to the bright lights.
-	var where := 2 if career.rank > 7 else (1 if at > 2 else 0)
+	var where := 3 if at == 0 else (2 if career.rank > 7 else (1 if at > 2 else 0))
 	match_node.set_arena(Arena.IDS[where])
 	_begin(1 if at == 0 else 0, career.level_of(at))
 
@@ -456,6 +465,7 @@ func _next_round() -> void:
 	match_node.router.enabled = false
 	match_node.brain.mode = OpponentBrain.Mode.PASSIVE
 	match_node.brain.calm()
+	match_node.camera.drama = 0.0
 	match_node.reset()
 	rules.start_round(round_number == 1)
 	clock = f.time
@@ -477,6 +487,8 @@ func _next_round() -> void:
 ## the sooner he is up and the more he has left.
 func _count(who: int) -> void:
 	var run := _run
+	match_node.camera.drama = 1.0
+	touch_hud.visible = false
 	_busy = true
 	_slow(0.25, 0.7)
 	match_node.router.release_all()
@@ -502,6 +514,7 @@ func _count(who: int) -> void:
 	standing.intent.clear()
 	fallen.knocked_out = false
 	fallen.shock = 0.0
+	match_node.camera.drama = 0.0
 	for i in 80:
 		await _pause_for(0.1)
 		if run != _run:
@@ -509,6 +522,7 @@ func _count(who: int) -> void:
 		if fallen.state == Fighter.State.STABLE:
 			break
 	rules.rise(who)
+	touch_hud.visible = Platform.show_touch_controls
 	say("IN PIEDI!", 0.7, Style.GOLD)
 	sound.play(&"cheer", 0.5)
 	await _pause_for(0.5)
@@ -537,6 +551,7 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	scores[better] += 10
 	scores[1 - better] += 9 - mini(rules.round_downs[1 - better], 2)
 	if by_ko:
+		match_node.camera.drama = 1.0
 		say("K.O.", 1.9, Style.RED.lightened(0.15))
 	else:
 		sound.play(&"bell", 0.8)
@@ -715,6 +730,7 @@ func _on_impact(hit: HitEvent) -> void:
 		return
 	var side := 0 if hit.striker <= BodyProfile.Seg.HAND_L else 1
 	var weight := hit.attacker.arms.load[side]
+	air.impact(hit.point, hit.normal, power, weight)
 	var look := hit.attacker.visual
 	var target := hit.target
 	if target == BodyProfile.Seg.CHEST and hit.point.y < hit.defender.rig.pos[target].y - 0.03:
@@ -742,11 +758,16 @@ func _footsteps() -> void:
 			var down := f.steps.is_planted(side)
 			var k := who * 2 + side
 			if down and not _feet[k] and f.state < Fighter.State.FALLING:
+				air.dust(f.rig.sole_position(side), clampf(absf(f.rig.com_vel.x) * 0.16 - 0.04, 0.0, 0.5))
 				sound.play(&"step", clampf(0.10 + absf(f.rig.com_vel.x) * 0.10, 0.10, 0.30))
 			_feet[k] = down
 
 
 func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> void:
+	if amount > 5.5 and _hit:
+		match_node.camera.push_in(_hit.point, amount / 13.0)
+		if page == Page.FIGHT and rules.health[victim] > 0.0:
+			_slow(0.30, clampf(amount * 0.016, 0.09, 0.20))
 	if amount > 4.0:
 		sound.play(&"grunt", clampf(amount / 16.0, 0.25, 0.6), 1.05 if victim == 0 else 0.90)
 	if victim == 1:
@@ -760,7 +781,8 @@ func _on_perfect_dodge(who: int) -> void:
 		_slow(0.35, 0.28)
 
 
-func _on_knocked_down(_who: int) -> void:
+func _on_knocked_down(who: int) -> void:
+	air.dust(rules.fighter(who).rig.com, 1.0)
 	sound.play(&"fall", 0.9)
 	sound.play(&"cheer", 0.45)
 	match_node.camera.shake(0.035)

@@ -5,8 +5,8 @@ extends Camera3D
 
 enum Shot { FIGHT, PORTRAIT, WIDE, DRESS }
 
-@export var min_distance := 3.65
-@export var max_distance := 7.0
+@export var min_distance := 4.75
+@export var max_distance := 9.0
 @export var side_margin := 0.80
 @export var follow_time := 0.20
 
@@ -14,17 +14,21 @@ var fighters: Array[Fighter] = []
 var shot := Shot.FIGHT
 var side_shift := 0.0           ## Metres the scene moves right, to clear menu text.
 var panel := 0.0                ## DRESS: width of the menu on the left, canvas pixels.
-var frame := Vector2(0.90, 3.1) ## DRESS: height looked at, distance.
+var frame := Vector2(0.90, 3.95) ## DRESS: height looked at, distance.
 var subject := 0                ## Fighter shown by PORTRAIT.
 var _focus := Vector3(0, 1.0, 0)
 var _eye := Vector3(0, 1.3, 4.0)
+var drama := 0.0                ## 0..1: a man is down. The eye sinks and starts to circle.
+var _drama := 0.0
+var _push := 0.0                ## Short push toward a heavy blow.
+var _push_at := Vector3.ZERO
 var _shake := 0.0
 var _t := 0.0
 
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	fov = 38.0
+	fov = 30.0                 # A longer lens and a low eye: cinema, not security camera.
 	near = 0.1
 	far = 60.0
 	current = true
@@ -39,11 +43,19 @@ func shake(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
 
+## The camera leans into a heavy blow for a moment; the fight never stops.
+func push_in(at: Vector3, amount: float) -> void:
+	_push = maxf(_push, clampf(amount, 0.0, 1.0))
+	_push_at = at
+
+
 func _process(dt: float) -> void:
 	# Frame in real time even during slow motion.
 	var real_dt := minf(dt / maxf(Engine.time_scale, 0.01), 0.1)
 	_t += real_dt
 	_shake = move_toward(_shake, 0.0, real_dt * 0.28)
+	_push = move_toward(_push, 0.0, real_dt * 1.9)
+	_drama = move_toward(_drama, drama, real_dt * 0.8)
 	_update(1.0 - exp(-real_dt / (follow_time if shot == Shot.FIGHT else 0.28)))
 
 
@@ -65,23 +77,33 @@ func _update(blend: float) -> void:
 			var half_width := tan(deg_to_rad(fov) * 0.5) * size.x / maxf(size.y, 1.0)
 			var distance := clampf((hi.x - lo.x + side_margin * 2.0) / (2.0 * half_width), min_distance, max_distance)
 			var x := (lo.x + hi.x) * 0.5
-			focus = Vector3(x, 1.03, 0.0)
-			eye = Vector3(x * 0.96, 1.46, distance)
+			focus = Vector3(x, 1.02, 0.0)
+			eye = Vector3(x * 0.96, 1.12, distance)
+			if _drama > 0.0:
+				var k := smoothstep(0.0, 1.0, _drama)
+				var around := 0.42 * k * sin(_t * 0.45)
+				eye = Vector3(x + sin(around) * distance * 0.9, lerpf(1.12, 0.45, k), cos(around) * distance * lerpf(1.0, 1.10, k))
+				focus.y = lerpf(1.02, 0.93, k)
+			if _push > 0.0:
+				var k := smoothstep(0.0, 1.0, _push)
+				focus = focus.lerp(_push_at, 0.42 * k)
+				eye = eye.lerp(_push_at, 0.20 * k)
+				blend = maxf(blend, 0.22)
 		Shot.PORTRAIT:
 			if subject < fighters.size():
 				var p := fighters[subject].rig.bodies[BodyProfile.Seg.PELVIS].get_global_transform_interpolated().origin
 				var toward := 1.0 if subject == 0 else -1.0
 				focus = Vector3(p.x - toward * 0.62, 1.08, 0.0)
-				eye = Vector3(p.x + toward * 1.15 + sin(_t * 0.4) * 0.12, 1.42, 2.75)
+				eye = Vector3(p.x + toward * 1.45 + sin(_t * 0.4) * 0.12, 1.42, 3.5)
 		Shot.DRESS:
 			if subject < fighters.size():
 				var p := fighters[subject].rig.bodies[BodyProfile.Seg.PELVIS].get_global_transform_interpolated().origin
 				focus = Vector3(p.x, frame.x, 0.0)
-				eye = Vector3(p.x, frame.x + 0.12 * frame.y, frame.y)
+				eye = Vector3(p.x, frame.x + 0.09 * frame.y, frame.y)
 				side_shift = panel * 0.5 * Platform.metres_per_pixel
 		Shot.WIDE:
 			focus = Vector3(sin(_t * 0.25) * 0.35, 1.25, -0.8)
-			eye = Vector3(sin(_t * 0.25) * 1.5, 1.9, 6.3)
+			eye = Vector3(sin(_t * 0.25) * 1.7, 1.75, 8.0)
 	h_offset = lerpf(h_offset, -side_shift, blend)
 	_focus = _focus.lerp(focus, blend)
 	_eye = _eye.lerp(eye, blend)

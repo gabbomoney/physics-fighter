@@ -83,3 +83,6 @@ Semplificazioni dichiarate:
 | Personaggi più barcollanti | Forza equilibrio 0,7-0,8 |
 | Braccia più pesanti | Forza braccia 0,7, Velocità braccia 9 |
 | Telefono meno potente | Qualità fisica 0 (90 Hz, senza ombre) |
+- Nel browser il motore lavora in sRGB, altrove in luce lineare: ogni shader nostro deve passare i colori
+  da `OUTPUT_IS_SRGB` (vedi `tone`/`ink` in `body.gdshader`), altrimenti pelle e ombre risultano bruciate.
+  Aspetto da giudicare sempre con `--rendering-method gl_compatibility`, quello che vedono i giocatori.

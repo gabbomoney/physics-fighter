@@ -4,8 +4,8 @@ extends Resource
 
 const SKINS: Array[Color] = [Color("e8b796"), Color("d79e78"), Color("b97a52"), Color("a06a48"), Color("7d5138")]
 const HAIR_COLORS: Array[Color] = [Color("17120f"), Color("3a2417"), Color("6e4526"), Color("a5442a"), Color("b9b4ab"), Color("b88d4c"), Color("4f3220"), Color("8c5b35")]
-const HAIRS: Array[StringName] = [&"rasato", &"corto", &"cresta", &"indietro", &"riccio", &"calvo", &"mosso", &"frangia"]
-const HAIR_NAMES: Array[String] = ["Rasati", "Corti", "Cresta", "All'indietro", "Ricci", "Calvo", "Mossi", "Frangia"]
+const HAIRS: Array[StringName] = [&"rasato", &"corto", &"cresta", &"indietro", &"riccio", &"calvo", &"mosso", &"frangia", &"trecce"]
+const HAIR_NAMES: Array[String] = ["Rasati", "Corti", "Cresta", "All'indietro", "Ricci", "Calvo", "Mossi", "Frangia", "Trecce"]
 const BEARDS: Array[StringName] = [&"nessuna", &"ispida", &"piena", &"baffi", &"pizzetto"]
 const BEARD_NAMES: Array[String] = ["No", "Ispida", "Piena", "Baffi", "Pizzetto"]
 const TATTOO_NAMES: Array[String] = ["Nessuno", "Braccio", "Petto e braccia", "67"]
@@ -13,8 +13,8 @@ const TOPS: Array[StringName] = [&"nudo", &"canotta", &"maglietta", &"felpa", &"
 const TOP_NAMES: Array[String] = ["Petto nudo", "Canotta", "Maglietta", "Felpa", "Polo", "Giacca tuta", "Maglia a fasce"]
 const BOTTOMS: Array[StringName] = [&"pantaloncini", &"pantaloni", &"larghi"]
 const BOTTOM_NAMES: Array[String] = ["Pantaloncini", "Pantaloni", "Larghi"]
-const HANDS: Array[StringName] = [&"guantoni", &"mma", &"nude"]
-const HAND_NAMES: Array[String] = ["Guantoni", "Guantini MMA", "Mani nude"]
+const HANDS: Array[StringName] = [&"guantoni", &"mma", &"nude", &"fasce"]
+const HAND_NAMES: Array[String] = ["Guantoni", "Guantini MMA", "Mani nude", "Fasce"]
 const CLOTH_COLORS: Array[Color] = [
 	Color("1b1c20"), Color("e4e0d6"), Color("8e1b1f"), Color("1f3f74"), Color("31593f"), Color("c08a1e"), Color("55585f"), Color("5b2c55"),
 	Color("f3f3f0"), Color("a5153c"), Color("d2222b"), Color("1b2140")]
@@ -40,6 +40,7 @@ const CLOTH_COLORS: Array[Color] = [
 @export var top_accent := -1        ## Collar, yoke, bands. -1 = the garment's own.
 @export var bottom_accent := -1     ## Side stripe. -1 = automatic, -2 = none.
 @export var socks := -1             ## Cloth colour, -1 = none.
+@export var sash := -1              ## Cloth round the waist with hanging ends, -1 = none.
 @export var glasses := false
 @export var chain := false
 @export var studs := false
@@ -83,4 +84,4 @@ static func from_dict(d: Dictionary) -> Build:
 
 const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "jaw", "nose", "brow",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
-	"shoes", "top_accent", "bottom_accent", "socks", "glasses", "chain", "studs", "dressed"]
+	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed"]

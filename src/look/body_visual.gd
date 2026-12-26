@@ -54,7 +54,40 @@ func _ready() -> void:
 	mi.skin = _skeleton.create_skin_from_rest_transforms()
 	mi.skeleton = mi.get_path_to(_skeleton)
 	mi.custom_aabb = AABB(Vector3(-12, -2, -6), Vector3(24, 6, 12))
+	_hang()
 	_follow()
+
+
+## Soft things that follow the body late.
+func _hang() -> void:
+	if Build.HAIRS[build.hair] == &"trecce":
+		var tail := Dangle.new()
+		tail.seg = Seg.HEAD
+		tail.root = Vector3(-0.098, 1.775, 0.0)
+		tail.links = 9
+		tail.link = 0.052
+		tail.strands = 7
+		tail.spread = 0.026
+		tail.thick = Vector2(0.017, 0.017)
+		tail.color = (Build.HAIR_COLORS[build.hair_color] as Color).darkened(0.15)
+		tail.away = Vector3(-5.0, 2.0, 0.0)
+		_add(tail)
+	if build.sash >= 0:
+		for i in 2:
+			var end := Dangle.new()
+			end.seg = Seg.PELVIS
+			end.root = Vector3(0.075 - 0.05 * i, 0.985, 0.165)
+			end.links = 6 + i
+			end.link = 0.052
+			end.thick = Vector2(0.050, 0.013)
+			end.color = (Build.CLOTH_COLORS[build.sash] as Color).darkened(0.06 * i)
+			end.away = Vector3(0.0, 0.0, 1.5)
+			_add(end)
+
+
+func _add(d: Dangle) -> void:
+	d.fighter = fighter
+	add_child(d)
 
 
 static var _sculpted := {}
@@ -98,7 +131,16 @@ static func _make_grain() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
+## Outline light of the place, the same for everybody in it.
+static var rim := [Vector3(0.60, 0.70, 1.0), 0.55]
+var _rim_shown := []
+
+
 func _process(dt: float) -> void:
+	if _rim_shown != rim:
+		_rim_shown = rim.duplicate()
+		material.set_shader_parameter(&"rim_color", rim[0])
+		material.set_shader_parameter(&"rim_power", rim[1])
 	_follow()
 	_upload -= dt
 	if _dirty and _upload <= 0.0:

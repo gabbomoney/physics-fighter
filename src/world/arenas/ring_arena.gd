@@ -5,6 +5,7 @@ extends Arena
 
 func _init() -> void:
 	half_length = 3.1
+	rim_color = Color(1.0, 0.78, 0.52)
 
 
 func _decorate() -> void:

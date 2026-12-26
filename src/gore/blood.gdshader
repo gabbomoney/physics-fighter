@@ -14,7 +14,8 @@ void fragment() {
 	float deep = smoothstep(0.45, 0.95, mask);
 	vec3 wet = mix(vec3(0.26, 0.004, 0.005), vec3(0.055, 0.001, 0.002), deep);
 	vec3 dry = mix(vec3(0.085, 0.008, 0.006), vec3(0.028, 0.004, 0.004), deep);
-	ALBEDO = mix(wet, dry, data.y);
+	vec3 color = mix(wet, dry, data.y);
+	ALBEDO = OUTPUT_IS_SRGB ? pow(color, vec3(0.4545)) : color;
 	ROUGHNESS = mix(0.10, 0.62, data.y);
 	SPECULAR = 0.6;
 	ALPHA = edge * data.z;

@@ -36,7 +36,7 @@ var perfects: Array[int] = [0, 0]
 ## Damage dealt in the current round, for the judges.
 var round_damage: Array[float] = [0.0, 0.0]
 ## What each fighter wears on the hands: damage, shock, how easily it cuts.
-const HAND_EFFECT := {&"guantoni": [0.94, 1.15, 0.55], &"mma": [1.0, 1.0, 1.0], &"nude": [1.05, 0.92, 1.7]}
+const HAND_EFFECT := {&"guantoni": [0.94, 1.15, 0.55], &"mma": [1.0, 1.0, 1.0], &"nude": [1.05, 0.92, 1.7], &"fasce": [1.02, 0.97, 1.35]}
 var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficulty).
 
 var thrown: Array[int] = [0, 0]
