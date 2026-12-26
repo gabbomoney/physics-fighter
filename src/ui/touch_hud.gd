@@ -30,10 +30,10 @@ func _draw() -> void:
 	var knob := touch.stick_origin
 	for i: int in touch.fingers:
 		if touch.fingers[i].role == TouchInput.Role.STICK:
-			knob = touch.fingers[i].pos
+			knob += (touch.fingers[i].pos - knob).limit_length(TouchInput.STICK_RADIUS)
 	draw_circle(knob, 40.0, FILL_ON)
-	_button(TouchInput.Role.ARM_L, "SX", touch.arms[0].active)
-	_button(TouchInput.Role.ARM_R, "DX", touch.arms[1].active)
+	_button(TouchInput.Role.ARM_L, "SX", touch.arms[0].active, touch.arms[1].active)
+	_button(TouchInput.Role.ARM_R, "DX", touch.arms[1].active, touch.arms[0].active)
 	_draw_free_area()
 	# While dragging, the tether shows exactly what the hand is told to do.
 	for i: int in touch.fingers:
@@ -66,10 +66,12 @@ func _draw_free_area() -> void:
 			draw_line(tip, tip - d.rotated(-0.6) * 28.0, Color.WHITE, 6.0, true)
 
 
-func _button(role: TouchInput.Role, label: String, on: bool) -> void:
+func _button(role: TouchInput.Role, label: String, on: bool, other: bool) -> void:
 	var c: Vector2 = touch.centers[role]
-	draw_circle(c, TouchInput.BUTTON_RADIUS, FILL_ON if on else FILL)
-	draw_arc(c, TouchInput.BUTTON_RADIUS, 0, TAU, 40, LINE, 2.0, true)
+	# The button a wound-up punch passes over steps aside.
+	var seen := 0.30 if other and not on else 1.0
+	draw_circle(c, TouchInput.BUTTON_RADIUS, FILL_ON if on else Color(FILL, FILL.a * seen))
+	draw_arc(c, TouchInput.BUTTON_RADIUS, 0, TAU, 40, Color(LINE, LINE.a * seen), 2.0, true)
 	var font_size := 30 if label.length() <= 2 else 18
 	var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
-	draw_string(_font, c + Vector2(-w * 0.5, font_size * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 0.8))
+	draw_string(_font, c + Vector2(-w * 0.5, font_size * 0.35), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 0.8 * seen))

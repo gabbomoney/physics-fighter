@@ -2,9 +2,9 @@ class_name TouchInput
 extends Node
 ## Multitouch input. Each finger is tracked by its index from touch-down to
 ## touch-up, so walking, guarding and moving both arms work at the same time.
-##   left side            floating stick: walk, down = crouch
-##   SX / DX buttons      tap = straight punch, hold and drag = free arm
-##   rest of right side   swipe = dodge that way, hold = guard
+##   bottom left          fixed stick: walk, down = crouch
+##   bottom right         SX / DX: hold and drag = free arm
+##   top right            swipe = dodge that way, hold = guard
 
 enum Role { NONE, STICK, ARM_L, ARM_R, FREE }
 
@@ -15,7 +15,9 @@ const SWIPE_WINDOW := 0.14      ## The distance must be covered within this time
 const DODGE_MIN := 0.34         ## A dodge lasts at least this long...
 const DODGE_MAX := 0.75         ## ...and up to this if the finger stays down.
 const GUARD_DELAY := 0.09
-const GRAB_SLACK := 1.25        ## Buttons accept touches a bit outside their circle.
+const STICK_REACH := 1.6        ## The stick accepts touches a bit outside its circle.
+const STICKY_MS := 700          ## How long the arm used last keeps...
+const STICKY_GROUND := 80.0     ## ...this much of the other button's side (canvas pixels).
 
 var stick := Vector2.ZERO       ## -1..1, y up.
 var stick_origin := Vector2.ZERO
@@ -24,6 +26,9 @@ var guard := false
 var dodge := Vector2.ZERO        ## Unit direction while dodging, y up.
 var _dodge_time := 0.0
 var _dodge_finger := -1
+var _last_arm := Role.NONE
+var _last_arm_time := -10000
+var _ghost_check := 0.0
 var centers := {}               ## Role -> canvas position of its button.
 var fingers := {}               ## touch index -> { role, start, pos }
 var blocked_rects: Array[Callable] = []   ## Callables returning Rect2 to ignore (UI).
@@ -35,14 +40,14 @@ func _ready() -> void:
 	update_layout()
 
 
-## Arm buttons sit well inside the right half: dragging toward the opponent needs
-## room on their right.
+## The arms need room on every side: forward to the right, back over the other button,
+## and down without reaching the edge, where phones have gestures of their own.
 func update_layout() -> void:
 	var r := Platform.safe_rect()
 	centers = {
-		Role.STICK: Vector2(r.position.x + 170.0, r.end.y - 165.0),
-		Role.ARM_L: Vector2(r.end.x - 455.0, r.end.y - 130.0),
-		Role.ARM_R: Vector2(r.end.x - 255.0, r.end.y - 155.0),
+		Role.STICK: Vector2(r.position.x + 180.0, r.end.y - 180.0),
+		Role.ARM_L: Vector2(r.end.x - 510.0, r.end.y - 190.0),
+		Role.ARM_R: Vector2(r.end.x - 240.0, r.end.y - 215.0),
 	}
 	stick_origin = centers[Role.STICK]
 
@@ -68,38 +73,43 @@ func _press(index: int, at: Vector2) -> void:
 	var role := _role_at(at)
 	if role == Role.NONE:
 		return
+	_free_role(role)
 	fingers[index] = {"role": role, "start": at, "pos": at, "time": 0.0, "trail": [], "armed": true}
 	match role:
 		Role.STICK:
-			stick_origin = at
-			stick = Vector2.ZERO
+			_steer(at)
 		Role.ARM_L: arms[0].press()
 		Role.ARM_R: arms[1].press()
 
 
+## The screen is divided into zones that never overlap: the fixed stick bottom left, the
+## two arms bottom right (every touch there is a punch), dodge and guard above them.
 func _role_at(at: Vector2) -> Role:
-	var best := Role.NONE
-	var best_distance := BUTTON_RADIUS * GRAB_SLACK
-	for role: Role in [Role.ARM_L, Role.ARM_R]:
-		var d: float = at.distance_to(centers[role])
-		if d < best_distance and not _is_taken(role):
-			best = role
-			best_distance = d
-	if best != Role.NONE:
-		return best
 	var view := get_viewport().get_visible_rect().size
-	if at.x < view.x * 0.42 and at.y > view.y * 0.25 and not _is_taken(Role.STICK):
+	if at.distance_to(centers[Role.STICK]) < STICK_RADIUS * STICK_REACH:
 		return Role.STICK
-	if at.x > view.x * 0.42 and not _is_taken(Role.FREE):
+	if at.x < view.x * 0.42:
+		return Role.NONE
+	if at.y < arms_top():
 		return Role.FREE
-	return Role.NONE
+	# The thumb that wound up a punch lifts off near the other button: the arm used last
+	# keeps some of its neighbour's ground for a moment.
+	var border: float = (centers[Role.ARM_L].x + centers[Role.ARM_R].x) * 0.5
+	if Time.get_ticks_msec() - _last_arm_time < STICKY_MS:
+		border += STICKY_GROUND if _last_arm == Role.ARM_L else -STICKY_GROUND
+	return Role.ARM_L if at.x < border else Role.ARM_R
 
 
-func _is_taken(role: Role) -> bool:
-	for i: int in fingers:
+func arms_top() -> float:
+	return minf(centers[Role.ARM_L].y, centers[Role.ARM_R].y) - BUTTON_RADIUS * 1.4
+
+
+## A control answers to its newest finger. If the phone never told us that the old one was
+## lifted, it must not keep the control busy, nor push the new touch onto another one.
+func _free_role(role: Role) -> void:
+	for i: int in fingers.keys():
 		if fingers[i].role == role:
-			return true
-	return false
+			_release(i)
 
 
 func _drag(index: int, at: Vector2, relative: Vector2) -> void:
@@ -108,15 +118,16 @@ func _drag(index: int, at: Vector2, relative: Vector2) -> void:
 	fingers[index].pos = at
 	match fingers[index].role:
 		Role.STICK:
-			var d := (at - stick_origin) / STICK_RADIUS
-			if d.length() > 1.0:
-				# The base trails the thumb so direction changes stay instant.
-				stick_origin = at - d.normalized() * STICK_RADIUS
-				d = d.normalized()
-			stick = Vector2(_stick_axis(d.x, 0.15), _stick_axis(-d.y, 0.35))
+			_steer(at)
 		Role.ARM_L: arms[0].drag(relative)
 		Role.ARM_R: arms[1].drag(relative)
 		Role.FREE: _detect_swipe(index)
+
+
+## The base never moves: direction is always measured from its centre.
+func _steer(at: Vector2) -> void:
+	var d := ((at - stick_origin) / (STICK_RADIUS * 0.85)).limit_length(1.0)
+	stick = Vector2(_stick_axis(d.x, 0.18), _stick_axis(-d.y, 0.40))
 
 
 ## Fires as soon as the finger has moved enough, without waiting for it to lift.
@@ -149,7 +160,18 @@ static func _swipe_direction(v: Vector2) -> Vector2:
 	return v.normalized()
 
 
+## In a browser the page counts the fingers really on the glass (see export_presets.cfg).
+func _drop_ghosts(dt: float) -> void:
+	_ghost_check += dt
+	if fingers.is_empty() or _ghost_check < 0.25 or not OS.has_feature("web"):
+		return
+	_ghost_check = 0.0
+	if JavaScriptBridge.eval("window.PF_FINGERS === 0"):
+		release_all()
+
+
 func _physics_process(dt: float) -> void:
+	_drop_ghosts(dt)
 	if dodge != Vector2.ZERO:
 		_dodge_time += dt
 		var held := fingers.has(_dodge_finger)
@@ -178,9 +200,10 @@ func _release(index: int) -> void:
 	match fingers[index].role:
 		Role.STICK:
 			stick = Vector2.ZERO
-			stick_origin = centers[Role.STICK]
-		Role.ARM_L: arms[0].release()
-		Role.ARM_R: arms[1].release()
+		Role.ARM_L, Role.ARM_R:
+			arms[0 if fingers[index].role == Role.ARM_L else 1].release()
+			_last_arm = fingers[index].role
+			_last_arm_time = Time.get_ticks_msec()
 		Role.FREE: guard = false
 	fingers.erase(index)
 

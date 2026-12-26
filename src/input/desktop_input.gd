@@ -17,6 +17,7 @@ const LABELS := {
 const ARM_ACTIONS: Array[StringName] = [&"arm_left", &"arm_right"]
 
 static var bindings := DEFAULTS.duplicate()
+var _touched := -10000                ## Last time a finger was seen (ms).
 var arms: Array[ArmDrag] = [ArmDrag.new(), ArmDrag.new()]
 
 
@@ -68,9 +69,14 @@ func move() -> Vector2:
 	return Vector2(Input.get_axis(&"move_left", &"move_right"), Input.get_axis(&"crouch", &"lean_in"))
 
 
+## Some browsers repeat a touch as a mouse click, which would throw the left arm.
+func _echo_of_touch(event: InputEvent) -> bool:
+	return event is InputEventMouse and Time.get_ticks_msec() - _touched < 1500
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	# Touches also arrive as emulated mouse events for the UI: not for gameplay.
-	if event.device == InputEvent.DEVICE_ID_EMULATION or get_tree().paused or event.is_echo():
+	if event.device == InputEvent.DEVICE_ID_EMULATION or get_tree().paused or event.is_echo() or _echo_of_touch(event):
 		return
 	for side in 2:
 		if event.is_action_pressed(ARM_ACTIONS[side], false):
@@ -80,6 +86,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_touched = Time.get_ticks_msec()
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	for side in 2:

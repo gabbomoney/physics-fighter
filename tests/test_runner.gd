@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "ladder",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "ladder",
 ]
 
 var m: Match
@@ -1172,3 +1172,63 @@ func gestures() -> void:
 		worth[g[0]] = got[1] / maxi(got[0], 1)
 		check("a thumb can throw a %s" % g[0], got[0] >= g[3], "%d/6, %.1f damage each" % [got[0], worth[g[0]]])
 	check("loading is worth it", worth["loaded"] > worth["straight"] * 2.0)
+
+
+## Controls must never get in each other's way on a phone.
+func crosstalk() -> void:
+	await place(4.0)
+	m.router.player = a
+	var t := m.router.touch
+	var R := TouchInput.Role
+	var left: Vector2 = t.centers[R.ARM_L]
+	var right: Vector2 = t.centers[R.ARM_R]
+	var stick: Vector2 = t.centers[R.STICK]
+	# Wind up the right arm over the left button, lift there, press again at once.
+	_finger(0, right, true)
+	_slide(0, right, left + Vector2(20, 0))
+	await ticks(3)
+	check("dragging over SX keeps DX", a.intent.arm_active[1] and not a.intent.arm_active[0])
+	_finger(0, left, false)
+	await ticks(4)
+	_finger(1, right.lerp(left, 0.70), true)
+	await ticks(3)
+	check("a stray thumb still throws the right", a.intent.arm_active[1] and not a.intent.arm_active[0])
+	_finger(1, right, false)
+	await ticks(4)
+	_finger(2, left, true)
+	await ticks(3)
+	check("SX itself is always the left", a.intent.arm_active[0] and not a.intent.arm_active[1])
+	_finger(2, left, false)
+	# The phone never reports that a finger was lifted.
+	_finger(3, right, true)
+	await ticks(3)
+	_finger(4, right, true)
+	await ticks(3)
+	check("a ghost finger does not switch arm", a.intent.arm_active[1] and not a.intent.arm_active[0] and t.fingers.size() == 1)
+	_finger(4, right, false)
+	await ticks(3)
+	check("and lets go", not a.intent.arm_active[1])
+	_finger(5, stick, true)
+	_finger(6, stick, true)
+	_slide(6, stick, stick + Vector2(95, 0))
+	await ticks(3)
+	check("a ghost does not block walking", a.intent.move.x > 0.9)
+	_slide(6, stick + Vector2(95, 0), stick + Vector2(400, 0))
+	await ticks(3)
+	check("the stick base stays put", t.stick_origin == stick and a.intent.move.x > 0.9)
+	_slide(6, stick + Vector2(400, 0), stick - Vector2(60, 0))
+	await ticks(3)
+	check("and turns as soon as the thumb crosses it", a.intent.move.x < -0.4)
+	_finger(6, stick, false)
+	_finger(7, Vector2(60, 200), true)
+	await ticks(3)
+	check("no stick away from its place", t.fingers.is_empty() and a.intent.move == Vector2.ZERO)
+	_finger(7, stick, false)
+	# Around the buttons everything is a punch, never a dodge.
+	for spot: Vector2 in [right + Vector2(100, 60), right + Vector2(0, 150), left - Vector2(110, 0), left + Vector2(0, 140)]:
+		await secs(0.8)
+		_finger(8, spot, true)
+		_slide(8, spot, spot + Vector2(60, 0))
+		await ticks(12)
+		check("missing the button at %s is still a punch" % (spot - right), (a.intent.arm_active[0] or a.intent.arm_active[1]) and not a.intent.guard and a.intent.dodge == Vector2.ZERO)
+		_finger(8, spot, false)
