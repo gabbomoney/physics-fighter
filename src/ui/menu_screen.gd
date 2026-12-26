@@ -192,7 +192,7 @@ func show_title() -> void:
 	_title("FIGHTER", 88, 0, 154, Style.RED.lightened(0.10))
 	var c := flow.career
 	var story := flow.story
-	var bars := [["CARRIERA", "%s, %s" % [(c.entry().name as String).get_slice(" ", 0), c.place_name().to_lower()] if c.active else "Dalla strada alla cintura", flow.open_careers, 98.0, 44.0],
+	var bars := [["CARRIERA", "%s, %s" % [(c.entry().name as String).get_slice(" ", 0), "campione" if c.rank == 0 else ("fuori classifica" if c.rank > 10 else c.place_name().to_lower())] if c.active else "Parti dal basso", flow.open_careers, 98.0, 44.0],
 		["COLOSSEO", "%s, %s" % [Gladiators.HERO.name, story.rank().name.to_lower()], flow.open_colosseum, 84.0, 36.0],
 		["INCONTRO", "Subito, contro chi vuoi", flow.open_free, 84.0, 36.0]]
 	var y := 278.0
