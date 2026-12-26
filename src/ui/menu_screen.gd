@@ -136,6 +136,8 @@ func show_title() -> void:
 	_text("PHYSICS", 108, 0, 84, Style.CREAM, true)
 	_text("FIGHTER", 108, 0, 182, Style.RED.lightened(0.12), true)
 	_text("Il pugno va dove lo porti tu.", 25, 4, 318, Style.DIM)
+	if OS.has_feature("web"):
+		_text("versione %s" % JavaScriptBridge.eval("window.PF_BUILD || ''"), 17, 4, 668, Style.DIM)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override(&"separation", 12)
 	var c := flow.career
