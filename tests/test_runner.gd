@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "ladder", "ladder_more", "gladiators", "gladiators_more",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "gladiators", "gladiators_more",
 ]
 
 var m: Match
@@ -849,8 +849,14 @@ func gladiators(first := 0) -> void:
 		add_child(g)
 		g.gore = 2
 		g.blood.level = 2
-		g.arena_wins = 3
-		g.arena_foe = round_no % 4
+		# From the pit to the last man, with what the hero owns by then.
+		g.story.step = [0, 3, 6, 11, 2, 5, 8, 9][round_no]
+		g.arena_foe = g.story.step
+		for k in g.story.step:
+			g.story.stats[Story.GROWS[k % 4]] += 1
+			for id: String in Gladiators.CHAPTERS[k].reward:
+				g.story.owned.append(id)
+				g.story.worn[Armoury.ITEMS[id].slot] = id
 		var count := {parry = 0, plate = 0, cut = 0, limb = 0, first = -1}
 		g.blades.parried.connect(func(_h: HitEvent, by_shield: bool) -> void: parries[0 if by_shield else 1] += 1; count.parry += 1)
 		g.blades.armour_struck.connect(func(_h: HitEvent, broke: bool) -> void: count.plate += int(broke))
@@ -886,7 +892,7 @@ func gladiators(first := 0) -> void:
 							where = "%s of %d at %d (state %d, lost %s)" % [Seg.keys()[s], f.team, played, f.state, f.rig.severed]
 						wide += int(gap > 0.05)
 		var seconds := played / Engine.physics_ticks_per_second
-		print("  %s: %s after %d s, health %.0f-%.0f, parried %d, plates off %d, cuts %d, limbs %d, joints %.0f mm, thrown %d-%d" % [Gladiators.FOES[g.arena_foe].name,
+		print("  %s: %s after %d s, health %.0f-%.0f, parried %d, plates off %d, cuts %d, limbs %d, joints %.0f mm, thrown %d-%d" % [Gladiators.CHAPTERS[g.arena_foe].name,
 			"won" if g.result_won else "lost", seconds, g.rules.health[0], g.rules.health[1], count.parry, count.plate, count.cut, count.limb, spread * 1000.0, g.rules.thrown[0], g.rules.thrown[1]])
 		check("fight %d finishes" % round_no, g.page == GameFlow.Page.RESULT)
 		check("fight %d: bodies hold together" % round_no, spread < 0.10, "%.0f mm %s, %d ticks over 5 cm" % [spread * 1000.0, where, wide])
@@ -904,6 +910,78 @@ func gladiators(first := 0) -> void:
 	check("edges cut", cuts > 8, str(cuts))
 	check("a limb is never lost at the first wounds", early == 0, str(early))
 	check("limbs are rare", limbs <= 4, str(limbs))
+
+
+## Nothing the player has won may ever be lost.
+func saves() -> void:
+	var name := "test_%d" % OS.get_process_id()
+	var path := "user://%s.json" % name
+	var c := Career.new()
+	c.persist = false
+	c.start(4, Roster.build(4))
+	c.record_fight(9, true, true)
+	c.record_fight(8, false, false)
+	c.train(1)
+	check("a save is written", SaveStore.write(name, c.to_dict()))
+	var d := Career.new()
+	d.from_dict(SaveStore.read(name))
+	check("a career comes back identical", JSON.stringify(d.to_dict()) == JSON.stringify(c.to_dict()), JSON.stringify(d.to_dict()).left(90))
+	SaveStore.write(name, c.to_dict())
+	var broken := FileAccess.open(path, FileAccess.WRITE)
+	broken.store_string("{\"time\": 99999")
+	broken.close()
+	d.from_dict(SaveStore.read(name))
+	check("a broken file falls back to the copy", d.wins == 1 and d.rank == c.rank)
+	for p: String in [path, path + ".old", path + ".new"]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+	check("nothing saved, nothing read", SaveStore.read(name).is_empty())
+	# Codes.
+	var code := SaveStore.to_code("career", c.to_dict())
+	var back := SaveStore.from_code("  " + code.insert(40, "\n") + " ")
+	d = Career.new()
+	d.from_dict(back.data)
+	check("a code brings everything back", back.kind == "career" and JSON.stringify(d.to_dict()) == JSON.stringify(c.to_dict()), "%d characters" % code.length())
+	var wrong := code.substr(0, 60) + ("A" if code[60] != "A" else "B") + code.substr(61)
+	check("a wrong letter is noticed", SaveStore.from_code(wrong).is_empty() and SaveStore.from_code("ciao").is_empty() and SaveStore.from_code("").is_empty())
+	d.from_dict({active = true, base = 999, rank = -5, stats = [99, "x", 3, 3], outfit = {skin = 400, hair = -9, top = 77}, belts = [7, 1, 1], met = {a = 3}})
+	check("absurd values are put right", d.base < Roster.FIGHTERS.size() and d.rank == 0 and d.stats[0] == 12 and d.outfit.skin < Build.SKINS.size() and d.belts == [1])
+	BodyMesh.create(Roster.profile(d.entry(), d.stats), d.build(), null)
+	# The story: every victory leaves something, and the choice stays.
+	var s := Story.new()
+	s.persist = false
+	check("he starts a slave with a wooden sword", s.rank().name == "Schiavo" and s.owned == ["rudis"])
+	var ranks := {}
+	var strength := 0
+	for k in Gladiators.CHAPTERS.size():
+		var prize := s.record(k, true)
+		check_quiet(prize.items.size() > 0 and prize.stat >= 0)
+		ranks[s.rank().name] = true
+		for id: String in prize.items:
+			s.wear(Armoury.ITEMS[id].slot, id)
+	for v: int in s.stats:
+		strength += v
+	check("every rank is reached", ranks.size() == Gladiators.RANKS.size() and s.finished(), str(ranks.keys()))
+	check("everything can be won", s.owned.size() == Armoury.ITEMS.size(), "%d of %d" % [s.owned.size(), Armoury.ITEMS.size()])
+	check("he grows", strength == 16 + 12, str(s.stats))
+	check("a replay gives nothing more", s.record(0, true).items.is_empty() and s.step == 12)
+	s.wear("scudo", "")
+	s.wear("arma", "")
+	check("a shield can be left, a weapon cannot", not s.worn.has("scudo") and s.worn.arma == "spatha")
+	var again := Story.new()
+	again.persist = false
+	again.from_dict(SaveStore.from_code(SaveStore.to_code("story", s.to_dict())).data)
+	check("the story comes back identical", JSON.stringify(again.to_dict()) == JSON.stringify(s.to_dict()))
+	again.from_dict({owned = ["spada laser", "gladio"], worn = {arma = "elmo", elmo = "gladio"}, step = 900})
+	check("nobody can invent a weapon", again.owned == ["rudis", "gladio"] and again.worn == {"arma": "rudis"} and again.step == 12)
+	# Changing clothes many times leaves the man as he was.
+	await place(2.0)
+	var heavy := a.rig.segments[Seg.HAND_R].mass
+	var quick := a.profile.quickness
+	for k in 6:
+		Gear.arm(a, {arma = ["ascia", "gladio", "sica"][k % 3], scudo = ["scutum", "", "parma"][k % 3], corazza = "corazza"})
+	a.gear.strip()
+	check("weights are given back", absf(a.rig.segments[Seg.HAND_R].mass - heavy) < 0.001 and is_equal_approx(a.profile.quickness, quick) and a.rig.bodies[Seg.HAND_R].get_shape_owners().size() == 1)
 
 
 ## Career rules, no graphics involved.

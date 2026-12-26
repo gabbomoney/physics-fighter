@@ -11,7 +11,15 @@ extends RefCounted
 const Seg := BodyProfile.Seg
 ## Resting and guarding fists, from the pelvis: forward, up, right. [left, right]
 const REST: Array[Vector3] = [Vector3(0.33, 0.57, -0.10), Vector3(0.21, 0.60, 0.13)]
-const GUARD: Array[Vector3] = [Vector3(0.27, 0.72, -0.06), Vector3(0.21, 0.73, 0.05)]
+## High guard: fists at the temples, forearms upright side by side, elbows in front of the ribs.
+const GUARD: Array[Vector3] = [Vector3(0.245, 0.665, -0.075), Vector3(0.195, 0.67, 0.075)]
+const GUARD_ELBOW: Array[Vector3] = [Vector3(0.70, -0.72, 0.03), Vector3(0.70, -0.72, 0.03)]   ## Forward, up, outward.
+## Shield up to the chin, sword drawn back at the hip and pointing at him.
+const SHIELD_GUARD: Array[Vector3] = [Vector3(0.36, 0.56, -0.07), Vector3(0.10, 0.36, 0.33)]
+const SHIELD_ELBOW: Array[Vector3] = [Vector3(-0.15, -1.0, 0.10), Vector3(-0.80, -0.45, 0.42)]
+## No shield: the blade itself stands across the body.
+const SWORD_GUARD: Array[Vector3] = [Vector3(0.16, 0.58, -0.10), Vector3(0.36, 0.44, 0.02)]
+const SWORD_ELBOW: Array[Vector3] = [Vector3(0.40, -0.90, 0.05), Vector3(-0.20, -1.0, 0.10)]
 ## Where an open hand travels when it is beside or behind the body.
 const BESIDE := 0.31
 const PERCEPTION := 0.42              ## Delay (s) with which a dodging opponent is seen.
@@ -22,6 +30,8 @@ const GUARDING := Vector3(4200.0, 190.0, 700.0)
 const RESTING := Vector3(1500.0, 95.0, 230.0)
 
 var rig: RagdollRig
+var guard_hands := GUARD              ## Where the hands go while guarding...
+var guard_elbows := GUARD_ELBOW       ## ...and which way the elbows point.
 var vigor := 1.0                      ## 0..1 freshness. Costs power, never freedom.
 var sway: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 ## How far the torso's own dodge or lean carries the hands along (facing axes).
@@ -144,7 +154,7 @@ func _update_hand(side: int, dt: float, intent: FighterIntent, facing: Basis, to
 
 	# --- Where should the fist be? ------------------------------------------------------
 	var rest := REST[side] * size + carry
-	var goal := rest.lerp(GUARD[side] * size + carry, _guard) + sway[side] * (1.0 - 0.6 * _guard)
+	var goal := rest.lerp(guard_hands[side] * size + carry, _guard) + sway[side] * (1.0 - 0.6 * _guard)
 	var top_speed := lerpf(5.0, 9.0, _guard)
 	if active:
 		offset[side] = _asked[side]
@@ -263,11 +273,16 @@ func _shape_arm(side: int, facing: Basis, shoulder: Vector3, outward: float) -> 
 	var open := smoothstep(0.02, 0.24, local.z * outward)
 	var lift := clampf(0.75 * open * smoothstep(-0.25, 0.05, local.y) + 0.6 * smoothstep(0.05, 0.35, local.y), 0.0, 0.95)
 	var pole := facing * Vector3(-0.45, -1.0 + lift, outward * (0.30 + lift)).normalized()
+	# Closed: from every other pose the elbows come in as the guard goes up.
+	var closed := _guard * (1.0 - effort[side])
+	if closed > 0.0:
+		var e := guard_elbows[side]
+		pole = pole.lerp(facing * Vector3(e.x, e.y, outward * e.z).normalized(), closed).normalized()
 	var bones := LimbIK.solve(shoulder, fist, p.upper_arm * p.scale, (p.forearm + p.hand) * p.scale, pole, 1.0)
 	_muscles.aim_world(a, bones[0])
 	_muscles.aim_relative(a + 1, bones[0], bones[1])
 	_muscles.target[a + 2] = Quaternion.IDENTITY
-	_muscles.arm_boost[side] = lerpf(0.8, 0.45, effort[side])
+	_muscles.arm_boost[side] = lerpf(lerpf(0.8, 2.2, _guard), 0.45, effort[side])
 	_muscles.arm_damping[side] = lerpf(0.8, 0.22, effort[side])
 
 

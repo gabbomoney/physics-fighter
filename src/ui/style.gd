@@ -40,17 +40,21 @@ static func button(content: String, action: Callable, primary := false, size := 
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_override(&"font", display_font())
 	b.add_theme_font_size_override(&"font_size", size)
-	var fg := INK if primary else CREAM
 	for state: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color", &"font_hover_pressed_color"]:
-		b.add_theme_color_override(state, fg)
-	for state: StringName in [&"normal", &"hover", &"pressed"]:
+		b.add_theme_color_override(state, CREAM)
+	b.add_theme_color_override(&"font_disabled_color", Color(CREAM, 0.35))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
 		var box := StyleBoxFlat.new()
-		box.bg_color = CREAM if primary else Color(0.08, 0.07, 0.06, 0.78)
+		box.bg_color = RED if primary else Color(0.085, 0.08, 0.085, 0.90)
 		if state == &"hover":
 			box.bg_color = box.bg_color.lightened(0.10)
 		elif state == &"pressed":
-			box.bg_color = RED
-		box.set_corner_radius_all(2)
+			box.bg_color = box.bg_color.lightened(0.28)
+		elif state == &"disabled":
+			box.bg_color.a = 0.5
+		box.skew = Vector2(0.24, 0)
+		box.set_border_width_all(3 if primary else 2)
+		box.border_color = CREAM if primary else (Color(CREAM, 0.62) if state != &"disabled" else Color(CREAM, 0.2))
 		box.content_margin_left = 34
 		box.content_margin_right = 34
 		box.content_margin_top = 12

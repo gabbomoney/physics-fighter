@@ -285,7 +285,7 @@ func _update_spine() -> void:
 
 
 func _guard_tuck() -> float:
-	return 0.16 if intent.guard else 0.0
+	return 0.22 if intent.guard else 0.0
 
 
 ## Both arms and legs, by limb: 0 left arm, 1 right arm, 2 left leg, 3 right leg.
@@ -312,7 +312,7 @@ func _step_in(dt: float) -> float:
 		var f := facing_basis().x.x
 		var closing := maxf((rig.com_vel.x - opponent.rig.com_vel.x) * f, 0.0)
 		# A moving body needs room to stop.
-		if absf(opponent.rig.pos[Seg.PELVIS].x - rig.pos[Seg.PELVIS].x) - closing * 0.09 < (CLOSE_ENOUGH if gear == null else 1.02):
+		if absf(opponent.rig.pos[Seg.PELVIS].x - rig.pos[Seg.PELVIS].x) - closing * 0.09 < (CLOSE_ENOUGH if gear == null else 0.32 + float(gear.weapon.reach)):
 			goal = _advance
 	var before := _advance
 	_advance = move_toward(_advance, goal, dt * (3.4 if goal > _advance else 1.3))

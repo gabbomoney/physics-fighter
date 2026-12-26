@@ -3,13 +3,14 @@ extends RefCounted
 ## Career progress: one fighter climbs ten ranks to the belt, class after class.
 ## Ranks: 10..1 contenders, 0 = champion.
 
-const SAVE_PATH := "user://career.cfg"
+const OLD_PATH := "user://career.cfg"
+const SLOTS := 4
 const TRAININGS: Array[Dictionary] = [
 	{name = "Sacco pesante", text = "Potenza", stat = 0},
 	{name = "Corda e riflessi", text = "Velocità", stat = 1},
 	{name = "Corsa all'alba", text = "Fiato", stat = 2},
 	{name = "Pesi", text = "Resistenza e muscoli", stat = 3}]
-const KEYS: Array[String] = ["active", "base", "weight", "rank", "stats", "outfit", "wins", "losses", "kos", "points", "belts", "log"]
+const KEYS: Array[String] = ["active", "base", "weight", "rank", "stats", "outfit", "wins", "losses", "kos", "points", "belts", "log", "met"]
 
 var active := false
 var base := 0                       ## Roster index the career started from.
@@ -23,6 +24,8 @@ var kos := 0
 var points := 0                     ## Training sessions available.
 var belts: Array = []
 var log: Array = []                 ## Last results, newest first.
+var met := {}                       ## Opponent -> [won, lost] against him.
+var slot := 0
 var persist := true
 
 
@@ -43,6 +46,7 @@ func start(index: int, look: Build) -> void:
 	points = 2
 	belts = []
 	log = []
+	met = {}
 	save()
 
 
@@ -91,6 +95,9 @@ func train(which: int) -> bool:
 
 func record_fight(at: int, won: bool, ko: bool) -> void:
 	var foe: String = opponent(at).name
+	var past := history(foe).duplicate()
+	past[0 if won else 1] += 1
+	met[foe] = past
 	if won:
 		wins += 1
 		kos += 1 if ko else 0
@@ -119,19 +126,68 @@ func move_up() -> void:
 	save()
 
 
-func save() -> void:
-	if not persist:
-		return
-	var cfg := ConfigFile.new()
+func to_dict() -> Dictionary:
+	var d := {}
 	for key in KEYS:
-		cfg.set_value("career", key, get(key))
-	cfg.save(SAVE_PATH)
+		d[key] = get(key)
+	return d
+
+
+## Accepts only what makes sense: an old or hand-typed save must never break the game.
+func from_dict(d: Dictionary) -> void:
+	active = bool(d.get("active", false))
+	base = clampi(int(d.get("base", 0)), 0, Roster.FIGHTERS.size() - 1)
+	weight = clampi(int(d.get("weight", 0)), 0, 2)
+	rank = clampi(int(d.get("rank", 11)), 0, 11)
+	stats = [3, 3, 3, 3]
+	if d.get("stats") is Array and d.stats.size() == 4:
+		stats = d.stats.map(func(v: Variant) -> int: return clampi(int(v), 1, 12))
+	outfit = Build.sanitize(d.outfit) if d.get("outfit") is Dictionary else {}
+	if active and outfit.is_empty():
+		outfit = Roster.build(base).to_dict()
+	for key: String in ["wins", "losses", "kos", "points"]:
+		set(key, maxi(int(d.get(key, 0)), 0))
+	belts = []
+	if d.get("belts") is Array:
+		for w: Variant in d.belts:
+			if int(w) in [0, 1, 2] and not int(w) in belts:
+				belts.append(int(w))
+	log = d.log.filter(func(v: Variant) -> bool: return v is String).slice(0, 5) if d.get("log") is Array else []
+	met = {}
+	if d.get("met") is Dictionary:
+		for who: Variant in d.met:
+			if d.met[who] is Array and d.met[who].size() == 2:
+				met[str(who)] = [int(d.met[who][0]), int(d.met[who][1])]
+
+
+## Won and lost against this man.
+func history(who: String) -> Array:
+	return met.get(who, [0, 0])
+
+
+func place_name() -> String:
+	var of := Roster.CLASSES[weight].to_lower()
+	return "Campione dei %s" % of if rank == 0 else ("N. %d dei %s" % [rank, of] if rank < 11 else "Fuori classifica, %s" % of)
+
+
+func erase() -> void:
+	from_dict({})
+	save()
+
+
+func save() -> void:
+	if persist:
+		SaveStore.write("career_%d" % slot, to_dict())
 
 
 func load_saved() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
-		return
-	for key in KEYS:
-		if cfg.has_section_key("career", key):
-			set(key, cfg.get_value("career", key))
+	var d := SaveStore.read("career_%d" % slot)
+	if d.is_empty() and slot == 0:
+		# The single career of the versions before the four slots.
+		var cfg := ConfigFile.new()
+		if cfg.load(OLD_PATH) == OK:
+			for key in KEYS:
+				if cfg.has_section_key("career", key):
+					d[key] = cfg.get_value("career", key)
+	if not d.is_empty():
+		from_dict(d)

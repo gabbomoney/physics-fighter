@@ -52,7 +52,15 @@ func _put(c: Control, x: float, y: float) -> Control:
 	return c
 
 
+## Big display words are drawn in the lettering of the game, everything else is plain text.
+func _title(content: String, tall: float, x: float, y: float, color := Style.CREAM, room := 0.0) -> void:
+	_put(Slab.heading(content.to_upper(), tall, color, room), x, y)
+
+
 func _text(content: String, size: int, x: float, y: float, color := Style.CREAM, display := false, width := 0.0) -> Label:
+	if display and size >= 40:
+		_title(content, size * 0.74, x, y + size * 0.26, color)
+		return null
 	var l := Style.text(content, size, color, display)
 	if width > 0.0:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -63,7 +71,7 @@ func _text(content: String, size: int, x: float, y: float, color := Style.CREAM,
 
 func _bottom(buttons: Array) -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 14)
+	row.add_theme_constant_override(&"separation", 22)
 	for b: Button in buttons:
 		row.add_child(b)
 	_page.add_child(row)
@@ -78,9 +86,15 @@ func _button(label: String, action: Callable, primary := false, size := 27) -> B
 
 
 func _small(label: String, action: Callable, on := false, width := 0.0) -> Button:
-	var b := _button(label, action, on, 20)
-	for state: StringName in [&"normal", &"hover", &"pressed"]:
+	var b := _button(label, action, false, 20)
+	if on:
+		for state: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color"]:
+			b.add_theme_color_override(state, Style.INK)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"disabled"]:
 		var box: StyleBoxFlat = b.get_theme_stylebox(state)
+		box.skew = Vector2(0.16, 0)
+		if on:
+			box.bg_color = Style.CREAM
 		box.content_margin_left = 14
 		box.content_margin_right = 14
 		box.content_margin_top = 9
@@ -107,6 +121,9 @@ func _chips(label: String, names: Array, selected: int, y: float, columns: int, 
 		var b := _small(names[i], func() -> void: choose.call(i), i == selected, width)
 		b.custom_minimum_size.y = 46
 		b.clip_text = true
+		for state: StringName in [&"normal", &"hover", &"pressed"]:
+			b.get_theme_stylebox(state).content_margin_left = 6
+			b.get_theme_stylebox(state).content_margin_right = 6
 		_put(b, (i % columns) * (width + 8.0), y + 28 + (i / columns) * 54.0)
 	return y + 28 + ceilf(names.size() / float(columns)) * 54.0 + 14
 
@@ -133,15 +150,20 @@ func _palette(label: String, colors: Array[Color], selected: int, y: float, choo
 
 
 ## The free part of the screen: dragging there turns the figure.
-func _turntable() -> void:
+func _turntable(where := Rect2()) -> void:
 	var c := Control.new()
 	_page.add_child(c)
 	var left := Platform.safe_rect().position.x + PANEL
 	c.position = Vector2(left, 0)
 	c.size = Vector2(get_viewport_rect().size.x - left, get_viewport_rect().size.y)
+	if where.has_area():
+		c.position = Platform.safe_rect().position + Vector2(LEFT, 0) + where.position
+		c.size = where.size
 	c.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			flow.turn_figure(e.relative.x))
+	if where.has_area():
+		return
 	var hint := Style.text("Trascina per girarlo", 17, Style.DIM)
 	c.add_child(hint)
 	hint.size.x = c.size.x
@@ -166,26 +188,31 @@ func _stat_bars(stats: Array, x: float, y: float, step := 34.0) -> void:
 
 func show_title() -> void:
 	_new_page(760)
-	_text("PHYSICS", 108, 0, 84, Style.CREAM, true)
-	_text("FIGHTER", 108, 0, 182, Style.RED.lightened(0.12), true)
-	_text("Il pugno va dove lo porti tu.", 25, 4, 318, Style.DIM)
-	if OS.has_feature("web"):
-		_text("versione %s" % JavaScriptBridge.eval("window.PF_BUILD || ''"), 17, 4, 668, Style.DIM)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override(&"separation", 12)
+	_title("PHYSICS", 88, 6, 50)
+	_title("FIGHTER", 88, 0, 154, Style.RED.lightened(0.10))
 	var c := flow.career
-	list.add_child(_button("Continua la carriera" if c.active else "Carriera", flow.open_career, true, 32))
-	var fights := HBoxContainer.new()
-	fights.add_theme_constant_override(&"separation", 12)
-	fights.add_child(_button("Incontro libero", flow.open_free, false, 26))
-	fights.add_child(_button("Colosseo", flow.open_colosseum, false, 26))
-	list.add_child(fights)
+	var story := flow.story
+	var bars := [["CARRIERA", "%s, %s" % [(c.entry().name as String).get_slice(" ", 0), c.place_name().to_lower()] if c.active else "Dalla strada alla cintura", flow.open_careers, 98.0, 44.0],
+		["COLOSSEO", "%s, %s" % [Gladiators.HERO.name, story.rank().name.to_lower()], flow.open_colosseum, 84.0, 36.0],
+		["INCONTRO", "Subito, contro chi vuoi", flow.open_free, 84.0, 36.0]]
+	var y := 278.0
+	for i in 3:
+		var tall: float = bars[i][3]
+		var b := _slab(Vector2(590, tall), bars[i][2], -8.0 * i, y)
+		if i == 0:
+			b.fill = Style.RED
+		b.title = bars[i][0]
+		b.title_size = bars[i][4]
+		b.title_at = Vector2(42, (tall - b.title_size) * 0.5)
+		b.put(bars[i][1], 18, Vector2(352, tall * 0.5 - 13.0), Style.CREAM if i == 0 else Style.DIM, false, 204, HORIZONTAL_ALIGNMENT_RIGHT, TextServer.AUTOWRAP_OFF)
+		y += tall + 18.0
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 12)
-	row.add_child(_button("Comandi", func() -> void: show_controls(show_title), false, 22))
-	row.add_child(_button("Impostazioni", func() -> void: show_settings(show_title), false, 22))
-	list.add_child(row)
-	_put(list, 0, 392)
+	row.add_theme_constant_override(&"separation", 22)
+	row.add_child(_small("Comandi", func() -> void: show_controls(show_title), false, 150))
+	row.add_child(_small("Impostazioni", func() -> void: show_settings(show_title), false, 190))
+	_put(row, -14, 612)
+	if OS.has_feature("web"):
+		_text("versione %s" % JavaScriptBridge.eval("window.PF_BUILD || ''"), 17, 400, 624, Style.DIM)
 
 
 func show_controls(back: Callable) -> void:
@@ -418,95 +445,439 @@ func show_setup() -> void:
 	_bottom([_button("Indietro", flow.go_back), _button("Combatti", flow.go_next, true, 32)])
 
 
-func show_career() -> void:
-	var c := flow.career
-	_new_page(1010)
-	_text((c.entry().name as String).to_upper(), 44, 0, 20, Style.CREAM, true)
-	var place := "Campione" if c.rank == 0 else ("N. %d" % c.rank if c.rank < 11 else "Fuori classifica")
-	_text("Pesi %s   %s   %d vinti (%d KO), %d persi%s" % [Roster.CLASSES[c.weight].to_lower(), place, c.wins, c.kos, c.losses,
-		"   Cinture: %d" % c.belts.size() if c.belts.size() else ""], 20, 2, 78, Style.GOLD)
-	# Ladder.
-	for at in range(0, 11):
-		var y := 116.0 + at * 42.0
-		if at == c.rank:
-			_text("%s   %s" % ["C" if at == 0 else str(at), c.entry().name], 20, 14, y + 8, Style.GOLD, true)
+## A slanted plate placed on the page. With an action it clicks.
+func _slab(size_px: Vector2, action: Callable, x: float, y: float) -> Slab:
+	var s := Slab.make(size_px, func() -> void:
+		flow.sound.play(&"tick")
+		action.call()) if action.is_valid() else Slab.make(size_px)
+	_put(s, x, y)
+	return s
+
+
+## Width of the page to the right of the left margin, and its height.
+func _room() -> Vector2:
+	var r := Platform.safe_rect()
+	return Vector2(r.size.x - LEFT, r.size.y)
+
+
+## The strip with the rooms of a place.
+func _tabs(names: Array, selected: int, choose: Callable) -> void:
+	var room := _room()
+	var strip := ColorRect.new()
+	strip.color = Color(0.03, 0.03, 0.035, 0.94)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(strip)
+	var top := Platform.safe_rect().position.y + room.y - 80.0
+	strip.position = Vector2(0, top)
+	strip.size = Vector2(get_viewport_rect().size.x, get_viewport_rect().size.y - top)
+	var back := _slab(Vector2(96, 56), flow.leave_hub, -26, room.y - 68.0)
+	back.pen = 0.0
+	back.fill = Color(1, 1, 1, 0.08)
+	back.put("‹", 34, Vector2(38, 2))
+	var width := (room.x - 26.0 - 84.0) / names.size()
+	for i in names.size():
+		var on := i == selected
+		var b := _slab(Vector2(width - 10.0, 56), func() -> void: choose.call(i), 80 + i * width, room.y - 68.0)
+		b.pen = 0.0
+		b.lean = 16.0
+		b.fill = Style.CREAM if on else Color(1, 1, 1, 0.03)
+		b.put(names[i], 23, Vector2(0, 12), Style.INK if on else Style.DIM, true, width - 10.0, HORIZONTAL_ALIGNMENT_CENTER, TextServer.AUTOWRAP_OFF)
+
+
+static func _count(n: int, one: String, many: String) -> String:
+	return "%d %s" % [n, one if n == 1 else many]
+
+
+## Darkness at both sides, so that words can be read in front of any place.
+func _side_shades() -> void:
+	var view := get_viewport_rect().size
+	for right in 2:
+		var g := Gradient.new()
+		var dark := Color(0.02, 0.02, 0.025, 0.86)
+		g.colors = PackedColorArray([dark, Color(dark, 0.62), Color(dark, 0.0)])
+		g.offsets = PackedFloat32Array([0.0, 0.60, 1.0])
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.width = 128
+		t.height = 4
+		var shade := TextureRect.new()
+		shade.texture = t
+		shade.stretch_mode = TextureRect.STRETCH_SCALE
+		shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.flip_h = right == 1
+		_page.add_child(shade)
+		shade.size = Vector2(610.0, view.y)
+		shade.position.x = view.x - 610.0 if right else 0.0
+
+
+func _saved_note(x: float, y: float) -> void:
+	if SaveStore.last_saved != "":
+		_text("Salvato alle %s" % SaveStore.last_saved, 17, x, y, Style.DIM)
+
+
+func _bar(x: float, y: float, width: float, amount: float, color := Style.GOLD) -> void:
+	for part: Array in [[width, Color(1, 1, 1, 0.13)], [width * clampf(amount, 0.0, 1.0), color]]:
+		var b := ColorRect.new()
+		b.color = part[1]
+		b.size = Vector2(part[0], 9)
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_put(b, x, y)
+
+
+# --- Careers ----------------------------------------------------------------------------------
+
+func show_careers() -> void:
+	_new_page(200)
+	var veil := ColorRect.new()
+	veil.color = Color(0.03, 0.03, 0.04, 0.90)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(veil)
+	veil.size = get_viewport_rect().size
+	var room := _room()
+	_title("CARRIERE", 54, 0, 34)
+	_text("Si salvano da sole a ogni passo", 21, 430, 56, Style.DIM)
+	var gap := 26.0
+	var width := (room.x - 40.0 - gap * 3.0) / 4.0
+	var tall := room.y - 250.0
+	for i in Career.SLOTS:
+		var c := flow.careers[i]
+		var card := _slab(Vector2(width, tall), func() -> void: flow.pick_slot(i), i * (width + gap) - 6.0, 120)
+		card.lean = 34.0
+		if i == flow.career_slot:
+			card.line = Style.GOLD
+			card.pen = 6.0
+		if not c.active:
+			card.title = "NUOVA"
+			card.title_size = 40.0
+			card.title_at = Vector2(-1, tall * 0.40)
+			card.put("Scegli chi portare in cima", 19, Vector2(10, tall * 0.40 + 58.0), Style.DIM, false, width - 30.0, HORIZONTAL_ALIGNMENT_CENTER)
 			continue
-		var foe := c.opponent(at)
-		var label := "%s   %s" % ["C" if at == 0 else str(at), foe.name]
-		if c.can_challenge(at):
-			var b := _small(label, func() -> void: flow.career_fight(at), at == c.rank - 1, 330)
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.custom_minimum_size.y = 38
-			_put(b, 0, y)
-		else:
-			_text(label, 20, 14, y + 8, Color(1, 1, 1, 0.34))
-	# Training.
-	_text("Allenamenti disponibili: %d" % c.points, 23, 372, 118, Style.CREAM if c.points else Style.DIM, true)
-	for i in 4:
-		var y := 160.0 + i * 74.0
-		var t: Dictionary = Career.TRAININGS[i]
-		var b := _small(t.name, func() -> void: flow.train(i), c.points > 0, 196)
-		b.disabled = c.points <= 0
-		_put(b, 372, y)
-		_text(t.text, 17, 582, y - 2, Style.DIM)
-		var back := ColorRect.new()
-		back.color = Color(1, 1, 1, 0.10)
-		back.size = Vector2(210, 10)
-		_put(back, 582, y + 26)
-		var bar := ColorRect.new()
-		bar.color = Style.GOLD
-		bar.size = Vector2(210.0 * c.stats[i] / 12.0, 10)
-		_put(bar, 582, y + 26)
-	if c.log.size():
-		_text("\n".join(c.log.slice(0, 4)), 17, 372, 462, Style.DIM)
-	var buttons := [_button("Menu", flow.show_title), _button("Aspetto", flow.open_outfit)]
-	if c.can_move_up():
-		buttons.append(_button("Sali ai pesi %s" % Roster.CLASSES[c.weight + 1].to_lower(), flow.career_move_up, true))
-	elif c.rank > 0:
-		var next := mini(c.rank - 1, 10)
-		buttons.append(_button("Sfida %s" % c.opponent(next).name, func() -> void: flow.career_fight(next), true))
-	buttons.append(_button("Nuova", func() -> void: show_restart()))
-	_bottom(buttons)
+		card.picture = flow.portraits.get(flow.portrait_key(c))
+		card.title = (c.entry().name as String).to_upper()
+		card.title_size = 34.0
+		card.title_at = Vector2(24, tall - 126.0)
+		card.put(c.place_name(), 18, Vector2(20, tall - 80.0), Style.GOLD, true)
+		card.put("%s (%d KO), %s" % [_count(c.wins, "vinto", "vinti"), c.kos, _count(c.losses, "perso", "persi")], 18, Vector2(16, tall - 48.0), Style.CREAM)
+	var chosen := flow.career
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 22)
+	row.add_child(_button("Indietro", flow.show_title, false, 23))
+	if chosen.active:
+		row.add_child(_button("Codice", func() -> void: show_code("career"), false, 23))
+		row.add_child(_button("Cancella", show_restart, false, 23))
+	else:
+		row.add_child(_button("Ho un codice", flow.ask_code, false, 23))
+	_put(row, -4, room.y - 100.0)
+	var go := _slab(Vector2(330, 82), flow.continue_career, room.x - 366.0, room.y - 108.0)
+	go.fill = Style.RED
+	go.title = "CONTINUA" if chosen.active else "INIZIA"
 
 
-func show_colosseum() -> void:
-	_new_page(PANEL)
-	_turntable()
-	_text("COLOSSEO", 58, 0, 22, Style.CREAM, true)
-	_text("Spada con DX, scudo con SX. Prima versione.", 20, 2, 96, Style.DIM)
-	for i in Gladiators.FOES.size():
-		var foe := Gladiators.FOES[i]
-		var open := i <= flow.arena_wins
-		var b := _small("%s, %s%s" % [foe.name, foe.nick, "   (battuto)" if i < flow.arena_wins else ("" if open else "   (chiuso)")], func() -> void: flow.pick_gladiator(i), i == flow.arena_foe, 480)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.disabled = not open
-		b.custom_minimum_size.y = 50
-		_put(b, 0, 140 + i * 58)
-	_text(Gladiators.FOES[flow.arena_foe].text, 22, 0, 384, Style.GOLD, false, 520)
-	_text("L'armatura para finché non si rompe. Una ferita profonda, poi un fendente carico e pulito nello stesso braccio: solo così lo perde.", 19, 0, 462, Style.DIM, false, 520)
-	_bottom([_button("Menu", flow.show_title), _button("Combatti", flow.colosseum_fight, true, 32)])
+## Portraits arrive one at a time: the cards are drawn again when they do.
+func refresh_careers() -> void:
+	if flow.page == GameFlow.Page.CAREERS:
+		show_careers()
 
 
 func show_restart() -> void:
-	_new_page(760)
-	_text("RICOMINCIARE?", 60, 0, 120, Style.CREAM, true)
-	_text("La carriera di %s verrà cancellata per sempre." % flow.career.entry().name, 24, 0, 210, Style.DIM, false, 520)
-	_bottom([_button("No, continua", flow.open_career, true), _button("Ricomincia", flow.career_restart)])
+	_new_page(820)
+	_title("CANCELLARE?", 50, 0, 120)
+	_text("La carriera di %s sparirà per sempre. Se pensi di volerla riprendere, copia prima il suo codice." % flow.career.entry().name, 24, 0, 210, Style.DIM, false, 560)
+	_bottom([_button("No, tienila", flow.open_careers, true), _button("Codice", func() -> void: show_code("career")), _button("Cancella", flow.erase_career)])
 
 
-func show_result(won: bool, how: String, detail: String, rules: FightRules, buttons: Array) -> void:
+func show_code(kind: String) -> void:
+	var back := flow.open_careers if kind == "career" else flow.open_colosseum
+	_new_page(980)
+	_title("CODICE DI RECUPERO", 42, 0, 60)
+	_text("È la tua partita intera in una riga di testo. Copialo e tienilo in una nota o mandatelo in chat: se cambi telefono o cancelli i dati, con quello riprendi da qui.", 22, 0, 134, Style.DIM, false, 720)
+	var code := flow.make_code(kind)
+	var box := _slab(Vector2(760, 190), Callable(), -10, 262)
+	box.put(code.left(330) + "…" if code.length() > 330 else code, 17, Vector2(34, 18), Style.GOLD, false, 690, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_ARBITRARY)
+	_bottom([_button("Copia", func() -> void:
+		var ok := flow.copy_code(code)
+		_text("Copiato." if ok else "Copia non riuscita.", 22, 0, 478, Style.GOLD, true), true), _button("Ho un codice", flow.ask_code), _button("Indietro", back)])
+
+
+func show_message(title: String, words: String, back: Callable) -> void:
+	_new_page(820)
+	_title(title, 50, 0, 120)
+	_text(words, 24, 0, 210, Style.DIM, false, 560)
+	_bottom([_button("Va bene", back, true)])
+
+
+# --- The gym ---------------------------------------------------------------------------------------
+
+const ICONS: Array[StringName] = [&"sacco", &"corda", &"corsa", &"pesi"]
+
+func show_career() -> void:
+	_new_page(0.1)
+	_side_shades()
+	var c := flow.career
+	var room := _room()
+	_turntable(Rect2(470, 0, room.x - 940.0, room.y - 90.0))
+	_title(c.entry().name, 46, 0, 28, Style.CREAM, 460)
+	_text("%s, %s, %d KO" % [c.place_name(), _count(c.wins, "vinto", "vinti"), c.kos], 21, 2, 86, Style.GOLD, true)
+	match flow.hub_tab:
+		0: _gym(c, room)
+		1: _ladder(c, room)
+		3: _trophies(c, room)
+	_tabs(["Palestra", "Classifica", "Spogliatoio", "Trofei"], flow.hub_tab, flow.open_hub_tab)
+
+
+func _gym(c: Career, room: Vector2) -> void:
+	if c.can_move_up():
+		var card := _slab(Vector2(470, 200), Callable(), -10, 136)
+		card.put("LA CINTURA È TUA", 18, Vector2(56, 18), Style.DIM, true)
+		card.put("Puoi restare campione, oppure salire tra i pesi %s e ricominciare dal basso contro gente più grossa." % Roster.CLASSES[c.weight + 1].to_lower(), 21, Vector2(48, 52), Style.CREAM, false, 390)
+		var up := _slab(Vector2(440, 88), flow.career_move_up, -22, 362)
+		up.fill = Style.RED
+		up.title = "SALI DI PESO"
+	elif c.rank > 0:
+		var next := mini(c.rank - 1, 10)
+		var foe := c.opponent(next)
+		var card := _slab(Vector2(470, 232), Callable(), -10, 136)
+		card.lean = 30.0
+		card.put("PROSSIMO INCONTRO" if next > 0 else "PER LA CINTURA", 18, Vector2(50, 16), Style.DIM, true)
+		card.title = (foe.name as String).to_upper()
+		card.title_size = 34.0
+		card.title_at = Vector2(46, 48)
+		card.put(_style_of(foe.stats), 20, Vector2(40, 98), Style.CREAM, false, 400)
+		card.put(_weakness_of(foe.stats), 20, Vector2(34, 128), Style.GOLD, false, 400)
+		var past := c.history(foe.name)
+		if past[0] + past[1] > 0:
+			card.put("Rivale: contro di lui %s e %s." % [_count(past[0], "vinto", "vinti"), _count(past[1], "perso", "persi")], 20, Vector2(28, 158), Color("e0857c"), false, 400)
+		var go := _slab(Vector2(440, 92), func() -> void: flow.career_fight(next), -22, 392)
+		go.fill = Style.RED
+		go.title = "COMBATTI"
+		go.title_size = 42.0
+	_saved_note(0, 508)
+	var x := room.x - 440.0
+	_text("%d allenament%s" % [c.points, "o" if c.points == 1 else "i"] if c.points else "Allenamenti finiti: combatti", 23, x + 30, 40, Style.GOLD if c.points else Style.DIM, true)
+	for i in 4:
+		var t: Dictionary = Career.TRAININGS[i]
+		var b := _slab(Vector2(410, 96), func() -> void: flow.train(i), x - i * 6.0, 84 + i * 114.0)
+		b.disabled = c.points <= 0 or c.stats[i] >= 12
+		b.icon = ICONS[i]
+		b.put(t.name, 23, Vector2(104, 12), Color(Style.CREAM, 0.5 if b.disabled else 1.0), true)
+		b.put("%s %d" % [t.text, c.stats[i]], 18, Vector2(101, 42), Style.DIM)
+		_bar(x - i * 6.0 + 100, 84 + i * 114.0 + 74, 250, c.stats[i] / 12.0, Color(Style.GOLD, 0.5 if b.disabled else 1.0))
+
+
+## What he does best and worst, read from the numbers the fight will really use.
+static func _style_of(stats: Array) -> String:
+	return ["Un colpo suo ne vale due dei tuoi.", "Mani veloci: ti arriva prima.", "Non si stanca mai, ti viene addosso.", "Lo colpisci e resta in piedi."][stats.find(stats.max())]
+
+
+static func _weakness_of(stats: Array) -> String:
+	return ["Punto debole: colpisce piano.", "Punto debole: è lento, anticipalo.", "Punto debole: resta senza fiato.", "Punto debole: non regge i colpi pesanti."][stats.find(stats.min())]
+
+
+func _ladder(c: Career, room: Vector2) -> void:
+	var tall := minf((room.y - 220.0) / 11.0, 46.0)
+	for at in 11:
+		var y := 124.0 + at * tall
+		var mark := "C" if at == 0 else str(at)
+		if at == c.rank:
+			var me := _slab(Vector2(430, tall - 5.0), Callable(), -8, y)
+			me.lean = 12.0
+			me.pen = 0.0
+			me.fill = Style.GOLD
+			me.put("%s    %s" % [mark, c.entry().name], 20, Vector2(26, tall * 0.5 - 17.0), Style.INK, true)
+			continue
+		var open := c.can_challenge(at)
+		var b := _slab(Vector2(430, tall - 5.0), (func() -> void: flow.career_fight(at)) if open else Callable(), -8, y)
+		b.lean = 12.0
+		b.pen = 2.0 if open else 0.0
+		b.fill = Color(0.085, 0.08, 0.085, 0.92 if open else 0.55)
+		b.put("%s    %s" % [mark, c.opponent(at).name], 20, Vector2(26, tall * 0.5 - 17.0), Style.CREAM if open else Color(1, 1, 1, 0.38), open)
+		if open:
+			b.put("Sfida", 18, Vector2(346, tall * 0.5 - 16.0), Style.RED.lightened(0.35), true)
+	var x := room.x - 400.0
+	_text("Puoi sfidare chi sta fino a tre posti sopra di te. Più in alto miri, più impari se vinci.", 20, x, 60, Style.DIM, false, 350)
+	_text("Ultimi incontri", 23, x, 176, Style.CREAM, true)
+	_text("\n".join(c.log) if c.log.size() else "Ancora nessuno.", 20, x, 212, Style.DIM)
+
+
+func _trophies(c: Career, room: Vector2) -> void:
+	for w in 3:
+		var won: bool = w in c.belts
+		var b := _slab(Vector2(430, 88), Callable(), -8 - w * 5.0, 136 + w * 108.0)
+		b.fill = Color(0.42, 0.30, 0.08, 0.95) if won else Color(0.085, 0.08, 0.085, 0.7)
+		b.line = Style.GOLD if won else Color(1, 1, 1, 0.25)
+		b.put("Cintura dei pesi %s" % Roster.CLASSES[w].to_lower(), 23, Vector2(40, 14), Style.CREAM if won else Style.DIM, true)
+		b.put("Vinta" if won else "Ancora da vincere", 18, Vector2(36, 46), Style.GOLD if won else Style.DIM)
+	var x := room.x - 400.0
+	var total := maxi(c.wins + c.losses, 1)
+	var rows := [["Incontri", str(c.wins + c.losses)], ["Vittorie", "%d%%" % roundi(100.0 * c.wins / total)], ["KO", str(c.kos)], ["Cinture", str(c.belts.size())]]
+	for i in 4:
+		_text(rows[i][0], 23, x, 66 + i * 58.0, Style.DIM)
+		_title(rows[i][1].replace("%", ""), 34, x + 210, 64 + i * 58.0, Style.GOLD)
+		if rows[i][1].ends_with("%"):
+			_text("su 100", 18, x + 290, 74 + i * 58.0, Style.DIM)
+	_put(_small("Codice di recupero", func() -> void: show_code("career"), false, 300), x, 330)
+	_saved_note(x, 392)
+
+
+# --- Colosseum: the story ------------------------------------------------------------------------------
+
+func show_colosseum() -> void:
+	_new_page(0.1)
+	_side_shades()
+	var s := flow.story
+	var room := _room()
+	_turntable(Rect2(490, 0, room.x - 960.0, room.y - 90.0))
+	_title(Gladiators.HERO.name, 46, 0, 28)
+	_text("%s, %d vittorie" % [s.rank().name, s.wins] if s.wins != 1 else "%s, 1 vittoria" % s.rank().name, 21, 2, 86, Style.GOLD, true)
+	match flow.hub_tab:
+		0: _arena_page(s, room)
+		1: _armoury_page(s, room)
+		2: _story_page(s, room)
+	_tabs(["Arena", "Armeria", "Storia"], flow.hub_tab, flow.open_hub_tab)
+
+
+func _arena_page(s: Story, room: Vector2) -> void:
+	var at := mini(flow.arena_foe, Gladiators.CHAPTERS.size() - 1)
+	var foe := Gladiators.CHAPTERS[at]
+	var card := _slab(Vector2(490, 288), Callable(), -10, 128)
+	card.lean = 32.0
+	card.put("%d di %d   %s" % [at + 1, Gladiators.CHAPTERS.size(), foe.title] + ("   (rivincita)" if at < s.step else ""), 18, Vector2(52, 14), Style.DIM, true)
+	card.title = (foe.name as String).to_upper()
+	card.title_size = 36.0
+	card.title_at = Vector2(48, 46)
+	card.put(foe.nick, 21, Vector2(62 + Lettering.width_of(card.title) * 3.6, 50), Style.GOLD, true)
+	card.put(foe.story, 19, Vector2(42, 96), Style.CREAM, false, 410)
+	card.put(foe.text, 19, Vector2(28, 176), Style.GOLD, false, 420)
+	card.put("Porta: %s" % _gear_line(foe.kit), 17, Vector2(20, 232), Style.DIM, false, 420)
+	var go := _slab(Vector2(460, 88), flow.colosseum_fight, -26, 438)
+	go.fill = Style.RED
+	go.title = "NELL'ARENA"
+	go.title_size = 40.0
+	# What he is wearing: each piece opens its shelf.
+	var x := room.x - 420.0
+	_text("Indossi", 23, x + 30, 40, Style.CREAM, true)
+	for i in Armoury.SLOTS.size():
+		var slot := Armoury.SLOTS[i]
+		var id: String = s.worn.get(slot, "")
+		var b := _slab(Vector2(390, 66), func() -> void: flow.open_shelf(slot), x - i * 4.0, 80 + i * 80.0)
+		b.lean = 16.0
+		b.icon = StringName(slot)
+		b.put(Armoury.SLOT_NAMES[slot], 16, Vector2(96, 7), Style.DIM)
+		b.put(Armoury.ITEMS[id].name if id != "" else "Niente", 21, Vector2(94, 27), Style.CREAM if id != "" else Style.DIM, true)
+		if id == "" and s.items_for(slot).size() > 0:
+			b.line = Style.GOLD
+
+
+static func _gear_line(kit: Dictionary) -> String:
+	var names := []
+	for slot in Armoury.SLOTS:
+		if kit.has(slot):
+			names.append((Armoury.ITEMS[kit[slot]].name as String).to_lower())
+	return ", ".join(names)
+
+
+func _armoury_page(s: Story, room: Vector2) -> void:
+	for i in Armoury.SLOTS.size():
+		var slot := Armoury.SLOTS[i]
+		var on := slot == flow.shelf
+		var b := _slab(Vector2(204, 62), func() -> void: flow.open_shelf(slot), -8 + (i % 2) * 222.0 - (i / 2) * 5.0, 130 + (i / 2) * 78.0)
+		b.lean = 15.0
+		b.icon = StringName(slot)
+		if on:
+			b.line = Style.GOLD
+			b.pen = 5.0
+		b.put(Armoury.SLOT_NAMES[slot], 20, Vector2(88, 8), Style.CREAM, true)
+		b.put("%d" % s.items_for(slot).size(), 16, Vector2(88, 33), Style.DIM)
+	var kit := s.kit()
+	for row: Array in [["Attacco", Armoury.attack(kit), 384.0], ["Difesa", Armoury.defence(kit), 426.0], ["Peso", Armoury.weight(kit) / 14.0, 468.0]]:
+		_text(row[0], 20, 0, row[2], Style.DIM)
+		_bar(110, row[2] + 11.0, 300, row[1], Style.RED.lightened(0.15) if row[0] == "Peso" else Style.GOLD)
+	_text("%.1f kg: braccia %d%% più lente, fiato %d%% più corto" % [Armoury.weight(kit), roundi(Armoury.weight(kit) * 1.2), roundi(Armoury.weight(kit) * 2.2)], 17, 0, 502, Style.DIM)
+	_saved_note(0, 532)
+	var x := room.x - 440.0
+	var things: Array = s.items_for(flow.shelf)
+	_text(Armoury.SLOT_NAMES[flow.shelf], 23, x + 30, 40, Style.CREAM, true)
+	if things.is_empty():
+		_text("Non hai ancora niente per qui. Si vince nell'arena.", 20, x + 16, 84, Style.DIM, false, 340)
+		return
+	if flow.shelf != "arma":
+		things.append("")
+	var tall := minf((room.y - 190.0) / things.size(), 104.0)
+	for i in things.size():
+		var id: String = things[i]
+		var on: bool = s.worn.get(flow.shelf, "") == id
+		var b := _slab(Vector2(410, tall - 14.0), func() -> void: flow.wear(id), x - i * 4.0, 82 + i * tall)
+		b.lean = 18.0
+		if on:
+			b.line = Style.GOLD
+			b.pen = 5.0
+		if id == "":
+			b.put("Niente", 21, Vector2(34, tall * 0.5 - 24.0), Style.DIM, true)
+			continue
+		var it: Dictionary = Armoury.ITEMS[id]
+		b.put(it.name, 21, Vector2(34, 6), Style.CREAM, true)
+		b.put("%.1f kg" % it.kg, 17, Vector2(322, 9), Style.DIM)
+		if tall > 70.0:
+			b.put(it.text, 16, Vector2(28, 33), Style.GOLD if on else Style.DIM, false, 356)
+
+
+func _story_page(s: Story, room: Vector2) -> void:
+	var count := Gladiators.CHAPTERS.size()
+	var tall := minf((room.y - 224.0) / 6.0, 78.0)
+	for i in count:
+		var foe := Gladiators.CHAPTERS[i]
+		var open := i <= s.step
+		var b := _slab(Vector2(226, tall - 14.0), (func() -> void: flow.pick_gladiator(i)) if open else Callable(), -8 + (i / 6) * 244.0 - (i % 6) * 3.0, 128 + (i % 6) * tall)
+		b.lean = 14.0
+		b.fill = Style.RED if i == s.step else Color(0.085, 0.08, 0.085, 0.92 if open else 0.5)
+		b.pen = 2.5 if open else 0.0
+		if i == flow.arena_foe and open:
+			b.line = Style.GOLD
+		b.put("%d  %s" % [i + 1, foe.title if open else "?"], 18, Vector2(24, 5), Style.CREAM if open else Style.DIM, true)
+		if tall > 60.0:
+			b.put(("Battuto: %s" % foe.name) if i < s.step else ("Adesso: %s" % foe.name if open else "Chiuso"), 15, Vector2(20, 32), Style.DIM)
+	var x := room.x - 420.0
+	for i in Gladiators.RANKS.size():
+		var r: Dictionary = Gladiators.RANKS[i]
+		var now := Gladiators.rank_at(s.step) == i
+		var there: bool = s.step >= r.at
+		_text(r.name, 23, x + 16, 44 + i * 44.0 + (52.0 if i > Gladiators.rank_at(s.step) else 0.0), Style.GOLD if now else (Style.CREAM if there else Color(1, 1, 1, 0.32)), true)
+		if now:
+			_text(r.text, 18, x + 16, 74 + i * 44.0, Style.DIM, false, 360)
+	_put(_small("Codice", func() -> void: show_code("story"), false, 150), x + 4, room.y - 210.0)
+	_put(_small("Ricomincia", show_story_restart, false, 180), x + 174, room.y - 210.0)
+	_saved_note(x + 6, room.y - 150.0)
+
+
+func show_story_restart() -> void:
+	_new_page(820)
+	_title("DI NUOVO SCHIAVO?", 46, 0, 120)
+	_text("Perderai tutto quello che hai vinto: armi, armature e libertà. Se vuoi conservarlo, copia prima il codice.", 24, 0, 210, Style.DIM, false, 560)
+	_bottom([_button("No, resta", flow.open_colosseum, true), _button("Codice", func() -> void: show_code("story")), _button("Ricomincia", flow.restart_story)])
+
+
+func show_result(won: bool, how: String, detail: String, rules: FightRules, buttons: Array, prizes: Array = []) -> void:
 	_new_page(780)
 	_text("VITTORIA" if won else "SCONFITTA", 92, 0, 50, Style.GOLD if won else Style.RED.lightened(0.15), true)
 	_text(how, 29, 2, 170, Style.CREAM, true)
-	_text(detail, 22, 2, 216, Style.DIM, false, 560)
+	_text(detail, 20, 2, 212, Style.DIM, false, 620)
 	var rows := [["Colpi a segno", rules.landed], ["Serie più lunga", rules.best_combo], ["Schivate perfette", rules.perfects]]
 	for i in rows.size():
-		var y := 322.0 + i * 46.0
+		var y := 336.0 + i * 44.0
 		_text(str(rows[i][1][0]), 32, 0, y - 4, Style.GOLD, true)
 		_text(rows[i][0], 23, 86, y + 2)
 		_text(str(rows[i][1][1]), 32, 330, y - 4, Style.DIM, true)
-	_text("Tu", 18, 0, 290, Style.DIM)
-	_text("Lui", 18, 330, 290, Style.DIM)
+	_text("Tu", 18, 0, 306, Style.DIM)
+	_text("Lui", 18, 330, 306, Style.DIM)
+	for i in prizes.size():
+		# What the crowd threw into the sand.
+		var it: Dictionary = Armoury.ITEMS[prizes[i]]
+		var b := _slab(Vector2(330, 92), Callable(), i * 350.0 - 8.0, 492)
+		b.line = Style.GOLD
+		b.icon = StringName(it.slot)
+		b.put("Hai vinto", 16, Vector2(100, 12), Style.DIM)
+		b.put(it.name, 21, Vector2(98, 36), Style.GOLD, true)
 	_bottom(buttons)
 
 

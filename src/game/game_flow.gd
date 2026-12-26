@@ -2,7 +2,7 @@ class_name GameFlow
 extends Node
 ## The game itself: menus, free fights, career, rounds, judges and feedback.
 
-enum Page { TITLE, PLAYER, FOE, SETUP, OUTFIT, CAREER, FIGHT, RESULT, COLOSSEUM }
+enum Page { TITLE, PLAYER, FOE, SETUP, OUTFIT, CAREER, FIGHT, RESULT, COLOSSEUM, CAREERS }
 
 const Seg := BodyProfile.Seg
 const SAVE_PATH := "user://settings.cfg"
@@ -24,7 +24,15 @@ var menu: MenuScreen
 var hud: FightHud
 var touch_hud: TouchHud
 var demo: OpponentBrain           ## Plays the left fighter behind the title.
-var career := Career.new()
+## Four careers side by side; `career` is the one being played.
+var careers: Array[Career] = []
+var career_slot := 0
+var career: Career:
+	get: return careers[career_slot]
+var story := Story.new()
+var portraits := {}               ## Look of a career -> its photograph.
+var hub_tab := 0                  ## Room open in the gym or in the barracks.
+var shelf := "arma"               ## Shelf open in the armoury.
 
 # --- Free fight choices
 var picks: Array[int] = [0, 6]
@@ -37,7 +45,6 @@ var gore := 2
 # --- Colosseum
 var in_colosseum := false
 var arena_foe := 0
-var arena_wins := 0               ## Gladiators beaten in order; the next one is open.
 var blades: BladeRules
 
 # --- Current fight
@@ -65,10 +72,17 @@ var outfit_tab := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	career.persist = persist
+	for i in Career.SLOTS:
+		var c := Career.new()
+		c.slot = i
+		c.persist = persist
+		careers.append(c)
+	story.persist = persist
 	if persist:
 		_load()
-		career.load_saved()
+		for c in careers:
+			c.load_saved()
+		story.load_saved()
 	match_node = Match.new()
 	match_node.name = "Match"
 	match_node.dev_ui = false
@@ -200,24 +214,22 @@ func _enter(next: Page) -> void:
 	_pause.visible = fighting
 	_message.wipe()
 	match_node.player.visible = next != Page.FOE
-	match_node.opponent.visible = not next in [Page.PLAYER, Page.OUTFIT, Page.CAREER]
-	if next == Page.COLOSSEUM:
-		match_node.player.visible = false
+	match_node.opponent.visible = not next in [Page.PLAYER, Page.OUTFIT, Page.CAREER, Page.COLOSSEUM]
 	for who in 2:
 		if rules.fighter(who).visual:
 			rules.fighter(who).visual.turn = 0.0
 	match_node.camera.drama = 0.0
-	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5, Page.CAREER: 0.55}.get(next, 0.0)
+	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5}.get(next, 0.0)
 	if fighting:
 		menu.clear()
 
 
 ## Whole figure beside the menu, turned toward us. frame: height looked at, distance.
-func _present(who: int, frame := Vector2(0.95, 3.85), angle := 0.9) -> void:
+func _present(who: int, frame := Vector2(0.95, 3.85), angle := 0.9, panel := MenuScreen.PANEL) -> void:
 	var cam := match_node.camera
 	cam.shot = FightCamera.Shot.DRESS
 	cam.subject = who
-	cam.panel = MenuScreen.PANEL
+	cam.panel = panel
 	cam.frame = frame
 	_facing = -angle if who == 0 else angle
 	_apply_turn()
@@ -282,6 +294,7 @@ func go_back() -> void:
 	match page:
 		Page.FOE: _open_selection(Page.PLAYER)
 		Page.SETUP: _open_selection(Page.FOE)
+		Page.PLAYER: open_careers() if _new_career else show_title()
 		_: show_title()
 
 
@@ -388,26 +401,175 @@ func close_outfit() -> void:
 
 # --- Career ---------------------------------------------------------------------------------------
 
-func open_career() -> void:
-	if not career.active:
+## The four cards.
+func open_careers() -> void:
+	in_career = false
+	_new_career = false
+	_stage_free()
+	_enter(Page.CAREERS)
+	blood.clear()
+	match_node.reset()
+	match_node.camera.shot = FightCamera.Shot.FIGHT
+	menu.show_careers()
+	_photograph()
+
+
+## A second tap on the chosen card opens it.
+func pick_slot(index: int) -> void:
+	var again := index == career_slot
+	career_slot = index
+	_save()
+	if again or not career.active:
+		continue_career()
+	else:
+		menu.show_careers()
+
+
+func continue_career() -> void:
+	hub_tab = 0
+	if career.active:
+		open_career()
+	else:
 		_new_career = true
 		_stage_free()
 		_open_selection(Page.PLAYER)
+
+
+func open_career() -> void:
+	if not career.active:
+		open_careers()
 		return
 	in_career = true
 	_stage_career(maxi(career.rank - 1, 0))
 	_enter(Page.CAREER)
 	blood.clear()
 	match_node.reset()
-	_portrait(0)
+	_present(0, Vector2(0.98, 3.7), 0.75, 0.0)
 	_show_off = 1.0
 	menu.show_career()
 
 
-func career_restart() -> void:
-	career.active = false
-	career.save()
-	open_career()
+func erase_career() -> void:
+	career.erase()
+	open_careers()
+
+
+## Rooms of the gym and of the barracks.
+func open_hub_tab(which: int) -> void:
+	if page == Page.COLOSSEUM:
+		hub_tab = which
+		if which == 0:
+			arena_foe = mini(story.step, Gladiators.CHAPTERS.size() - 1)
+		menu.show_colosseum()
+	elif which == 2:
+		open_outfit()
+	else:
+		hub_tab = which
+		menu.show_career()
+
+
+func leave_hub() -> void:
+	hub_tab = 0
+	if page == Page.CAREER:
+		open_careers()
+	else:
+		show_title()
+
+
+# --- Portraits -----------------------------------------------------------------------------------
+
+func portrait_key(c: Career) -> String:
+	return "%d %d %s" % [c.base, c.weight, JSON.stringify(c.outfit).md5_text()]
+
+
+## Takes the missing photographs, one man at a time, behind the cards.
+func _photograph() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var run := _run
+	for c in careers:
+		if not c.active or portraits.has(portrait_key(c)):
+			continue
+		match_node.set_fighters(Roster.profile(c.entry(), c.stats), match_node.opponent_profile, c.build(), match_node.opponent_build)
+		match_node.opponent.visible = false
+		await _pause_for(0.25)
+		if run != _run:
+			return
+		var shot: Texture2D = await _shoot(match_node.player)
+		if run != _run:
+			return
+		portraits[portrait_key(c)] = shot
+		menu.refresh_careers()
+
+
+## A second camera in the same world, without any menu in front of it.
+func _shoot(f: Fighter) -> Texture2D:
+	var room := SubViewport.new()
+	room.size = Vector2i(330, 470)
+	room.msaa_3d = Viewport.MSAA_2X
+	match_node.add_child(room)
+	var cam := Camera3D.new()
+	room.add_child(cam)
+	cam.fov = 26.0
+	var at := f.rig.pos[Seg.PELVIS]
+	var eye := Vector3(at.x + 1.35, 1.52, 2.35)
+	cam.look_at_from_position(eye, Vector3(at.x + 0.03, 1.27, at.z))
+	cam.make_current()
+	room.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var picture := ImageTexture.create_from_image(room.get_texture().get_image())
+	room.queue_free()
+	return picture
+
+
+# --- Recovery codes --------------------------------------------------------------------------------
+
+func make_code(kind: String) -> String:
+	return SaveStore.to_code(kind, career.to_dict() if kind == "career" else story.to_dict())
+
+
+func copy_code(code: String) -> bool:
+	if OS.has_feature("web"):
+		# The old way still works everywhere, also where the clipboard needs a permission.
+		return JavaScriptBridge.eval("(function(t){try{navigator.clipboard&&navigator.clipboard.writeText(t)}catch(e){}try{var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.focus();a.select();a.setSelectionRange(0,t.length);var ok=document.execCommand('copy');a.remove();document.getElementById('canvas')&&document.getElementById('canvas').focus();return ok||navigator.clipboard?1:0}catch(e){return 0}})(%s)" % JSON.stringify(code)) == 1
+	DisplayServer.clipboard_set(code)
+	return true
+
+
+func ask_code() -> void:
+	var typed: Variant = JavaScriptBridge.eval("window.prompt('Incolla qui il codice di recupero')||''") if OS.has_feature("web") else DisplayServer.clipboard_get()
+	use_code(str(typed) if typed != null else "")
+
+
+## A career goes to the chosen card if it is free, otherwise to the first free one.
+func use_code(text: String) -> bool:
+	var found := SaveStore.from_code(text)
+	var back := open_colosseum if page == Page.COLOSSEUM else open_careers
+	if text.strip_edges() == "":
+		return false
+	match found.get("kind", ""):
+		"career":
+			var slot := career_slot if not career.active else -1
+			for i in Career.SLOTS:
+				if slot < 0 and not careers[i].active:
+					slot = i
+			if slot < 0:
+				menu.show_message("Tutto pieno", "Le quattro carriere sono occupate. Cancellane una, poi riprova con il codice.", back)
+				return false
+			careers[slot].from_dict(found.data)
+			careers[slot].save()
+			career_slot = slot
+			_save()
+			open_careers()
+			return true
+		"story":
+			story.from_dict(found.data)
+			story.save()
+			open_colosseum()
+			return true
+	menu.show_message("Codice sbagliato", "Manca un pezzo o c'è una lettera di troppo. Copialo di nuovo per intero.", back)
+	return false
 
 
 func train(which: int) -> void:
@@ -451,7 +613,10 @@ func _make_blades() -> void:
 	blades.severed.connect(_on_severed)
 
 
+var _limbs := 0                   ## Taken in this fight.
+
 func _on_severed(victim: int, side: int, hit: HitEvent) -> void:
+	_limbs += victim
 	var f := rules.fighter(victim)
 	f.rig.sever_arm(side)
 	if f.visual:
@@ -472,12 +637,15 @@ func _on_severed(victim: int, side: int, hit: HitEvent) -> void:
 
 
 func _stage_colosseum() -> void:
-	var foe := Gladiators.FOES[arena_foe]
+	var foe := Gladiators.CHAPTERS[arena_foe]
+	var hero := story.hero()
 	if match_node.arena_id != &"colosseum":
 		match_node.set_arena(&"colosseum")
-	match_node.set_fighters(Gladiators.profile(Gladiators.HERO), Gladiators.profile(foe), Gladiators.build(Gladiators.HERO), Gladiators.build(foe))
-	Gear.arm(match_node.player, Gladiators.HERO.kit)
-	Gear.arm(match_node.opponent, foe.kit)
+	match_node.set_fighters(Gladiators.profile(hero), Gladiators.profile(foe), Gladiators.build(hero), Gladiators.build(foe))
+	Gear.arm(match_node.player, story.kit())
+	var kit: Dictionary = (foe.kit as Dictionary).duplicate()
+	kit.crest = foe.crest
+	Gear.arm(match_node.opponent, kit)
 	in_colosseum = true
 	in_career = false
 	rules.blades = blades
@@ -496,28 +664,57 @@ func _leave_colosseum() -> void:
 
 
 func open_colosseum() -> void:
-	arena_foe = clampi(arena_foe, 0, mini(arena_wins, Gladiators.FOES.size() - 1))
+	if page != Page.COLOSSEUM:
+		hub_tab = 0
+		arena_foe = mini(story.step, Gladiators.CHAPTERS.size() - 1)
 	_stage_colosseum()
 	_enter(Page.COLOSSEUM)
 	blood.clear()
 	match_node.reset()
-	_present(1, Vector2(1.0, 4.3), 1.05)
-	# Shield lowered, so that his face can be seen.
-	match_node.opponent.intent.arm_active[0] = true
-	match_node.opponent.intent.arm_offset[0] = Vector2(0.10, -0.42)
+	_present(0, Vector2(0.98, 3.9), 0.85, 0.0)
+	_stand_easy()
 	menu.show_colosseum()
 
 
+## Hands down, so that his face can be seen.
+func _stand_easy() -> void:
+	match_node.player.intent.arm_active[0] = true
+	match_node.player.intent.arm_offset[0] = Vector2(-0.10, -0.42)
+	match_node.player.intent.arm_active[1] = true
+	match_node.player.intent.arm_offset[1] = Vector2(-0.02, -0.34)
+
+
 func pick_gladiator(index: int) -> void:
-	arena_foe = index
+	arena_foe = clampi(index, 0, mini(story.step, Gladiators.CHAPTERS.size() - 1))
+	hub_tab = 0
+	menu.show_colosseum()
+
+
+func open_shelf(slot: String) -> void:
+	shelf = slot
+	hub_tab = 1
+	menu.show_colosseum()
+
+
+func wear(id: String) -> void:
+	story.wear(shelf, id)
+	Gear.arm(match_node.player, story.kit())
+	sound.play(&"clank" if id != "" else &"step", 0.6)
+	menu.show_colosseum()
+
+
+func restart_story() -> void:
+	story.reset()
+	page = Page.TITLE
 	open_colosseum()
 
 
 func colosseum_fight() -> void:
 	_save()
+	_limbs = 0
 	_stage_colosseum()
 	hud.badge = "X"
-	_begin(2, Gladiators.FOES[arena_foe].level)
+	_begin(2, Gladiators.CHAPTERS[arena_foe].level)
 
 
 # --- Fight ------------------------------------------------------------------------------------------
@@ -541,6 +738,9 @@ func _begin(which: int, level: int) -> void:
 	_heat = 0.0
 	match_node.brain.level = level
 	rules.damage_scale = [1.0, lerpf(0.62, 1.10, match_node.brain.skill())]
+	if in_colosseum:
+		# The first men are as green as he is; the last ones forgive nothing.
+		rules.damage_scale[1] *= lerpf(0.60, 0.95, arena_foe / (Gladiators.CHAPTERS.size() - 1.0))
 	hud.names = [match_node.player_profile.display_name, match_node.opponent_profile.display_name]
 	hud.endless = FORMATS[which].time <= 0.0
 	match_node.camera.shot = FightCamera.Shot.WIDE
@@ -695,22 +895,27 @@ func _finish(won: bool, by_ko: bool) -> void:
 		how = "Non si è più rialzato" if won else "Non ti sei più rialzato"
 	var detail := ""
 	var buttons := []
+	var prizes := []
 	if in_colosseum:
-		var foe := Gladiators.FOES[arena_foe]
+		var foe := Gladiators.CHAPTERS[arena_foe]
+		var again := arena_foe < story.step
+		var prize := story.record(arena_foe, won, _limbs)
+		prizes = prize.items
 		how = "%s non si rialza più" % foe.name if won else "%s ti ha battuto" % foe.name
-		var last := arena_foe == Gladiators.FOES.size() - 1
+		if won and not again:
+			detail = "Più %s. " % (Roster.STAT_NAMES[prize.stat] as String).to_lower()
+			if prize.rank != "":
+				detail = "Da oggi sei %s. %s " % [(prize.rank as String).to_lower(), story.rank().text] + detail
+			elif story.to_next_rank() > 0:
+				detail += "Ancora %d vittori%s e sali di rango." % [story.to_next_rank(), "a" if story.to_next_rank() == 1 else "e"]
+		elif not won:
+			detail = "Il pubblico alza il pollice: ti lasciano vivere. Tieni premuto a destra per alzare lo scudo, e colpisci quando ha appena finito il suo."
 		if won:
-			if arena_foe == arena_wins:
-				arena_wins += 1
-				detail = "Hai battuto anche l'Invitto: Roma è tua." if last else "Si fa avanti %s, %s." % [Gladiators.FOES[arena_foe + 1].name, Gladiators.FOES[arena_foe + 1].nick]
-		else:
-			detail = "Lo scudo para solo se è davanti alla lama: muovilo con SX. Ferisci due volte nello stesso punto e carica il colpo."
-		_save()
-		if won and not last:
-			buttons.append(menu._button("Prossimo", func() -> void: pick_gladiator(arena_foe + 1), true, 30))
-		buttons.append(menu._button("Rivincita", colosseum_fight, not won, 30))
-		buttons.append(menu._button("Colosseo", open_colosseum))
-		buttons.append(menu._button("Menu", show_title))
+			buttons.append(menu._button("Scegli cosa indossare" if prizes.size() else "Avanti", _to_barracks.bind(prizes), true, 28))
+		buttons.append(menu._button("Rivincita", colosseum_fight, not won, 28))
+		if not won:
+			buttons.append(menu._button("Armeria", _to_barracks.bind([]), false, 28))
+		buttons.append(menu._button("Menu", show_title, false, 28))
 	elif in_career:
 		var before := career.rank
 		var first_belt := career_rank == 0 and won and not career.weight in career.belts
@@ -729,7 +934,14 @@ func _finish(won: bool, by_ko: bool) -> void:
 	_enter(Page.RESULT)
 	_portrait(0 if won else 1)
 	match_node.opponent.visible = true
-	menu.show_result(won, how, detail, rules, buttons)
+	menu.show_result(won, how, detail, rules, buttons, prizes)
+
+
+## After a fight: straight to the shelf of what was won.
+func _to_barracks(prizes: Array) -> void:
+	open_colosseum()
+	if prizes.size():
+		open_shelf(Armoury.ITEMS[prizes[0]].slot)
 
 
 ## Advice chosen from what actually happened.
@@ -930,30 +1142,44 @@ func _on_knocked_down(who: int) -> void:
 
 # --- Settings ---------------------------------------------------------------------------------------------
 
+const SAVED: Array[String] = ["picks", "outfits", "place", "format", "difficulty", "gore", "career_slot"]
+
 func _save() -> void:
 	if not persist:
 		return
-	var cfg := ConfigFile.new()
-	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore", "arena_wins", "arena_foe"]:
-		cfg.set_value("game", key, get(key))
-	cfg.set_value("game", "sensitivity", Tuning.arm_sensitivity)
-	cfg.set_value("game", "keys", DesktopInput.bindings)
-	cfg.set_value("game", "levels", SoundKit.levels)
-	cfg.save(SAVE_PATH)
+	var d := {sensitivity = Tuning.arm_sensitivity, levels = SoundKit.levels, keys = {}}
+	for action: StringName in DesktopInput.bindings:
+		d.keys[String(action)] = DesktopInput.bindings[action]
+	for key in SAVED:
+		d[key] = get(key)
+	SaveStore.write("settings", d)
 
 
 func _load() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
-		return
-	var keys: Dictionary = cfg.get_value("game", "keys", {})
+	var d := SaveStore.read("settings")
+	if d.is_empty():
+		# File of the versions before.
+		var cfg := ConfigFile.new()
+		if cfg.load(SAVE_PATH) != OK:
+			return
+		for key in cfg.get_section_keys("game"):
+			d[key] = cfg.get_value("game", key)
 	for action: StringName in DesktopInput.DEFAULTS:
-		if keys.has(action):
-			DesktopInput.bindings[action] = keys[action]
-	var levels: Array = cfg.get_value("game", "levels", [])
+		var code: Variant = d.get("keys", {}).get(String(action), d.get("keys", {}).get(action))
+		if code is int:
+			DesktopInput.bindings[action] = code
+	var levels: Array = d.get("levels", [])
 	for i in mini(levels.size(), 3):
 		SoundKit.levels[i] = clampf(levels[i], 0.0, 1.0)
-	Tuning.arm_sensitivity = clampf(cfg.get_value("game", "sensitivity", 1.0), 0.5, 2.0)
-	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore", "arena_wins", "arena_foe"]:
-		if cfg.has_section_key("game", key):
-			set(key, cfg.get_value("game", key))
+	Tuning.arm_sensitivity = clampf(float(d.get("sensitivity", 1.0)), 0.5, 2.0)
+	var most := {"place": Arena.IDS.size() - 1, "format": FORMATS.size() - 1, "difficulty": LEVELS.size() - 1, "gore": 2, "career_slot": Career.SLOTS - 1}
+	for key: String in most:
+		if d.has(key):
+			set(key, clampi(int(d[key]), 0, most[key]))
+	if d.get("picks") is Array and d.picks.size() == 2:
+		for i in 2:
+			picks[i] = clampi(int(d.picks[i]), 0, Roster.FIGHTERS.size() - 1)
+	if d.get("outfits") is Dictionary:
+		for k: Variant in d.outfits:
+			if d.outfits[k] is Dictionary and int(k) < Roster.FIGHTERS.size():
+				outfits[int(k)] = Build.sanitize(d.outfits[k])

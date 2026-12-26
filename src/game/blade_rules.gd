@@ -68,7 +68,10 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 	var tip := man.gear.along_blade(hit.point)
 	var stab := tip > 0.80 and along > across * 0.9
 	var speed := along * 1.15 if stab else across * lerpf(0.70, 1.0, tip)
-	var quality := clampf((speed - 2.6) / 7.5, 0.0, 1.2) * lerpf(0.62, 1.08, man.arms.load[1]) * lerpf(0.6, 1.0, man.arms.vigor) \
+	if man.gear.weapon.look == "ascia":
+		speed = across * lerpf(0.30, 1.10, tip)        # Only the head of an axe counts.
+		stab = false
+	var quality: float = man.gear.weapon.edge * clampf((speed - 2.6) / 7.5, 0.0, 1.2) * lerpf(0.62, 1.08, man.arms.load[1]) * lerpf(0.6, 1.0, man.arms.vigor) \
 		* man.profile.power / hit.defender.profile.toughness
 	if quality < 0.05:
 		return true
@@ -83,7 +86,7 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		_: zone = 0.55
 	var gear := hit.defender.gear
 	if gear and gear.covers(hit.target):
-		var broke := gear.batter(hit.target, quality * 62.0, hit.cut)
+		var broke := gear.batter(hit.target, quality * 62.0 * man.gear.weapon.crush, hit.cut)
 		rules.wound(attacker, victim, quality * 4.0 * zone, hit)
 		hit.defender.receive_shock(hit.target, 7.0 * quality)
 		armour_struck.emit(hit, broke)
@@ -97,7 +100,7 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		side = 0
 	elif hit.target in [Seg.UPPER_ARM_R, Seg.FOREARM_R]:
 		side = 1
-	if side >= 0 and not stab and blood.level == 2 and quality > CLEAN and rules.health[victim] < WORN and depth[victim][hit.target] > DEEP and not hit.defender.rig.severed[side]:
+	if side >= 0 and not stab and man.gear.weapon.cuts and blood.level == 2 and quality > CLEAN and rules.health[victim] < WORN and depth[victim][hit.target] > DEEP and not hit.defender.rig.severed[side]:
 		severed.emit(victim, side, hit)
 		bleeding[victim] += 2.6
 		rules.wound(attacker, victim, 24.0, hit)

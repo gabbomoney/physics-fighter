@@ -85,3 +85,25 @@ static func from_dict(d: Dictionary) -> Build:
 const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "jaw", "nose", "brow",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
 	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed"]
+
+
+## Only known keys, only values that exist: saves and codes come from outside.
+static func sanitize(d: Dictionary) -> Dictionary:
+	var cloth := CLOTH_COLORS.size() - 1
+	var top := {"skin": SKINS.size() - 1, "hair": HAIRS.size() - 1, "hair_color": HAIR_COLORS.size() - 1, "beard": BEARDS.size() - 1,
+		"tattoo": TATTOO_NAMES.size() - 1, "top": TOPS.size() - 1, "bottom": BOTTOMS.size() - 1, "hands": HANDS.size() - 1,
+		"top_color": cloth, "bottom_color": cloth, "glove_color": cloth, "shoes": cloth, "top_accent": cloth, "bottom_accent": cloth, "socks": cloth, "sash": cloth}
+	var low := {"top_accent": -1, "bottom_accent": -2, "socks": -1, "sash": -1}
+	var out := {}
+	for key: String in KEYS:
+		if not d.has(key) or not (d[key] is int or d[key] is float or d[key] is bool):
+			continue
+		if top.has(key):
+			out[key] = clampi(int(d[key]), low.get(key, 0), top[key])
+		elif key in ["muscle", "fat"]:
+			out[key] = clampf(float(d[key]), 0.0, 1.0)
+		elif key in ["jaw", "nose", "brow"]:
+			out[key] = clampf(float(d[key]), -1.0, 1.0)
+		else:
+			out[key] = bool(d[key])
+	return out

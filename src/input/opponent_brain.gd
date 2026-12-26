@@ -84,8 +84,8 @@ func _ready() -> void:
 ## A sword reaches further than a fist.
 func measure() -> void:
 	var armed := fighter != null and fighter.gear != null and fighter.gear.has_sword()
-	inside = 1.24 if armed else 0.96
-	outside = 1.66 if armed else 1.32
+	inside = 0.54 + fighter.gear.weapon.reach if armed else 0.96
+	outside = 0.96 + fighter.gear.weapon.reach if armed else 1.32
 
 
 func cycle_mode() -> void:

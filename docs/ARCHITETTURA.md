@@ -91,8 +91,18 @@ Semplificazioni dichiarate:
   davvero (`StepController.lift`). Le braccia fermano un calcio solo in guardia (`RagdollRig.set_legs_catch`).
   SX e DX pilotano braccia o gambe secondo `InputRouter.kicking` (tasto sopra la levetta, E da tastiera).
 
+## Salvataggi
+- `src/game/save_store.gd`: ogni salvataggio va su file (scritto a parte e poi scambiato, tenendo il precedente) e, nel browser, anche in `localStorage`. In lettura vince la copia intera più recente. Codici di recupero `PF1.<controllo>.<dati>`.
+- `Career` (4 posti, `careers[career_slot]`) e `Story` salvano a ogni cambiamento; `from_dict` accetta solo valori sensati.
+
+## Menu
+- `src/ui/slab.gd`: la piastra inclinata di cui sono fatte tutte le schermate. `src/ui/menu_screen.gd`: pagine; palestra e caserma sono stanze con schede in basso (`flow.hub_tab`). I ritratti delle carriere li scatta `GameFlow._shoot` con una seconda camera.
+
+## Guardia
+- `ArmController.GUARD` / `GUARD_ELBOW`: pugni alle tempie, avambracci verticali, gomiti chiusi. Con scudo o spada valgono `SHIELD_*` e `SWORD_*`.
+
 ## Colosseo
-- `src/look/gear.gd`: spada e scudo sono forme fisiche sui corpi delle mani (con il loro peso), l'armatura è a pezzi con una resistenza; una lama incastrata scivola via per un decimo di secondo.
-- `src/game/blade_rules.gd`: cosa fa un filo di lama (velocità, taglio o punta, carico). Un arto si perde solo su un uomo sotto `WORN`, con una ferita oltre `DEEP` nello stesso segmento e un ultimo taglio oltre `CLEAN`.
-- `src/game/gladiators.gd`: avversari, tutti inventati. `src/gore/severing.gd` taglia la mesh, `blood_system.gd` fa getti, ferite e pozze.
-- Prove: `gladiators`, `gladiators_more` (incontri interi computer contro computer).
+- `src/game/armoury.gd`: tutti gli oggetti con i numeri che usano davvero fisica e regole. `src/look/gear.gd` li mette addosso (forme, pesi, pezzi che si rompono) e li toglie senza lasciare traccia.
+- `src/game/gladiators.gd`: ranghi e 12 capitoli, tutti inventati. `src/game/story.gd`: progressi, premi, cosa indossa.
+- `src/game/blade_rules.gd`: cosa fa un filo di lama. Un arto si perde solo su un uomo sotto `WORN`, con una ferita oltre `DEEP` nello stesso segmento e un ultimo taglio oltre `CLEAN`.
+- Prove: `saves`, `gladiators`, `gladiators_more`.
