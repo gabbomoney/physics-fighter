@@ -1,6 +1,6 @@
 class_name CageArena
 extends Arena
-## Eight-sided cage. The front panels are left out so the camera sees everything.
+## Eight-sided cage under white floodlights. Front panels are left out for the camera.
 
 
 func _init() -> void:
@@ -8,16 +8,22 @@ func _init() -> void:
 
 
 func _decorate() -> void:
-	var canvas := Color("b5ab97")
-	MeshKit.add(self, MeshKit.cylinder(5.6, 5.6, 0.04, 8), MeshKit.matte(canvas), Vector3(0, -0.021, 0), Vector3(0, 22.5, 0))
-	MeshKit.add(self, MeshKit.cylinder(1.5, 1.5, 0.004, 40), MeshKit.matte(Color("c8402c")), Vector3(0, 0.001, 0))
-	MeshKit.add(self, MeshKit.cylinder(1.36, 1.36, 0.005, 40), MeshKit.matte(canvas), Vector3(0, 0.0015, 0))
-	_label("PF", Vector3(0, 0.006, 0.15), Vector3(-90, 0, 0), 1.7, Color("c8402c"))
-	_box(Vector3(40, 0.1, 30), Vector3(0, -0.75, -6), Color("17181d"))
-	MeshKit.add(self, MeshKit.cylinder(5.75, 5.75, 0.68, 8), MeshKit.matte(Color("22242b")), Vector3(0, -0.39, 0), Vector3(0, 22.5, 0))
-	var link := chain_link_texture(Color("8d929c"))
-	var steel := MeshKit.matte(Color("2c2f38"))
-	var pad := MeshKit.matte(Color("c8402c"))
+	var canvas := _worn(Color("6f6a61"), Color("47423b"), 0.35, 0.92)
+	MeshKit.add(self, MeshKit.cylinder(5.6, 5.6, 0.04, 8), canvas, Vector3(0, -0.021, 0), Vector3(0, 22.5, 0))
+	MeshKit.add(self, MeshKit.cylinder(1.62, 1.62, 0.004, 48), _worn(Color("5c1a18"), Color("3d1413"), 0.5), Vector3(0, 0.0004, 0))
+	MeshKit.add(self, MeshKit.cylinder(1.48, 1.48, 0.005, 48), canvas, Vector3(0, 0.0008, 0))
+	_label("PF", Vector3(0, 0.0045, 0.15), Vector3(-90, 0, 0), 1.7, Color("5a2522"))
+	for x: float in [-3.1, 3.1]:
+		_label("PF ARENA", Vector3(x, 0.0045, 1.15), Vector3(-90, 0, 0), 0.30, Color("3c3833"))
+	_box(Vector3(40, 0.1, 30), Vector3(0, -0.75, -6), Color("08090b"))
+	MeshKit.add(self, MeshKit.cylinder(5.75, 5.75, 0.68, 8), _worn(Color("17181c"), Color("0d0e10"), 0.6), Vector3(0, -0.39, 0), Vector3(0, 22.5, 0))
+	var link := chain_link_texture(Color("4b4e55"))
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color("1b1c20")
+	steel.metallic = 0.6
+	steel.roughness = 0.42
+	var pad := _worn(Color("1d1e22"), Color("101114"), 1.4, 0.55, 0.15)
+	var trim := _worn(Color("6b1b18"), Color("431110"), 1.4, 0.5, 0.15)
 	var radius := 5.2
 	var corners: Array[Vector3] = []
 	for i in 8:
@@ -31,15 +37,25 @@ func _decorate() -> void:
 			continue
 		var yaw := rad_to_deg(atan2(-mid.x, -mid.z))
 		var width := p.distance_to(q)
-		_textured(Vector2(width, 1.75), mid + Vector3(0, 1.0, 0), Vector3(0, yaw, 0), link, Vector2(width * 5.0, 1.75 * 5.0), true)
-		_rod(p + Vector3.UP * 1.88, q + Vector3.UP * 1.88, 0.075, pad)
-		_rod(p + Vector3.UP * 0.09, q + Vector3.UP * 0.09, 0.075, pad)
+		_textured(Vector2(width, 1.75), mid + Vector3(0, 1.0, 0), Vector3(0, yaw, 0), link, Vector2(width * 8.0, 1.75 * 8.0), true)
+		_rod(p + Vector3.UP * 1.88, q + Vector3.UP * 1.88, 0.07, pad, 14)
+		_rod(p + Vector3.UP * 0.09, q + Vector3.UP * 0.09, 0.08, trim, 14)
 		for c: Vector3 in [p, q]:
-			_rod(c, c + Vector3.UP * 1.95, 0.095, steel)
-	_crowd(5, 26, -6.6, 24.0, -0.55, Color(0.85, 0.88, 1.0))
-	for x: float in [-4.5, -1.5, 1.5, 4.5]:
-		MeshKit.add(self, MeshKit.box(Vector3(1.7, 0.08, 0.5)), MeshKit.glow(Color("fff4dc"), 1.0), Vector3(x, 4.7, -4.6), Vector3(30, 0, 0))
-	_sun(Vector3(-62, 20, 0), Color("fff3e0"), 1.25)
-	_lamp(Vector3(-4, 3.4, 2.0), Color("ff7a5c"), 0.9, 8.0)
-	_lamp(Vector3(4, 3.4, 2.0), Color("7fb2ff"), 0.9, 8.0)
-	_sky(Color("0c0d12"), Color("aeb8d6"), 0.55)
+			_rod(c, c + Vector3.UP * 1.95, 0.10, pad, 14)
+	_crowd(6, 30, -6.8, 24.0, -0.55, Color(0.80, 0.86, 1.0))
+	_add_flashes(14, -7.0, 20.0, -0.3)
+	# Truss with floodlights.
+	_rod(Vector3(-8, 5.05, -4.4), Vector3(8, 5.05, -4.4), 0.05, steel)
+	_rod(Vector3(-8, 5.35, -4.4), Vector3(8, 5.35, -4.4), 0.05, steel)
+	for i in 17:
+		_rod(Vector3(-8 + i, 5.05, -4.4), Vector3(-7.5 + i, 5.35, -4.4), 0.02, steel, 5)
+	for x: float in [-5.0, -1.8, 1.8, 5.0]:
+		_slab(Vector3(0.62, 0.42, 0.24), Vector3(x, 4.72, -4.35), steel, Vector3(35, 0, 0))
+		MeshKit.add(self, MeshKit.box(Vector3(0.50, 0.30, 0.02)), MeshKit.glow(Color("fff3dd"), 1.6), Vector3(x, 4.64, -4.22), Vector3(35, 0, 0))
+		_beam(Vector3(x, 4.6, -4.2), Vector3(x * 0.45, 0.0, -0.4), 0.22, 1.5, Color(1.0, 0.95, 0.85), 0.055)
+	_sun(Vector3(-54, 30, 0), Color("fff1dc"), 1.0)
+	_rim(Vector3(-14, 18, 0), Color("ffe9d6"), 0.34)
+	_rim(Vector3(-28, 168, 0), Color("a9c4ff"), 0.85)
+	_lamp(Vector3(-4.4, 2.6, 2.2), Color("ff6a4a"), 0.55, 7.0)
+	_lamp(Vector3(4.4, 2.6, 2.2), Color("5f97ff"), 0.55, 7.0)
+	_sky(Color("050608"), Color("8b97b5"), 0.30)

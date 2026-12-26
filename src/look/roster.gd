@@ -1,35 +1,76 @@
 class_name Roster
 extends RefCounted
-## Selectable fighters. Add one = one entry here plus a look in CharacterLook.
+## Original fighters of the game, plus generated contenders for the career ladder.
 
-const NAMES: Array[String] = ["Nico Zolfo", "Bruno Cenere"]
-const TITLES: Array[String] = ["L'inventore insonne", "Il calcolatore"]
-const BIOS: Array[String] = [
-	"Mani velocissime, zero pazienza. Si stanca poco ma incassa male.",
-	"Ogni pugno è una sentenza. Lento, pesante, quasi impossibile da spostare."]
-## Potenza, velocità, resistenza, fiato: 1..5 for the selection screen.
-const STATS: Array = [[3, 5, 2, 5], [5, 2, 5, 3]]
-const STAT_NAMES: Array[String] = ["Potenza", "Velocità", "Resistenza", "Fiato"]
+const CLASSES: Array[String] = ["Leggeri", "Medi", "Massimi"]
+const CLASS_KG: Array[int] = [70, 84, 110]
+const STAT_NAMES: Array[String] = ["Potenza", "Velocità", "Fiato", "Resistenza"]
+
+## name, nickname, class, stats [power, speed, wind, toughness] 1..10, height scale, mass, look.
+const FIGHTERS: Array[Dictionary] = [
+	{name = "Nico Zolfo", nick = "Miccia Corta", weight = 0, stats = [5, 9, 7, 4], tall = 1.00, kg = 68,
+		look = {skin = 0, hair = 4, hair_color = 3, beard = 1, muscle = 0.55, fat = 0.02, nose = 0.6, jaw = -0.5, tattoo = 1, bottom_color = 5, hands = 1, glove_color = 0}},
+	{name = "Yuma Sette", nick = "Il Sarto", weight = 0, stats = [6, 7, 8, 5], tall = 0.96, kg = 69,
+		look = {skin = 1, hair = 1, hair_color = 0, beard = 0, muscle = 0.70, fat = 0.0, nose = -0.5, jaw = 0.1, bottom_color = 1, hands = 1, glove_color = 2}},
+	{name = "Kofi Tempesta", nick = "Doppio Tuono", weight = 0, stats = [7, 8, 5, 5], tall = 1.02, kg = 70,
+		look = {skin = 4, hair = 0, hair_color = 0, beard = 0, muscle = 0.85, fat = 0.0, nose = 0.3, jaw = 0.4, tattoo = 0, bottom_color = 2, hands = 1, glove_color = 1}},
+	{name = "Santo Ruggine", nick = "Mani di Officina", weight = 1, stats = [7, 5, 6, 8], tall = 1.00, kg = 83,
+		look = {skin = 1, hair = 2, hair_color = 1, beard = 2, muscle = 0.75, fat = 0.20, nose = 0.4, jaw = 0.6, brow = 0.8, tattoo = 2, bottom_color = 0, hands = 2}},
+	{name = "Dario Vetro", nick = "L'Elegante", weight = 1, stats = [6, 8, 7, 5], tall = 1.03, kg = 81,
+		look = {skin = 0, hair = 3, hair_color = 5, beard = 1, muscle = 0.65, fat = 0.05, jaw = 0.2, bottom_color = 3, hands = 0, glove_color = 3}},
+	{name = "Malik Onda", nick = "Marea", weight = 1, stats = [8, 6, 8, 6], tall = 1.04, kg = 84,
+		look = {skin = 3, hair = 4, hair_color = 0, beard = 4, muscle = 0.90, fat = 0.05, nose = 0.2, jaw = 0.3, tattoo = 1, bottom_color = 4, hands = 1, glove_color = 5}},
+	{name = "Bruno Cenere", nick = "Il Notaio", weight = 2, stats = [9, 4, 5, 9], tall = 1.03, kg = 106,
+		look = {skin = 0, hair = 3, hair_color = 4, beard = 3, muscle = 0.70, fat = 0.45, nose = 0.5, jaw = 0.8, brow = 0.6, bottom = 1, bottom_color = 6, top = 1, top_color = 1, hands = 2, barefoot = false}},
+	{name = "Ivan Quercia", nick = "Il Muro", weight = 2, stats = [8, 3, 7, 10], tall = 1.07, kg = 112,
+		look = {skin = 0, hair = 5, hair_color = 1, beard = 2, muscle = 0.95, fat = 0.35, jaw = 1.0, brow = 1.0, bottom_color = 2, hands = 1, glove_color = 0}},
+	{name = "Tano Mazza", nick = "Grandine", weight = 2, stats = [10, 5, 4, 7], tall = 1.02, kg = 104,
+		look = {skin = 2, hair = 0, hair_color = 0, beard = 1, muscle = 1.0, fat = 0.10, nose = 0.7, jaw = 0.7, tattoo = 2, bottom_color = 7, hands = 1, glove_color = 2}},
+]
+
+const FIRST: Array[String] = ["Aldo", "Brando", "Cesare", "Davor", "Elia", "Fausto", "Goran", "Hamid", "Ivo", "Jacopo", "Karim", "Lapo",
+	"Milo", "Nestor", "Omar", "Primo", "Rocco", "Samir", "Tiago", "Ugo", "Vasco", "Walid", "Zeno", "Bartolo", "Ciro", "Duilio"]
+const LAST: Array[String] = ["Argano", "Bufera", "Catrame", "Dente", "Falce", "Ghiaia", "Incudine", "Lastra", "Morsa", "Notte", "Ortica",
+	"Pece", "Rasoio", "Selce", "Tenaglia", "Uncino", "Vipera", "Zavorra", "Brace", "Corvo", "Maglio", "Spina", "Trave", "Fosso"]
 
 
-static func profile(index: int) -> BodyProfile:
+static func build(index: int) -> Build:
+	return Build.from_dict(FIGHTERS[index].look)
+
+
+static func of_class(weight: int) -> Array[int]:
+	var out: Array[int] = []
+	for i in FIGHTERS.size():
+		if FIGHTERS[i].weight == weight:
+			out.append(i)
+	return out
+
+
+## Physical profile from the four stats (1..10, trained values can go above).
+static func profile(entry: Dictionary, stats: Array) -> BodyProfile:
 	var p := BodyProfile.new()
-	p.display_name = NAMES[index]
-	match index:
-		0:
-			p.look = &"nico"
-			p.scale = 1.02
-			p.total_mass = 72.0
-			p.power = 0.92
-			p.quickness = 1.18
-			p.toughness = 0.88
-			p.wind = 1.2
-		1:
-			p.look = &"bruno"
-			p.scale = 1.0
-			p.total_mass = 88.0
-			p.power = 1.16
-			p.quickness = 0.90
-			p.toughness = 1.14
-			p.wind = 0.9
+	p.display_name = entry.name
+	p.scale = entry.tall
+	p.total_mass = entry.kg
+	p.power = 0.74 + 0.052 * stats[0]
+	p.quickness = 0.78 + 0.046 * stats[1]
+	p.wind = 0.60 + 0.075 * stats[2]
+	p.toughness = 0.70 + 0.060 * stats[3]
 	return p
+
+
+## Same seed, same man: the ladder is stable between sessions.
+static func contender(weight: int, rank: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7919 * (weight + 1) + 104729 * (rank + 3)
+	var strength := 3.0 + (10 - rank) * 0.55
+	var stats := []
+	for i in 4:
+		stats.append(clampi(roundi(strength + rng.randf_range(-1.8, 1.8)), 1, 10))
+	var heavy := weight / 2.0
+	var look := {skin = rng.randi() % 5, hair = rng.randi() % 6, hair_color = rng.randi() % 5, beard = rng.randi() % 5,
+		muscle = clampf(0.25 + (10 - rank) * 0.055 + rng.randf_range(-0.1, 0.15), 0.1, 1.0),
+		fat = clampf(rng.randf_range(-0.1, 0.25) + heavy * 0.30, 0.0, 0.8), jaw = rng.randf_range(-1, 1), nose = rng.randf_range(-1, 1),
+		brow = rng.randf_range(-0.6, 1), tattoo = rng.randi() % 3, bottom_color = rng.randi() % 8, hands = 1, glove_color = rng.randi() % 8}
+	return {name = "%s %s" % [FIRST[rng.randi() % FIRST.size()], LAST[(rank * 5 + weight * 7 + rng.randi() % 3) % LAST.size()]], nick = "", weight = weight,
+		stats = stats, tall = rng.randf_range(0.97, 1.02) + heavy * 0.04, kg = CLASS_KG[weight] - rng.randi_range(0, 4), look = look}

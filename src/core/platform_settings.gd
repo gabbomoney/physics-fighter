@@ -11,6 +11,9 @@ const FINGER_CM_PER_METRE := 3.8
 
 var is_mobile := false
 var show_touch_controls := false
+var shadows := true               ## Dropped automatically when the frame rate suffers.
+var _slow_time := 0.0
+var _watch := 0.0
 
 
 func _ready() -> void:
@@ -26,6 +29,24 @@ func _ready() -> void:
 		Tuning.physics_quality = 0.0
 	apply_quality()
 	apply_gravity.call_deferred()
+
+
+## Watches the real frame rate and gives up the expensive things first: shadows, then
+## internal resolution. It never touches the physics.
+func _process(dt: float) -> void:
+	if not is_mobile or get_tree().paused:
+		return
+	_watch += dt
+	if _watch < 3.0:
+		return
+	_slow_time = _slow_time + dt if Engine.get_frames_per_second() < 46 else maxf(_slow_time - dt * 0.5, 0.0)
+	if _slow_time > 3.5:
+		_slow_time = 0.0
+		if shadows:
+			shadows = false
+			quality_applied.emit(Engine.physics_ticks_per_second)
+		elif get_viewport().scaling_3d_scale > 0.65:
+			get_viewport().scaling_3d_scale -= 0.15
 
 
 ## iPads present themselves as Macs, but no Mac has a touchscreen.
@@ -55,7 +76,7 @@ func apply_quality() -> void:
 	var viewport := get_viewport()
 	if viewport:
 		viewport.msaa_3d = Viewport.MSAA_DISABLED if level == 0 else Viewport.MSAA_2X
-		viewport.scaling_3d_scale = 0.8 if level == 0 and is_mobile else 1.0
+		viewport.scaling_3d_scale = 0.9 if level == 0 and is_mobile else 1.0
 	quality_applied.emit(QUALITY_TICKS[level])
 
 

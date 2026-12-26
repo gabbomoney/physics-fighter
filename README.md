@@ -3,11 +3,16 @@
 Gioco di combattimento 3D basato sulla fisica: i pugni non sono animazioni, li guidi tu. Godot 4.8, Jolt Physics.
 Si gioca offline, da soli, su telefono o computer.
 
-- **Due lottatori originali**: Nico Zolfo (veloce, fragile) e Bruno Cenere (lento, pesantissimo).
-- **Tre luoghi**: gabbia, ring, vicolo.
-- **Sfide senza fine**: ogni vittoria rende l'avversario più sveglio. Si vince al meglio dei tre round.
-- **Conta l'abilità**: chi schiva mentre l'altro carica il pugno guadagna un contrattacco molto più forte;
-  chi tira a caso resta senza fiato, e i suoi pugni diventano lenti e deboli.
+- **Nove lottatori originali** in tre categorie di peso, più trenta avversari generati per la carriera.
+- **Corpi scolpiti dal codice**: muscoli, grasso, volto, barba, tatuaggi. Allenandosi il fisico cambia davvero.
+- **Aspetto a scelta**: petto nudo, canotta, maglietta o felpa; pantaloncini o pantaloni; guantoni,
+  guantini MMA o mani nude; colori, capelli, barba, tatuaggi.
+- **Sangue dinamico**: schizza nella direzione del colpo, cola, macchia pelle e vestiti, resta a terra e si secca.
+  Si può ridurre o spegnere.
+- **Tre formati**: 3 round da 1:30, 5 round da 1:30 con decisione ai punti, oppure fino all'ultimo sangue.
+- **Carriera**: si parte fuori classifica, si sale fino alla cintura e si cambia categoria.
+- **Conta l'abilità**: chi schiva mentre l'altro carica guadagna un contrattacco molto più forte;
+  chi tira a caso resta senza fiato.
 
 ## Gioca subito
 
@@ -21,7 +26,7 @@ Per averlo come app sul telefono:
 Si gioca con il telefono in orizzontale. Dalla seconda apertura l'app installata funziona anche senza connessione.
 La versione web è più lenta di una nativa, perciò sul telefono parte con qualità fisica bassa.
 
-Per aggiornare il link dopo una modifica: fai il commit, poi `tools/publish_web.sh`.
+Per aggiornare il link dopo una modifica: fai il commit, poi `tools/publish_web.sh`. L'app installata si aggiorna da sola all'avvio.
 
 ## Avvio su desktop
 
@@ -33,8 +38,7 @@ Apri Godot, importa `project.godot`, premi F5. Oppure da terminale:
 
 | Azione | Touch | Desktop |
 |---|---|---|
-| Pugno diretto | tocco secco su SX o DX | clic secco sinistro o destro |
-| Braccio libero (ganci, montanti, finte) | tieni SX o DX e trascina | tieni il tasto del mouse e muovi |
+| Pugno | tieni SX o DX e trascina: la mano segue il dito | tieni il tasto sinistro o destro del mouse e muovi |
 | Schivata | **scorri** nell'area libera a destra, nella direzione voluta | Spazio + A/D/W/S |
 | Guardia | **tieni fermo** il dito nell'area libera a destra | Maiusc |
 | Camminare, abbassarsi | joystick a sinistra | A / D, S |
@@ -43,9 +47,9 @@ Apri Godot, importa `project.godot`, premi F5. Oppure da terminale:
 Le direzioni della schivata: indietro = arretri col busto, avanti = scatti dentro, giù = ti abbassi sotto
 il pugno, su = esci di lato dalla linea. Le diagonali combinano i due movimenti.
 
-Se colpisci da lontano il personaggio fa un affondo da solo. Uno scatto veloce diventa un pugno completo
-anche se alzi subito il dito. Tirando indietro il braccio prima di colpire, il colpo rientra ad arco.
-Trascinando dritto o verso l'alto miri alla testa, verso il basso al corpo.
+Il pugno va all'altezza esatta che disegni, senza aggancio al bersaglio: in alto la testa, in basso il
+corpo. Toccare senza trascinare non colpisce. L'unico aiuto è in profondità, che su uno schermo piatto non
+si può disegnare. Tirando prima indietro si carica il colpo.
 
 ## Banco di prova per sviluppatori
 

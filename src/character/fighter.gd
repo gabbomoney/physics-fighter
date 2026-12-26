@@ -21,8 +21,12 @@ const SHOCK_RECOVERY := 0.42          ## Muscle control regained per second.
 @export var auto_recover := true
 ## Knocked out: the legs stay gone until the next reset.
 var knocked_out := false
+## Breathing, bouncing on the toes, loose hands. Off in tests, which need stillness.
+var lively := false
+var _life := 0.0
 
 var intent := FighterIntent.new()
+var visual: BodyVisual                ## Optional skin; gameplay never depends on it.
 var opponent: Fighter
 var state := State.STABLE
 var rig: RagdollRig
@@ -47,6 +51,7 @@ var _dash := 0.0                       ## Burst speed left from a dodge.
 var _was_dodging := false
 var _seen_gap := 1.0                   ## Distance as perceived, with a human delay.
 var _limp := 0.0
+var _tilt := 0.0                       ## How long the body has been past the point of falling.
 var _walk := 0.0                       ## Walking speed after acceleration limits.
 
 
@@ -154,7 +159,7 @@ func _chest_yaw() -> float:
 	if arms == null:
 		return -0.45
 	return -0.45 + arms.extension[1] * 0.95 - arms.extension[0] * 0.28 \
-		- clampf(-arms.offset[1].x, 0.0, 0.3) * 0.9 + clampf(-arms.offset[0].x, 0.0, 0.3) * 0.9
+		- clampf(-arms.offset[1].x, 0.0, 0.3) * 0.5 + clampf(-arms.offset[0].x, 0.0, 0.3) * 0.5
 
 
 func _physics_process(dt: float) -> void:
@@ -221,11 +226,20 @@ func _update_posture_inputs(dt: float) -> void:
 	_dash = move_toward(_dash, 0.0, dt * 13.0)
 	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.44 + absf(_dodge.x) * 0.04
 	crouch_goal = minf(crouch_goal, 0.46)
-	# Dodges are reflexes: no smoothing on the way in.
-	_crouch = lerpf(_crouch, crouch_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.08)))
 	var reach_lean := maxf(arms.extension[0] * 0.18, arms.extension[1] * 0.26)
 	var lean_goal := 0.06 + clampf(intent.move.y, 0.0, 1.0) * 0.28 + reach_lean \
 		+ _dodge.x * 0.50 + maxf(-_dodge.y, 0.0) * 0.14 + clampf(-intent.move.y, 0.0, 1.0) * 0.22 + intent.move.x * f * 0.05
+	if lively and state == State.STABLE:
+		_life += dt
+		var tired := 1.0 - arms.vigor
+		# Fresh fighters bounce; tired ones heave.
+		crouch_goal += 0.012 + 0.011 * (1.0 - tired) * sin(_life * 10.5) + 0.010 * tired * sin(_life * 4.2) + 0.035 * tired
+		lean_goal += 0.018 * sin(_life * 1.3) + (0.05 + 0.05 * sin(_life * 4.2)) * tired
+		for side in 2:
+			var phase := _life * 2.3 + side * 2.1
+			arms.sway[side] = Vector3(0.022 * sin(phase), 0.018 * sin(phase * 1.7 + 0.6) - 0.05 * tired, 0.010 * cos(phase))
+	# Dodges are reflexes: no smoothing on the way in.
+	_crouch = lerpf(_crouch, crouch_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.08)))
 	_lean = lerpf(_lean, lean_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.07)))
 
 
@@ -333,7 +347,12 @@ func _update_state() -> void:
 		State.STABLE, State.STUMBLING:
 			# Beyond the longest stride no step can catch the body any more.
 			var lost := balance.runaway > 0.72 * profile.scale * Tuning.balance_strength * (1.0 + 4.0 * footing.strength)
-			if height < 0.58 or up < 0.45 or lost:
+			var toppling := height < 0.58 or up < 0.45 or lost
+			# A planted fighter who is not stunned gets the time to straighten up:
+			# folding for a moment is not falling.
+			var steady := footing.strength > 0.5 and _buckle() < 0.15
+			_tilt = _tilt + get_physics_process_delta_time() if toppling else 0.0
+			if toppling and (not steady or _tilt > 1.1):
 				_set_state(State.FALLING)
 			elif balance.capture_offset > 0.10 + footing.strength * 2.0:
 				_set_state(State.STUMBLING)

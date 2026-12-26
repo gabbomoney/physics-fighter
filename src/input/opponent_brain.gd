@@ -64,6 +64,7 @@ func _physics_process(dt: float) -> void:
 	if fighter == null or fighter.opponent == null:
 		return
 	var intent := fighter.intent
+	fighter.arms.assisted = true
 	match mode:
 		Mode.PASSIVE:
 			return

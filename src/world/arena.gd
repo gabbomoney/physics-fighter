@@ -113,12 +113,25 @@ func _sun(degrees: Vector3, color: Color, energy: float) -> void:
 	sun.light_color = color
 	sun.light_energy = energy
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 16.0
+	sun.directional_shadow_max_distance = 13.0
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.2
+	sun.shadow_blur = 1.4
 	add_child(sun)
-	# Shadows are the costly effect: the low quality level uses blob shadows only.
-	var apply_shadows := func(_ticks: int) -> void: sun.shadow_enabled = Tuning.physics_quality > 0.5
+	# Real shadows everywhere; Platform turns them off only on phones that cannot cope.
+	var apply_shadows := func(_ticks: int) -> void: sun.shadow_enabled = Platform.shadows
 	Platform.quality_applied.connect(apply_shadows)
 	apply_shadows.call(0)
+
+
+## Light from behind: separates the fighters from the background and models muscles.
+func _rim(degrees: Vector3, color: Color, energy: float) -> void:
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = degrees
+	light.light_color = color
+	light.light_energy = energy
+	light.shadow_enabled = false
+	add_child(light)
 
 
 func _lamp(at: Vector3, color: Color, energy: float, reach: float) -> OmniLight3D:
@@ -139,6 +152,9 @@ func _sky(background: Color, ambient: Color, energy: float, fog := 0.0) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = ambient
 	env.ambient_light_energy = energy
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	env.tonemap_white = 1.6
 	if fog > 0.0:
 		env.fog_enabled = true
 		env.fog_light_color = background
@@ -148,13 +164,80 @@ func _sky(background: Color, ambient: Color, energy: float, fog := 0.0) -> void:
 	add_child(we)
 
 
+## Physical-looking floor or wall: worn colour, uneven gloss.
+func _worn(color: Color, grime: Color, tiles: float, rough := 0.85, shine := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color.WHITE
+	m.albedo_texture = _worn_texture(color, grime)
+	m.roughness = rough
+	m.metallic_specular = 0.3 + shine
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * tiles
+	return m
+
+
+static var _worn_cache := {}
+
+
+static func _worn_texture(color: Color, grime: Color) -> ImageTexture:
+	var key := color.to_html() + grime.to_html()
+	if _worn_cache.has(key):
+		return _worn_cache[key]
+	var broad := FastNoiseLite.new()
+	broad.seed = 3
+	broad.frequency = 0.018
+	broad.fractal_octaves = 5
+	var fine := FastNoiseLite.new()
+	fine.seed = 9
+	fine.frequency = 0.32
+	var a := broad.get_seamless_image(128, 128)
+	var b := fine.get_seamless_image(128, 128)
+	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
+	for y in 128:
+		for x in 128:
+			var t := smoothstep(0.45, 0.95, a.get_pixel(x, y).r)
+			var k := 0.90 + 0.20 * b.get_pixel(x, y).r
+			var c := color.lerp(grime, t * 0.75)
+			img.set_pixel(x, y, Color(c.r * k, c.g * k, c.b * k))
+	img.generate_mipmaps()
+	_worn_cache[key] = ImageTexture.create_from_image(img)
+	return _worn_cache[key]
+
+
+func _slab(size: Vector3, at: Vector3, material: Material, degrees := Vector3.ZERO) -> MeshInstance3D:
+	return MeshKit.add(self, MeshKit.box(size), material, at, degrees)
+
+
+## Visible beam from a spotlight.
+func _beam(from: Vector3, to: Vector3, top: float, bottom: float, color: Color, strength: float) -> void:
+	var mi := _rod(from, to, 1.0, null, 20)
+	var cone := CylinderMesh.new()
+	cone.top_radius = bottom
+	cone.bottom_radius = top
+	cone.height = from.distance_to(to)
+	cone.radial_segments = 20
+	cone.rings = 1
+	cone.cap_top = false
+	cone.cap_bottom = false
+	mi.mesh = cone
+	var shader := Shader.new()
+	shader.code = "shader_type spatial; render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled; uniform vec3 tint; uniform float power; void fragment() { float f = pow(abs(dot(NORMAL, VIEW)), 2.2); ALBEDO = tint; ALPHA = f * power * smoothstep(0.98, 0.35, 1.0 - UV.y); }"
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	m.set_shader_parameter(&"tint", Vector3(color.r, color.g, color.b))
+	m.set_shader_parameter(&"power", strength)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 ## Rows of simple spectators, one draw call for bodies and one for heads.
 func _crowd(rows: int, per_row: int, start_z: float, width: float, base_y: float, tint: Color) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var bodies := _multi(MeshKit.loft([[0, 0.17, 0.15], [0.35, 0.22, 0.15], [0.55, 0.10, 0.09]], 2.2, 8), rows * per_row)
-	var heads := _multi(MeshKit.blob(0.10, 0.12, 0.10, 8, 5), rows * per_row)
-	var shirts := [Color("a63d2f"), Color("d9a441"), Color("3f6c7a"), Color("ddd3bd"), Color("4a4360"), Color("6f7d4a"), Color("22252e")]
+	var bodies := _multi(MeshKit.loft([[0, 0.15, 0.13], [0.30, 0.20, 0.13], [0.44, 0.23, 0.12], [0.52, 0.16, 0.10], [0.56, 0.06, 0.06], [0.62, 0.055, 0.055]], 2.2, 8), rows * per_row)
+	var heads := _multi(MeshKit.blob(0.082, 0.112, 0.092, 8, 6), rows * per_row)
+	var shirts := [Color("6e3b34"), Color("8a7a5c"), Color("3d4c58"), Color("a39d90"), Color("3b3a48"), Color("55583f"), Color("23252b")]
 	var i := 0
 	for r in rows:
 		for k in per_row:
@@ -163,7 +246,7 @@ func _crowd(rows: int, per_row: int, start_z: float, width: float, base_y: float
 			var turn := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4))
 			bodies.multimesh.set_instance_transform(i, Transform3D(turn, p))
 			heads.multimesh.set_instance_transform(i, Transform3D(turn, p + Vector3(0, 0.66, 0.02)))
-			var dim := lerpf(0.75, 0.32, r / maxf(rows - 1, 1))
+			var dim := lerpf(0.30, 0.07, r / maxf(rows - 1, 1))
 			bodies.multimesh.set_instance_color(i, (shirts[rng.randi() % shirts.size()] as Color) * tint * dim)
 			heads.multimesh.set_instance_color(i, Color("d79f7c").lerp(Color("7a4b35"), rng.randf()) * tint * dim)
 			i += 1
@@ -188,14 +271,27 @@ func _multi(mesh: Mesh, count: int) -> MultiMeshInstance3D:
 
 
 var _cheer := 0.0
+var _flashes: Array[MeshInstance3D] = []
 
 ## The crowd jumps when something happens.
 func cheer(amount: float) -> void:
 	_cheer = maxf(_cheer, amount)
 
 
+func _add_flashes(count: int, z: float, width: float, base_y: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for i in count:
+		var mi := MeshKit.add(self, MeshKit.blob(0.05, 0.05, 0.05, 6, 4), MeshKit.glow(Color(0.9, 0.95, 1.0), 2.2),
+			Vector3(rng.randf_range(-width, width) * 0.5, base_y + rng.randf_range(0.7, 2.4), z - rng.randf_range(0.0, 3.0)))
+		mi.visible = false
+		_flashes.append(mi)
+
+
 func _process(dt: float) -> void:
 	_t += dt
+	for mi in _flashes:
+		mi.visible = randf() < dt * (0.10 + 1.6 * _cheer)
 	_cheer = move_toward(_cheer, 0.0, dt * 0.6)
 	for n in get_children():
 		if n.is_in_group(&"crowd"):

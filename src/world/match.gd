@@ -9,6 +9,8 @@ const SLOW_MOTION := 0.2
 
 @export var player_profile: BodyProfile
 @export var opponent_profile: BodyProfile
+var player_build: Build               ## null = neutral mannequin.
+var opponent_build: Build
 @export var start_distance := 1.35
 @export var arena_id: StringName = &""
 @export var dev_ui := true          ## Playground buttons, shortcuts and tuning panel.
@@ -53,7 +55,7 @@ func _ready() -> void:
 	overlay.name = "DebugOverlay"
 	overlay.tracker = tracker
 	add_child(overlay)
-	set_fighters(player_profile if player_profile else BodyProfile.new(), opponent_profile)
+	set_fighters(player_profile if player_profile else BodyProfile.new(), opponent_profile, player_build, opponent_build)
 	if dev_ui:
 		_build_ui()
 
@@ -67,7 +69,9 @@ func set_arena(id: StringName) -> void:
 	_world.add_child(arena)
 
 
-func set_fighters(first: BodyProfile, second: BodyProfile) -> void:
+func set_fighters(first: BodyProfile, second: BodyProfile, first_build: Build = null, second_build: Build = null) -> void:
+	player_build = first_build
+	opponent_build = second_build
 	for old: Fighter in [player, opponent]:
 		if old:
 			_world.remove_child(old)
@@ -77,8 +81,8 @@ func set_fighters(first: BodyProfile, second: BodyProfile) -> void:
 	_blobs.clear()
 	player_profile = first
 	opponent_profile = second
-	player = _spawn("Player", first, 0, -start_distance * 0.5, Style.BLUE)
-	opponent = _spawn("Opponent", second, 1, start_distance * 0.5, Style.RED)
+	player = _spawn("Player", first, 0, -start_distance * 0.5, first_build)
+	opponent = _spawn("Opponent", second, 1, start_distance * 0.5, second_build)
 	player.opponent = opponent
 	opponent.opponent = player
 	_untangle_feet()
@@ -101,23 +105,27 @@ func _untangle_feet() -> void:
 			opponent.rig.bodies[theirs].add_collision_exception_with(player.rig.bodies[mine])
 
 
-func _spawn(fighter_name: String, profile: BodyProfile, team: int, x: float, corner: Color) -> Fighter:
+func _spawn(fighter_name: String, profile: BodyProfile, team: int, x: float, build: Build) -> Fighter:
 	var f := Fighter.new()
 	f.name = fighter_name
 	f.profile = profile
 	f.team = team
 	f.spawn_x = x
 	_world.add_child(f)
-	CharacterLook.dress(f, corner)
+	if build:
+		BodyVisual.dress(f, build)
+	else:
+		MannequinVisual.dress(f)
 	var blob := MeshInstance3D.new()
 	blob.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	blob.mesh = MeshKit.cylinder(0.42, 0.42, 0.002, 24)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0, 0, 0, 0.30)
+	m.albedo_color = Color(0, 0, 0, 0.26)
 	blob.material_override = m
 	_world.add_child(blob)
+	f.lively = build != null
 	_blobs.append(blob)
 	return f
 
@@ -149,6 +157,19 @@ func _build_ui() -> void:
 	ui.slow_motion_requested.connect(toggle_slow_motion)
 	ui.opponent_mode_requested.connect(cycle_opponent)
 	ui.portrait_entered.connect(router.release_all)
+
+
+## Changes clothes or body without touching the fight.
+func redress(who: int, build: Build) -> void:
+	var f := player if who == 0 else opponent
+	if f.visual:
+		f.visual.queue_free()
+		f.visual = null
+	BodyVisual.dress(f, build)
+	if who == 0:
+		player_build = build
+	else:
+		opponent_build = build
 
 
 func reset() -> void:

@@ -1,0 +1,116 @@
+class_name BodyVisual
+extends Node3D
+## The skinned body of a fighter: follows the ragdoll, breathes sweat, collects blood.
+
+const Seg := BodyProfile.Seg
+const MAP := 256
+
+static var _shader: Shader
+static var _grain: ImageTexture
+
+var fighter: Fighter
+var build: Build
+var material: ShaderMaterial
+var marks: Image                    ## r blood, g bruise. Painted during the fight.
+var _marks_texture: ImageTexture
+var _dirty := false
+var _upload := 0.0
+var _skeleton: Skeleton3D
+
+
+static func dress(f: Fighter, b: Build) -> BodyVisual:
+	var v := BodyVisual.new()
+	v.name = "BodyVisual"
+	v.fighter = f
+	v.build = b
+	f.visual = v
+	f.add_child(v)
+	return v
+
+
+func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if _shader == null:
+		_shader = load("res://src/look/body.gdshader")
+		_grain = _make_grain()
+	material = ShaderMaterial.new()
+	material.shader = _shader
+	marks = Image.create(MAP, MAP, false, Image.FORMAT_RGB8)
+	_marks_texture = ImageTexture.create_from_image(marks)
+	material.set_shader_parameter(&"blood_map", _marks_texture)
+	material.set_shader_parameter(&"grain", _grain)
+	material.set_shader_parameter(&"paint_map", _paint())
+	_skeleton = Skeleton3D.new()
+	add_child(_skeleton)
+	for i in Seg.COUNT:
+		_skeleton.add_bone(Seg.keys()[i])
+		_skeleton.set_bone_rest(i, Transform3D(Basis(), fighter.rig.segments[i].center))
+	var mi := MeshInstance3D.new()
+	mi.mesh = _sculpt()
+	mi.material_override = material
+	_skeleton.add_child(mi)
+	mi.skin = _skeleton.create_skin_from_rest_transforms()
+	mi.skeleton = mi.get_path_to(_skeleton)
+	mi.custom_aabb = AABB(Vector3(-12, -2, -6), Vector3(24, 6, 12))
+	_follow()
+
+
+static var _sculpted := {}
+static var _paints := {}
+
+
+## Sculpting takes a noticeable moment on phones: keep the last bodies around.
+func _sculpt() -> ArrayMesh:
+	var key := "%s|%.3f" % [build.to_dict(), fighter.profile.scale]
+	if not _sculpted.has(key):
+		if _sculpted.size() > 24:
+			_sculpted.clear()
+		_sculpted[key] = BodyMesh.create(fighter.profile, build, null)
+	return _sculpted[key]
+
+
+func _paint() -> ImageTexture:
+	var key := "%d|%d|%s" % [build.skin, build.tattoo, build.top == 0]
+	if not _paints.has(key):
+		_paints[key] = BodyPaint.texture(build)
+	return _paints[key]
+
+
+static func _make_grain() -> ImageTexture:
+	var n := FastNoiseLite.new()
+	n.seed = 5
+	n.frequency = 0.045
+	n.fractal_octaves = 4
+	var img := n.get_seamless_image(128, 128)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _process(dt: float) -> void:
+	_follow()
+	_upload -= dt
+	if _dirty and _upload <= 0.0:
+		_marks_texture.update(marks)
+		_dirty = false
+		_upload = 0.05
+
+
+func _follow() -> void:
+	for i in Seg.COUNT:
+		var t := fighter.rig.bodies[i].get_global_transform_interpolated()
+		_skeleton.set_bone_pose_position(i, t.origin)
+		_skeleton.set_bone_pose_rotation(i, t.basis.get_rotation_quaternion())
+
+
+func set_condition(sweat: float, flush: float) -> void:
+	material.set_shader_parameter(&"sweat", sweat)
+	material.set_shader_parameter(&"flush", flush)
+
+
+func clean() -> void:
+	marks.fill(Color.BLACK)
+	_dirty = true
+
+
+func mark_dirty() -> void:
+	_dirty = true

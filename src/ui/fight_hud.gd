@@ -4,7 +4,8 @@ extends Control
 
 var rules: FightRules
 var names: Array[String] = ["", ""]
-var wins: Array[int] = [0, 0]
+var round_text := ""
+var endless := false
 var clock := 60.0
 var _trail: Array[float] = [100.0, 100.0]
 var _flash: Array[float] = [0.0, 0.0]
@@ -58,26 +59,25 @@ func _draw() -> void:
 		var text_width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
 		var x := inner + dir * width - (0.0 if who == 0 else text_width)
 		_text(label, Vector2(x, top + 58.0), 24, Style.CREAM)
-		for k in 2:
-			var c := Vector2(inner + dir * (10.0 + k * 26.0), top + 56.0)
-			draw_circle(c, 8.0, Style.INK)
-			draw_circle(c, 5.5, Style.GOLD if wins[who] > k else Color(1, 1, 1, 0.16))
 		if rules.combo[who] >= 2:
 			var size := int(58.0 + 26.0 * _combo_pop[who])
 			var text := "×%d" % rules.combo[who]
 			var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 			_text(text, Vector2(r.position.x + 34.0 if who == 0 else r.end.x - 34.0 - w, top + 150.0), size, Style.GOLD)
 		if rules.counter_left[who] > 0.0 and who == 0:
-			_text("CONTRATTACCA!", Vector2(r.position.x + 34.0, top + 92.0), 30, Style.GOLD)
-	var seconds := str(ceili(clock))
-	var sw := _font.get_string_size(seconds, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
-	_text(seconds, Vector2(mid - sw * 0.5, top + 34.0), 46, Style.RED if clock < 10.0 else Style.CREAM)
+			_text("CONTRATTACCO", Vector2(r.position.x + 34.0, top + 96.0), 26, Style.GOLD)
+	var left := ceili(clock)
+	var seconds := "%d:%02d" % [left / 60, left % 60] if not endless else "—"
+	var sw := _font.get_string_size(seconds, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+	_text(seconds, Vector2(mid - sw * 0.5, top + 26.0), 40, Style.RED if clock < 10.0 and not endless else Style.CREAM)
+	var rw := _font.get_string_size(round_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
+	_text(round_text, Vector2(mid - rw * 0.5, top + 52.0), 19, Style.DIM)
 
 
 func _bar(inner: float, y: float, dir: float, width: float, height: float, amount: float, color: Color) -> void:
 	if amount <= 0.0:
 		return
-	var skew := height * 0.35
+	var skew := 0.0
 	var a := inner
 	var b := inner + dir * width * clampf(amount, 0.0, 1.0)
 	draw_colored_polygon(PackedVector2Array([

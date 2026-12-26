@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 2
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 JOBS="${JOBS:-4}"
 export HZ="${HZ:-120}" QUALITY="${QUALITY:-1}"
-ALL="momentum stand push walk arm_tracking strikes guard_block knockdown fall_recover repeated_hits chaos quality touch desktop sparring solid reach dodge swipe guided counter ladder"
+ALL="momentum stand push walk arm_tracking strikes guard_block knockdown fall_recover repeated_hits chaos quality touch desktop sparring solid reach dodge swipe guided counter free_aim career bodies ladder"
 OUT="$(mktemp -d)"
 # A script error would leave every process hanging, so check that things load first.
 CHECK="$(perl -e 'alarm 10; exec @ARGV' "$GODOT" --headless --path . res://tests/test_runner.tscn -- none 2>&1)"

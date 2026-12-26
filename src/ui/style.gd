@@ -2,11 +2,11 @@ class_name Style
 extends RefCounted
 ## Shared look of menus and HUD: fight poster, cream and red on near-black.
 
-const INK := Color("14120f")
-const CREAM := Color("f3ead6")
-const RED := Color("e2452b")
-const BLUE := Color("3f7fe0")
-const GOLD := Color("f2b632")
+const INK := Color("0b0b0c")
+const CREAM := Color("e9e4d8")
+const RED := Color("b3231d")
+const BLUE := Color("3f6fa8")
+const GOLD := Color("cfa24a")
 const DIM := Color(0.95, 0.92, 0.84, 0.62)
 
 static var _display: FontVariation
@@ -17,9 +17,9 @@ static func display_font() -> Font:
 	if _display == null:
 		_display = FontVariation.new()
 		_display.base_font = ThemeDB.fallback_font
-		_display.variation_embolden = 1.15
-		_display.variation_transform = Transform2D(Vector2(1, 0), Vector2(0.20, 1), Vector2.ZERO)
-		_display.spacing_glyph = 1
+		_display.variation_embolden = 0.75
+		_display.variation_transform = Transform2D(Vector2(0.92, 0), Vector2(0, 1), Vector2.ZERO)
+		_display.spacing_glyph = 0
 	return _display
 
 
@@ -50,7 +50,7 @@ static func button(content: String, action: Callable, primary := false, size := 
 			box.bg_color = box.bg_color.lightened(0.10)
 		elif state == &"pressed":
 			box.bg_color = RED
-		box.skew = Vector2(0.12, 0)
+		box.set_corner_radius_all(2)
 		box.content_margin_left = 34
 		box.content_margin_right = 34
 		box.content_margin_top = 12

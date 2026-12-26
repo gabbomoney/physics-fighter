@@ -10,6 +10,7 @@ signal dodge_started(who: int)
 signal knocked_down(who: int)
 signal knocked_out(who: int)
 signal combo_changed(who: int, count: int)
+signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
 const Seg := BodyProfile.Seg
 const PUNCH_COST := 0.095
@@ -29,6 +30,10 @@ var counter_left: Array[float] = [0.0, 0.0]
 var landed: Array[int] = [0, 0]
 var best_combo: Array[int] = [0, 0]
 var perfects: Array[int] = [0, 0]
+## Damage dealt in the current round, for the judges.
+var round_damage: Array[float] = [0.0, 0.0]
+## What each fighter wears on the hands: damage, shock, how easily it cuts.
+const HAND_EFFECT := {&"guantoni": [0.94, 1.15, 0.55], &"mma": [1.0, 1.0, 1.0], &"nude": [1.05, 0.92, 1.7]}
 var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficulty).
 
 var _combo_left: Array[float] = [0.0, 0.0]
@@ -61,8 +66,11 @@ func fighter(who: int) -> Fighter:
 	return match_node.player if who == 0 else match_node.opponent
 
 
-func start_round() -> void:
-	health = [100.0, 100.0]
+## fresh: a new fight. Otherwise the corner only patches up a little.
+func start_round(fresh := true) -> void:
+	for who in 2:
+		health[who] = 100.0 if fresh else minf(health[who] + 14.0 * fighter(who).profile.wind, 100.0)
+	round_damage = [0.0, 0.0]
 	stamina = [1.0, 1.0]
 	combo = [0, 0]
 	counter_left = [0.0, 0.0]
@@ -126,6 +134,11 @@ func _physics_process(dt: float) -> void:
 				perfect_dodge.emit(who)
 
 
+func _hands(who: int) -> Array:
+	var v := fighter(who).visual
+	return HAND_EFFECT[Build.HANDS[v.build.hands]] if v else HAND_EFFECT[&"mma"]
+
+
 func _gap() -> float:
 	return absf(match_node.player.rig.com.x - match_node.opponent.rig.com.x)
 
@@ -146,15 +159,15 @@ func _on_hit(hit: HitEvent) -> void:
 		Seg.HEAD, Seg.NECK: zone = 1.0
 		Seg.CHEST, Seg.ABDOMEN: zone = 0.62
 	var counter := counter_left[attacker] > 0.0
-	var amount := hit.impulse * 0.46 * zone * hit.attacker.profile.power / hit.defender.profile.toughness
+	var amount: float = hit.impulse * 0.135 * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
 	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
 		amount *= 0.45
-	if amount < 0.7:
+	if amount < 0.25:
 		return
-	if amount > 4.0:   # A graze does not spoil a dodge.
+	if amount > 1.3:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
-	amount = minf(amount, 28.0)
+	amount = minf(amount, 13.0)
 	landed[attacker] += 1
 	combo[attacker] += 1
 	best_combo[attacker] = maxi(best_combo[attacker], combo[attacker])
@@ -165,6 +178,8 @@ func _on_hit(hit: HitEvent) -> void:
 		counter_left[attacker] = 0.0
 		hit.defender.receive_shock(Seg.HEAD, 6.0)
 	health[victim] = maxf(health[victim] - amount, 0.0)
+	round_damage[attacker] += amount
+	drew_blood.emit(hit, victim, clampf(amount / 5.5, 0.0, 1.0), _hands(attacker)[2])
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
 		hit.defender.knocked_out = true
