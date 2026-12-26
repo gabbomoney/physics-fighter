@@ -2,8 +2,9 @@ class_name GameFlow
 extends Node
 ## The game itself: menus, free fights, career, rounds, judges and feedback.
 
-enum Page { TITLE, PLAYER, FOE, SETUP, OUTFIT, CAREER, FIGHT, RESULT }
+enum Page { TITLE, PLAYER, FOE, SETUP, OUTFIT, CAREER, FIGHT, RESULT, COLOSSEUM }
 
+const Seg := BodyProfile.Seg
 const SAVE_PATH := "user://settings.cfg"
 const FORMATS: Array[Dictionary] = [
 	{name = "3 round", rounds = 3, time = 90.0, text = "Da un minuto e mezzo. Se nessuno crolla decidono i giudici."},
@@ -32,6 +33,12 @@ var place := 3
 var format := 0
 var difficulty := 0
 var gore := 2
+
+# --- Colosseum
+var in_colosseum := false
+var arena_foe := 0
+var arena_wins := 0               ## Gladiators beaten in order; the next one is open.
+var blades: BladeRules
 
 # --- Current fight
 var in_career := false
@@ -83,6 +90,7 @@ func _ready() -> void:
 	blood.level = gore
 	match_node.add_child(blood)
 	blood.bind([match_node.player, match_node.opponent])
+	_make_blades()
 	air = AirFx.new()
 	air.process_mode = Node.PROCESS_MODE_PAUSABLE
 	match_node.add_child(air)
@@ -139,7 +147,7 @@ func _build_interface() -> void:
 
 func _layout() -> void:
 	var r := Platform.safe_rect()
-	_pause.position = Vector2(r.get_center().x - _pause.size.x * 0.5, r.position.y + 82.0)
+	_pause.position = Vector2(r.get_center().x - _pause.size.x * 0.5, r.position.y + 92.0)
 
 
 # --- Fighters ------------------------------------------------------------------------------
@@ -155,10 +163,12 @@ func _build(index: int) -> Build:
 
 
 func _stage_free() -> void:
+	_leave_colosseum()
 	match_node.set_fighters(_profile(picks[0]), _profile(picks[1]), _build(picks[0]), _build(picks[1]))
 
 
 func _stage_career(at: int) -> void:
+	_leave_colosseum()
 	var foe := career.opponent(mini(at, 10))
 	match_node.set_fighters(Roster.profile(career.entry(), career.stats), Roster.profile(foe, foe.stats), career.build(), Build.from_dict(foe.look))
 
@@ -191,6 +201,8 @@ func _enter(next: Page) -> void:
 	_message.wipe()
 	match_node.player.visible = next != Page.FOE
 	match_node.opponent.visible = not next in [Page.PLAYER, Page.OUTFIT, Page.CAREER]
+	if next == Page.COLOSSEUM:
+		match_node.player.visible = false
 	for who in 2:
 		if rules.fighter(who).visual:
 			rules.fighter(who).visual.turn = 0.0
@@ -421,6 +433,93 @@ func career_fight(at: int) -> void:
 	_begin(1 if at == 0 else 0, career.level_of(at))
 
 
+# --- Colosseum --------------------------------------------------------------------------------------
+
+func _make_blades() -> void:
+	blades = BladeRules.new(rules, blood)
+	blades.parried.connect(func(hit: HitEvent, _by_shield: bool) -> void:
+		if hit.defender == match_node.opponent:
+			match_node.brain.on_was_hit())
+	blades.opened.connect(func(hit: HitEvent, victim: int, quality: float) -> void: blood.gash(hit, victim, quality))
+	blades.armour_struck.connect(func(hit: HitEvent, broke: bool) -> void:
+		if broke:
+			sound.play(&"clank", 1.0, 0.8)
+			air.sparks(hit.point, hit.cut, 1.0)
+			match_node.arena.cheer(0.5)
+			if page == Page.FIGHT:
+				_slow(0.35, 0.18))
+	blades.severed.connect(_on_severed)
+
+
+func _on_severed(victim: int, side: int, hit: HitEvent) -> void:
+	var f := rules.fighter(victim)
+	f.rig.sever_arm(side)
+	if f.visual:
+		f.visual.sever_arm(side)
+	var way := hit.cut.limit_length(6.0)
+	for seg: int in [Seg.FOREARM_L + side * 3, Seg.HAND_L + side * 3]:
+		f.rig.bodies[seg].linear_velocity = f.rig.vel[Seg.PELVIS] + way * 0.22 + Vector3(0, 1.7, 0.6)
+		f.rig.bodies[seg].angular_velocity = Vector3(randf_range(-3, 3), randf_range(-2, 2), -signf(way.x) * randf_range(3.0, 7.0))
+	blood.sever(victim, side, way)
+	air.mist(hit.point, way)
+	f.shock = maxf(f.shock, 0.5)
+	sound.play(&"slash", 1.2, 0.8)
+	sound.play(&"grunt", 0.8, 0.85)
+	sound.play(&"cheer", 0.7)
+	match_node.arena.cheer(1.0)
+	match_node.camera.push_in(hit.point, 1.0)
+	_slow(0.14, 1.0)
+
+
+func _stage_colosseum() -> void:
+	var foe := Gladiators.FOES[arena_foe]
+	if match_node.arena_id != &"colosseum":
+		match_node.set_arena(&"colosseum")
+	match_node.set_fighters(Gladiators.profile(Gladiators.HERO), Gladiators.profile(foe), Gladiators.build(Gladiators.HERO), Gladiators.build(foe))
+	Gear.arm(match_node.player, Gladiators.HERO.kit)
+	Gear.arm(match_node.opponent, foe.kit)
+	in_colosseum = true
+	in_career = false
+	rules.blades = blades
+	blades.reset()
+	blood.set_sand(true)
+
+
+func _leave_colosseum() -> void:
+	if not in_colosseum:
+		return
+	in_colosseum = false
+	rules.blades = null
+	blood.set_sand(false)
+	hud.badge = "KO"
+	match_node.set_arena(Arena.IDS[place])
+
+
+func open_colosseum() -> void:
+	arena_foe = clampi(arena_foe, 0, mini(arena_wins, Gladiators.FOES.size() - 1))
+	_stage_colosseum()
+	_enter(Page.COLOSSEUM)
+	blood.clear()
+	match_node.reset()
+	_present(1, Vector2(1.0, 4.3), 1.05)
+	# Shield lowered, so that his face can be seen.
+	match_node.opponent.intent.arm_active[0] = true
+	match_node.opponent.intent.arm_offset[0] = Vector2(0.10, -0.42)
+	menu.show_colosseum()
+
+
+func pick_gladiator(index: int) -> void:
+	arena_foe = index
+	open_colosseum()
+
+
+func colosseum_fight() -> void:
+	_save()
+	_stage_colosseum()
+	hud.badge = "X"
+	_begin(2, Gladiators.FOES[arena_foe].level)
+
+
 # --- Fight ------------------------------------------------------------------------------------------
 
 func start_free_fight() -> void:
@@ -465,12 +564,12 @@ func _next_round() -> void:
 	rules.start_round(round_number == 1)
 	clock = f.time
 	hud.clock = clock
-	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else "ULTIMO SANGUE"
-	say("ROUND %d" % round_number if not hud.endless else "FINO ALLA FINE", 1.0)
+	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else ("COLOSSEO" if in_colosseum else "ULTIMO SANGUE")
+	say("COMBATTETE!" if in_colosseum else ("ROUND %d" % round_number if not hud.endless else "FINO ALLA FINE"), 1.0)
 	await _pause_for(1.3)
 	if run != _run:
 		return
-	sound.play(&"bell", 0.8)
+	sound.play(&"clash" if in_colosseum else &"bell", 0.8)
 	_busy = false
 	rules.active = true
 	match_node.router.enabled = true
@@ -569,7 +668,10 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	scores[1 - better] += 9 - mini(rules.round_downs[1 - better], 2)
 	if by_ko:
 		match_node.camera.drama = 1.0
-		say("KO", 2.3, Style.RED.lightened(0.12), 330.0)
+		if in_colosseum:
+			say("VITTORIA" if winner == 0 else "SCONFITTA", 2.3, Style.GOLD if winner == 0 else Style.RED.lightened(0.12), 170.0)
+		else:
+			say("KO", 2.3, Style.RED.lightened(0.12), 330.0)
 	else:
 		sound.play(&"bell", 0.8)
 		say("FINE ROUND", 1.2)
@@ -593,7 +695,23 @@ func _finish(won: bool, by_ko: bool) -> void:
 		how = "Non si è più rialzato" if won else "Non ti sei più rialzato"
 	var detail := ""
 	var buttons := []
-	if in_career:
+	if in_colosseum:
+		var foe := Gladiators.FOES[arena_foe]
+		how = "%s non si rialza più" % foe.name if won else "%s ti ha battuto" % foe.name
+		var last := arena_foe == Gladiators.FOES.size() - 1
+		if won:
+			if arena_foe == arena_wins:
+				arena_wins += 1
+				detail = "Hai battuto anche l'Invitto: Roma è tua." if last else "Si fa avanti %s, %s." % [Gladiators.FOES[arena_foe + 1].name, Gladiators.FOES[arena_foe + 1].nick]
+		else:
+			detail = "Lo scudo para solo se è davanti alla lama: muovilo con SX. Ferisci due volte nello stesso punto e carica il colpo."
+		_save()
+		if won and not last:
+			buttons.append(menu._button("Prossimo", func() -> void: pick_gladiator(arena_foe + 1), true, 30))
+		buttons.append(menu._button("Rivincita", colosseum_fight, not won, 30))
+		buttons.append(menu._button("Colosseo", open_colosseum))
+		buttons.append(menu._button("Menu", show_title))
+	elif in_career:
 		var before := career.rank
 		var first_belt := career_rank == 0 and won and not career.weight in career.belts
 		career.record_fight(career_rank, won, by_ko)
@@ -640,7 +758,9 @@ func toggle_pause() -> void:
 
 func give_up() -> void:
 	get_tree().paused = false
-	if in_career:
+	if in_colosseum:
+		open_colosseum()
+	elif in_career:
 		career.record_fight(career_rank, false, false)
 		open_career()
 	else:
@@ -736,6 +856,14 @@ func _on_impact(hit: HitEvent) -> void:
 	var volume := 0.3 if page == Page.TITLE else 1.0
 	var power := clampf((speed - 2.0) / 8.0, 0.0, 1.0)
 	var head := hit.target in [BodyProfile.Seg.HEAD, BodyProfile.Seg.NECK]
+	if hit.shield or hit.clash or hit.blade:
+		var plated := hit.defender.gear != null and hit.defender.gear.covers(hit.target)
+		var id := &"shield" if hit.shield else (&"clash" if hit.clash else (&"clank" if plated else &"slash"))
+		sound.play(id, volume * lerpf(0.35, 1.0, power))
+		if id != &"slash":
+			air.sparks(hit.point, hit.cut, power)
+		match_node.camera.shake(0.006 + power * 0.022)
+		return
 	if hit.blocked:
 		sound.play(&"block", volume * lerpf(0.35, 0.85, power))
 		return
@@ -806,7 +934,7 @@ func _save() -> void:
 	if not persist:
 		return
 	var cfg := ConfigFile.new()
-	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore"]:
+	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore", "arena_wins", "arena_foe"]:
 		cfg.set_value("game", key, get(key))
 	cfg.set_value("game", "sensitivity", Tuning.arm_sensitivity)
 	cfg.set_value("game", "keys", DesktopInput.bindings)
@@ -826,6 +954,6 @@ func _load() -> void:
 	for i in mini(levels.size(), 3):
 		SoundKit.levels[i] = clampf(levels[i], 0.0, 1.0)
 	Tuning.arm_sensitivity = clampf(cfg.get_value("game", "sensitivity", 1.0), 0.5, 2.0)
-	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore"]:
+	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore", "arena_wins", "arena_foe"]:
 		if cfg.has_section_key("game", key):
 			set(key, cfg.get_value("game", key))

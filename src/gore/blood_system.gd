@@ -17,6 +17,7 @@ var _drops_size := PackedFloat32Array()
 var _drops_owner := PackedInt32Array()
 var _drops_mesh: MultiMesh
 var _floor: MultiMesh
+var _ground: ShaderMaterial
 var _stain_next := 0
 var _stain_count := 0
 var _stain_age := PackedFloat32Array()
@@ -54,6 +55,7 @@ func _ready() -> void:
 	m.set_shader_parameter(&"shapes", _shapes)
 	m.render_priority = -1
 	quad.material = m
+	_ground = m
 	_floor = _multi(quad, MAX_STAINS, true)
 	_stain_age.resize(MAX_STAINS)
 	_stain_shape.resize(MAX_STAINS)
@@ -136,6 +138,43 @@ func on_hit(hit: HitEvent, power: float, victim: int, damage_taken: float, cut: 
 	var stage := (1 if open > 0.24 else 0) + (1 if open > 0.48 else 0) + (1 if open > 0.70 else 0)
 	while (_wounds[victim] as Array).size() < stage:
 		_open_wound(victim)
+
+
+## The edge opened the skin: a gash that runs, and what the blade carries away.
+func gash(hit: HitEvent, victim: int, quality: float) -> void:
+	var v := hit.defender.visual
+	if level == 0 or v == null:
+		return
+	var uv := BodyMesh.atlas_uv(hit.defender.rig, hit.target, hit.point)
+	var lean := Vector2.from_angle(_rng.randf_range(-0.7, 0.7))
+	var size := clampi(int(quality * 2.4), 0, 2)
+	var half := 2 + int(quality * 6.0)
+	for i in range(-half, half + 1):
+		_blood(v, uv + lean * i * 0.0036, size if absi(i) < half - 1 else 0, 1.0)
+	for i in 1 + int(quality * (6.0 if level == 2 else 2.0)):
+		_stream(v, uv + lean * _rng.randf_range(-half, half) * 0.0036, _rng.randf_range(0.02, 0.05 + 0.13 * quality), 0)
+	var share := 1.0 if level == 2 else 0.35
+	if hit.target in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST, Seg.NECK]:
+		# It runs round the ribs and down to the belt, where everybody can see it.
+		for i in int(quality * 9.0 * share):
+			_stream(v, uv + Vector2(_rng.randfn(0, 0.055), _rng.randfn(0, 0.03)), _rng.randf_range(0.03, 0.05 + 0.15 * quality), 0)
+	for i in int(quality * 14.0 * share):
+		_blood(v, uv + Vector2(_rng.randfn(0, 0.07), _rng.randfn(0, 0.07)), 0 if i % 4 else 1, _rng.randf_range(0.7, 1.0))
+	spray(hit.point, hit.cut.limit_length(6.0) * 0.45 + Vector3.UP * 0.6, int(lerpf(6.0, 70.0, clampf(quality, 0.0, 1.0)) * share), victim)
+	if hit.attacker.visual and quality > 0.4:
+		for i in int(quality * 9.0 * share):
+			_blood(hit.attacker.visual, _torso_uv(0.5 + _rng.randfn(0, 0.12), _rng.randf_range(0.3, 0.95)), 0, 0.8)
+
+
+## Sand drinks blood, concrete and canvas do not.
+func set_sand(on: bool) -> void:
+	_ground.set_shader_parameter(&"soak", 1.0 if on else 0.0)
+
+
+## An open wound keeps dripping where he stands.
+func drip(who: int, seg: int, amount: float) -> void:
+	if level > 0:
+		spray(_fighters[who].rig.pos[seg], Vector3(0, 0.25, 0.35), 1 + int(amount), who)
 
 
 ## Nose, then a brow, then the mouth.

@@ -11,6 +11,7 @@ var rules: FightRules
 var names: Array[String] = ["", ""]
 var round_text := ""
 var endless := false
+var badge := "KO"
 var clock := 60.0
 var _trail: Array[float] = [100.0, 100.0]
 var _flash: Array[float] = [0.0, 0.0]
@@ -86,7 +87,7 @@ func _draw() -> void:
 			Lettering.draw(self, "ORA!", Vector2(r.position.x + 34.0, top + 104.0 + (92.0 if rules.combo[0] >= 2 else 0.0)), 46.0, Style.CREAM, 5.0)
 	var left := ceili(clock)
 	if endless:
-		Lettering.draw(self, "KO", Vector2(mid - Lettering.width_of("KO") * 2.2, top - 2.0), 44.0, Style.CREAM, 4.5)
+		Lettering.draw(self, badge, Vector2(mid - Lettering.width_of(badge) * 2.2, top - 2.0), 44.0, Style.CREAM, 4.5)
 	else:
 		var seconds := "%d:%02d" % [left / 60, left % 60]
 		var urgent := clock < 10.0

@@ -37,6 +37,10 @@ const PUSH := 5
 const LOW_KICK := 6
 const MID_KICK := 7
 const HIGH_KICK := 8
+const CUT_DOWN := 9
+const CUT_UP := 10
+const THRUST := 11
+const CUT_LEG := 12
 ## Wind-up, landing point (metres of hand travel), seconds of wind-up at medium skill.
 const PUNCHES: Array[Array] = [
 	[Vector2(-0.05, 0.02), Vector2(0.62, 0.12), 0.20],
@@ -48,9 +52,13 @@ const PUNCHES: Array[Array] = [
 	[Vector2(-0.26, 0.0), Vector2(0.45, -0.18), 0.36],
 	[Vector2(-0.28, 0.0), Vector2(0.45, 0.20), 0.46],
 	[Vector2(-0.30, 0.0), Vector2(0.42, 0.55), 0.56],
+	[Vector2(-0.30, 0.30), Vector2(0.52, -0.38), 0.50],
+	[Vector2(-0.22, -0.36), Vector2(0.50, 0.26), 0.50],
+	[Vector2(-0.36, -0.02), Vector2(0.64, 0.02), 0.44],
+	[Vector2(-0.26, 0.12), Vector2(0.54, -0.55), 0.48],
 ]
-const OUTSIDE := 1.32          ## Pelvis distance where nobody can touch anybody.
-const INSIDE := 0.96           ## Where his punches land.
+var outside := 1.32            ## Pelvis distance where nobody can touch anybody.
+var inside := 0.96             ## Where his blows land.
 
 var phase := Phase.STALK
 var _phase_time := 0.0
@@ -71,6 +79,13 @@ var _drift_left := 0.0
 func _ready() -> void:
 	process_physics_priority = -9
 	_rng.randomize()
+
+
+## A sword reaches further than a fist.
+func measure() -> void:
+	var armed := fighter != null and fighter.gear != null and fighter.gear.has_sword()
+	inside = 1.24 if armed else 0.96
+	outside = 1.66 if armed else 1.32
 
 
 func cycle_mode() -> void:
@@ -190,19 +205,35 @@ func _enter(next: Phase) -> void:
 
 func _throw(kind: int, hurry := 1.0) -> void:
 	var s := skill()
+	if fighter.gear:
+		kind = _with_blade(kind)
 	var spec: Array = PUNCHES[kind]
 	_side = 1 - _side if _combo_left > 0 else _rng.randi_range(0, 1)
 	if kind == JAB:
 		_side = 0
-	_kick = kind >= PUSH
+	_kick = kind >= PUSH and kind <= HIGH_KICK
 	if _kick:
 		_side = 0 if kind == PUSH and _rng.randf() < 0.6 else 1
+	if kind >= CUT_DOWN:
+		_side = 1
+	elif fighter.gear and not _kick:
+		_side = 0
 	_time = 0.0
 	# The wind-up is the player's cue: shorter with skill, never gone.
 	_prepare = float(spec[2]) * lerpf(1.35, 0.80, s) * hurry
 	_duration = lerpf(0.17, 0.12, s)
 	_windup = spec[0] + Vector2(_rng.randf_range(-0.04, 0.04), _rng.randf_range(-0.03, 0.03))
 	_reach = spec[1] + Vector2(0.0, _rng.randf_range(-0.05, 0.05))
+
+
+## With a sword in his hand he cuts and thrusts; without it he makes do.
+func _with_blade(kind: int) -> int:
+	if fighter.rig.severed[1]:
+		return kind if kind >= PUSH else (CROSS if not fighter.rig.severed[0] and _rng.randf() < 0.5 else PUSH)
+	if kind >= PUSH:
+		return PUSH if _rng.randf() < 0.35 else CUT_LEG
+	var r := _rng.randf()
+	return CUT_DOWN if r < 0.40 else (THRUST if r < 0.65 else (CUT_UP if r < 0.85 else CUT_LEG))
 
 
 func _pick() -> int:
@@ -222,6 +253,7 @@ func _pick() -> int:
 
 
 func _think(dt: float, intent: FighterIntent) -> void:
+	measure()
 	var foe := fighter.opponent
 	var s := skill()
 	var to_foe := foe.rig.com.x - fighter.rig.com.x
@@ -239,21 +271,21 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		intent.leg_active = [false, false]
 		intent.guard = false
 		intent.dodge = Vector2.ZERO
-		intent.move.x = -toward * 0.5 if distance < 1.6 and fighter.state < Fighter.State.FALLING else 0.0
+		intent.move.x = -toward * 0.5 if distance < outside + 0.28 and fighter.state < Fighter.State.FALLING else 0.0
 		_enter(Phase.STALK)
 		return
 
 	_react(dt, foe, distance, toward, s)
-	_crowded = _crowded + dt if distance < 1.0 and phase == Phase.STALK else 0.0
+	_crowded = _crowded + dt if distance < inside + 0.04 and phase == Phase.STALK else 0.0
 	_drift_left -= dt
 	if _drift_left <= 0.0:
 		_drift_left = _rng.randf_range(0.5, 1.3)
 		_drift = _rng.randf_range(-0.12, 0.10)
 
-	var wanted := OUTSIDE + _drift + _pressure * 0.15
+	var wanted := outside + _drift + _pressure * 0.15
 	var pace := lerpf(0.55, 0.85, s)
 	if foe.shock > 0.4:
-		wanted = OUTSIDE + 0.25           # Lets a stunned man breathe.
+		wanted = outside + 0.25           # Lets a stunned man breathe.
 	match phase:
 		Phase.STALK:
 			_wait -= dt
@@ -264,20 +296,20 @@ func _think(dt: float, intent: FighterIntent) -> void:
 				_guard_left = 0.0
 				_enter(Phase.ENTER)
 		Phase.ENTER:
-			wanted = INSIDE - 0.06
+			wanted = inside - 0.06
 			pace = lerpf(0.75, 1.0, s)
-			if distance < INSIDE + 0.05:
+			if distance < inside + 0.05:
 				_begin(1 + int(_rng.randf() * lerpf(1.2, 2.8, s)), _pick())
 			elif _phase_time > 1.3:
 				_enter(Phase.STALK)       # The player will not have it: start over.
 		Phase.STRIKE:
-			wanted = INSIDE - 0.10
+			wanted = inside - 0.10
 			if _time < 0.0:
 				_enter(Phase.OPEN)
 			elif _advance_strike(dt, intent, toward):
 				_combo_left -= 1
 				_feint = false
-				if _combo_left > 0 and distance < 1.15 and foe.shock < 0.55:
+				if _combo_left > 0 and distance < inside + 0.19 and foe.shock < 0.55:
 					_throw(_pick(), 0.72)
 				else:
 					_combo_left = 0
@@ -310,11 +342,11 @@ func _begin(count: int, kind: int) -> void:
 func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -> void:
 	var flying := foe.arms.thrust[0] > 0.1 or foe.arms.thrust[1] > 0.1 or foe.legs.thrust[0] > 0.1 or foe.legs.thrust[1] > 0.1
 	var cocked := foe.arms.offset[0].x < -0.15 or foe.arms.offset[1].x < -0.15 or foe.legs.side >= 0
-	var threatened := distance < 1.55 and (flying or cocked)
+	var threatened := distance < outside + 0.23 and (flying or cocked)
 	if flying and not _saw_flying:
 		_mash = minf(_mash + 1.0, 5.0)
 		# A punch thrown from out of range gets an answer.
-		if distance > 1.02 and distance < 1.40 and phase == Phase.STALK and _rng.randf() < lerpf(0.10, 0.65, s):
+		if distance > inside + 0.06 and distance < outside + 0.08 and phase == Phase.STALK and _rng.randf() < lerpf(0.10, 0.65, s):
 			_punish = lerpf(0.34, 0.16, s)
 	_saw_flying = flying
 	if threatened and not _saw_strike:

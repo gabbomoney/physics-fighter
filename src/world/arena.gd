@@ -27,6 +27,7 @@ static func create(id: StringName) -> Arena:
 		&"ring": return RingArena.new()
 		&"alley": return AlleyArena.new()
 		&"stage": return StageArena.new()
+		&"colosseum": return ColosseumArena.new()
 	return Arena.new()
 
 

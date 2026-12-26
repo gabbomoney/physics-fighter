@@ -175,7 +175,11 @@ func show_title() -> void:
 	list.add_theme_constant_override(&"separation", 12)
 	var c := flow.career
 	list.add_child(_button("Continua la carriera" if c.active else "Carriera", flow.open_career, true, 32))
-	list.add_child(_button("Incontro libero", flow.open_free, false, 28))
+	var fights := HBoxContainer.new()
+	fights.add_theme_constant_override(&"separation", 12)
+	fights.add_child(_button("Incontro libero", flow.open_free, false, 26))
+	fights.add_child(_button("Colosseo", flow.open_colosseum, false, 26))
+	list.add_child(fights)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 12)
 	row.add_child(_button("Comandi", func() -> void: show_controls(show_title), false, 22))
@@ -463,6 +467,24 @@ func show_career() -> void:
 		buttons.append(_button("Sfida %s" % c.opponent(next).name, func() -> void: flow.career_fight(next), true))
 	buttons.append(_button("Nuova", func() -> void: show_restart()))
 	_bottom(buttons)
+
+
+func show_colosseum() -> void:
+	_new_page(PANEL)
+	_turntable()
+	_text("COLOSSEO", 58, 0, 22, Style.CREAM, true)
+	_text("Spada con DX, scudo con SX. Prima versione.", 20, 2, 96, Style.DIM)
+	for i in Gladiators.FOES.size():
+		var foe := Gladiators.FOES[i]
+		var open := i <= flow.arena_wins
+		var b := _small("%s, %s%s" % [foe.name, foe.nick, "   (battuto)" if i < flow.arena_wins else ("" if open else "   (chiuso)")], func() -> void: flow.pick_gladiator(i), i == flow.arena_foe, 480)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled = not open
+		b.custom_minimum_size.y = 50
+		_put(b, 0, 140 + i * 58)
+	_text(Gladiators.FOES[flow.arena_foe].text, 22, 0, 384, Style.GOLD, false, 520)
+	_text("L'armatura para finché non si rompe. Una ferita profonda, poi un fendente carico e pulito nello stesso braccio: solo così lo perde.", 19, 0, 462, Style.DIM, false, 520)
+	_bottom([_button("Menu", flow.show_title), _button("Combatti", flow.colosseum_fight, true, 32)])
 
 
 func show_restart() -> void:

@@ -90,3 +90,9 @@ Semplificazioni dichiarate:
   trascinamento porta il piede; sopra la cintura la gamba gira attorno all'anca come una porta. L'altra gamba regge
   davvero (`StepController.lift`). Le braccia fermano un calcio solo in guardia (`RagdollRig.set_legs_catch`).
   SX e DX pilotano braccia o gambe secondo `InputRouter.kicking` (tasto sopra la levetta, E da tastiera).
+
+## Colosseo
+- `src/look/gear.gd`: spada e scudo sono forme fisiche sui corpi delle mani (con il loro peso), l'armatura è a pezzi con una resistenza; una lama incastrata scivola via per un decimo di secondo.
+- `src/game/blade_rules.gd`: cosa fa un filo di lama (velocità, taglio o punta, carico). Un arto si perde solo su un uomo sotto `WORN`, con una ferita oltre `DEEP` nello stesso segmento e un ultimo taglio oltre `CLEAN`.
+- `src/game/gladiators.gd`: avversari, tutti inventati. `src/gore/severing.gd` taglia la mesh, `blood_system.gd` fa getti, ferite e pozze.
+- Prove: `gladiators`, `gladiators_more` (incontri interi computer contro computer).

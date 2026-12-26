@@ -33,7 +33,8 @@ func _physics_process(dt: float) -> void:
 	_time += dt
 	for f in fighters:
 		for first: int in [BodyProfile.Seg.UPPER_ARM_L, BodyProfile.Seg.UPPER_ARM_R]:
-			_scan_arm(f, first, dt)
+			if not f.rig.severed[0 if first == BodyProfile.Seg.UPPER_ARM_L else 1]:
+				_scan_arm(f, first, dt)
 		for side in 2:
 			if f.legs.effort[side] > 0.3:
 				_scan_arm(f, BodyProfile.Seg.THIGH_L + side * 3, dt)
@@ -64,13 +65,15 @@ func _scan_arm(f: Fighter, first: int, dt: float) -> void:
 			if foe == null or foe == f:
 				continue
 			var target: int = other.get_meta(&"segment")
+			if foe.rig.is_lost(target):
+				continue
 			# Two arms touching would be reported from both sides: count it once.
 			if RagdollRig.is_striker(target) and _speed(f, seg) < _speed(foe, target):
 				continue
 			var normal := -state.get_contact_local_normal(c)
 			var reported := absf(state.get_contact_impulse(c).dot(normal))
 			reported_sum += reported
-			contacts.append({seg = seg, foe = foe, target = target, body = other, normal = normal,
+			contacts.append({mine = state.get_contact_local_shape(c), theirs = state.get_contact_collider_shape(c), seg = seg, foe = foe, target = target, body = other, normal = normal,
 				point = state.get_contact_collider_position(c), reported = reported})
 	for contact in contacts:
 		var share: float = contact.reported / reported_sum if reported_sum > 1e-4 else 1.0 / contacts.size()
@@ -81,9 +84,9 @@ func _use_contact(f: Fighter, first: int, contact: Dictionary, share: float, dt:
 	var seg: int = contact.seg
 	var target: int = contact.target
 	var normal: Vector3 = contact.normal
-	var key := f.team * 4096 + seg * 64 + target
+	var key: int = f.team * 4096 + seg * 64 + target + 8192 * int(contact.mine) + 16384 * int(contact.theirs)
 	if not _last_seen.has(key):
-		_active[key] = _open(f, contact.foe, seg, target, contact.point, normal)
+		_active[key] = _open(f, contact.foe, seg, target, contact.point, normal, contact.mine, contact.theirs)
 	_last_seen[key] = _time
 	var hit: HitEvent = _active[key]
 	if hit == null or hit.age < 0.0:
@@ -122,7 +125,7 @@ static func _speed(f: Fighter, seg: int) -> float:
 	return f.rig.prev_vel[seg].length_squared()
 
 
-func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, normal: Vector3) -> HitEvent:
+func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, normal: Vector3, mine := 0, theirs := 0) -> HitEvent:
 	var relative := f.rig.velocity_at(seg, point, true) - foe.rig.velocity_at(target, point, true)
 	var approach := relative.dot(normal)
 	if approach < MIN_SPEED:
@@ -137,10 +140,17 @@ func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, norm
 	hit.approach_speed = approach
 	hit.slip_speed = (relative - normal * approach).length()
 	hit.blocked = target >= BodyProfile.Seg.UPPER_ARM_L and target <= BodyProfile.Seg.HAND_R
+	hit.cut = relative
+	hit.blade = f.gear != null and seg == BodyProfile.Seg.HAND_R and mine > 0
+	if foe.gear != null and theirs > 0:
+		hit.shield = target == BodyProfile.Seg.HAND_L
+		hit.clash = target == BodyProfile.Seg.HAND_R
+	if hit.blade:
+		hit.blocked = hit.shield or hit.clash      # Bare arms do not stop an edge.
 	var limb := RagdollRig.limb_of(seg)
 	var controller: RefCounted = f.arms if limb < 2 else f.legs
 	controller.on_contact(limb % 2,
-		hit.blocked and foe.arms.is_guarding(0 if target <= BodyProfile.Seg.HAND_L else 1))
+		hit.shield or hit.clash or hit.blocked and foe.arms.is_guarding(0 if target <= BodyProfile.Seg.HAND_L else 1))
 	last_hit = hit
 	hit_started.emit(hit)
 	return hit

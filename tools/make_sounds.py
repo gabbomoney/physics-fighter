@@ -170,4 +170,30 @@ for i in range(3):
     save(f'slip_{i}', swing(u(.24, .3), 300, 900, i)); save(f'fall_{i}', fall(i)); save(f'rattle_{i}', rattle(i))
     save(f'cheer_{i}', applause(2.4, 45))
 save('bell', bell()); save('music', music())
+
+# The arena. Drawn last, so that every older sound keeps its numbers.
+def ring(sec, base, partials, decay):
+    """Struck metal: partials that do not line up, the high ones dying first."""
+    t = t_(sec); x = np.zeros(len(t))
+    for k, (f, a) in enumerate(partials):
+        hz = base * f * u(.985, 1.015); x += a * np.sin(2 * np.pi * hz * t + u(0, 6)) * np.exp(-t / (decay / (1 + .55 * k)))
+        x += a * .5 * np.sin(2 * np.pi * hz * u(1.002, 1.006) * t) * np.exp(-t / (decay / (1 + .7 * k)))
+    return rms1(x)
+BLADE = [(1, .7), (2.76, 1), (5.40, .8), (8.93, .5), (11.3, .3)]
+PLATE = [(1, 1), (1.59, .8), (2.14, .7), (2.65, .5), (3.5, .4), (4.9, .25)]
+def clash(i):
+    x = np.zeros(int(.9 * SR)); at(x, ring(.8, u(560, 760), BLADE, u(.13, .22)), 0, .8); at(x, high(noise(1800), 3500) * np.exp(-np.arange(1800) / SR / .004), 0, .9)
+    at(x, ring(.4, u(900, 1300), BLADE, .06), u(.02, .05), .35); at(x, thump(.12, 300, 140, .01, .02), 0, .5); return finish(x, .22, 1.5)
+def shield(i):
+    x = np.zeros(int(.6 * SR)); at(x, thump(.3, u(210, 260), u(85, 110), .015, .06), 0, 1.3); at(x, skin(.1, 500, 2600, .012, 3), 0, .7)
+    at(x, ring(.4, u(310, 420), PLATE, .07), 0, .45); return finish(x, .2, 1.9)
+def clank(i):
+    x = np.zeros(int(.7 * SR)); at(x, ring(.6, u(420, 620), PLATE, u(.07, .12)), 0, .9); at(x, high(noise(1500), 2500) * np.exp(-np.arange(1500) / SR / .005), 0, .7)
+    at(x, thump(.2, 180, 80, .015, .035), 0, .9); return finish(x, .18, 1.8)
+def slash(i):
+    x = np.zeros(int(.5 * SR)); t = t_(.16); at(x, band(noise(len(t)), 1800, u(6000, 8500)) * np.exp(-((t - .05) / .03) ** 2), 0, .5)
+    at(x, skin(.14, 250, 1700, .03, 6), .035, 1.); at(x, thump(.2, 120, 55, .02, .05), .035, .8); at(x, low(noise(int(.2 * SR)), 900) * env(t_(.2), .01, .05), .06, .6)
+    return finish(x, .12, 1.9)
+for i in range(5):
+    save(f'clash_{i}', clash(i)); save(f'shield_{i}', shield(i)); save(f'clank_{i}', clank(i)); save(f'slash_{i}', slash(i))
 print(len(os.listdir(OUT)), 'files')

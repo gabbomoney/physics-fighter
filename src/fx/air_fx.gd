@@ -100,6 +100,18 @@ func impact(at: Vector3, normal: Vector3, power: float, weight: float) -> void:
 		_drop.append([at + around * 0.04, (normal * randf_range(0.6, 2.4) + around) * lerpf(0.9, 2.1, force) * randf_range(0.5, 1.3), 0.0, randf_range(0.35, 0.95), randf_range(0.0035, 0.0105)])
 
 
+## Bronze on steel: short, hot, falling.
+func sparks(at: Vector3, way: Vector3, power: float) -> void:
+	_flash.position = at
+	_flash_age = 0.0
+	_flash_size = lerpf(0.12, 0.34, power)
+	for i in int(lerpf(4.0, 20.0, power)):
+		if _drop.size() >= MAX_DROPS:
+			_drop.pop_front()
+		var wild := Vector3(randfn(0.0, 1.0), randfn(0.5, 0.9), randfn(0.0, 0.8))
+		_drop.append([at, way.limit_length(2.0) * 0.4 + wild * lerpf(1.2, 2.6, power), 0.0, randf_range(0.12, 0.38), randf_range(0.003, 0.006), Color(1.0, 0.72, 0.28)])
+
+
 ## Fine red spray that hangs in the air for an instant.
 func mist(at: Vector3, way: Vector3) -> void:
 	for i in 14:
@@ -203,7 +215,7 @@ func _move_drops(dt: float, _cam: Camera3D) -> void:
 		var y: Vector3 = d[1].normalized() if d[1].length() > 0.01 else Vector3.UP
 		var x := y.cross(Vector3.BACK).normalized()
 		_drops.set_instance_transform(i, Transform3D(Basis(x * d[4], y * d[4] * stretch, x.cross(y) * d[4]), d[0]))
-		_drops.set_instance_color(i, Color(0.93, 0.97, 1.0, 0.85 * (1.0 - d[2] / d[3])))
+		_drops.set_instance_color(i, Color(d[5] if d.size() > 5 else Color(0.93, 0.97, 1.0), 0.85 * (1.0 - d[2] / d[3])))
 		i += 1
 	_drops.visible_instance_count = _drop.size()
 

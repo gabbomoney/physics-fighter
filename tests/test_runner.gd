@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "ladder",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "ladder", "ladder_more", "gladiators", "gladiators_more",
 ]
 
 var m: Match
@@ -779,13 +779,17 @@ func guided() -> void:
 
 ## Whole fights of the real game, computer against computer: every format must reach a
 ## result, last a sensible time, and get harder with the level.
-func ladder() -> void:
+func ladder_more() -> void:
+	await ladder([[1, 6], [2, 6]])
+
+
+func ladder(specs := [[0, 0], [0, 10], [0, 24]]) -> void:
 	m.queue_free()
 	await get_tree().process_frame
 	a = null
 	b = null
 	var margin: Array[float] = []
-	for spec: Array in [[0, 0], [0, 10], [0, 24], [1, 6], [2, 6]]:
+	for spec: Array in specs:
 		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
 		g.persist = false
 		add_child(g)
@@ -818,7 +822,88 @@ func ladder() -> void:
 		Engine.time_scale = 1.0
 		g.queue_free()
 		await get_tree().process_frame
-	check("the ladder gets harder", margin[0] > margin[2], str(margin))
+	if margin.size() == 3:
+		check("the ladder gets harder", margin[0] > margin[2], str(margin))
+
+
+## Whole fights in the Colosseum, computer against computer: edges cut, shields stop
+## them, armour comes off before limbs do, and somebody always wins.
+func gladiators_more() -> void:
+	await gladiators(4)
+
+
+func gladiators(first := 0) -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	var parries := [0, 0]
+	var plates := 0
+	var cuts := 0
+	var limbs := 0
+	var longest := 0
+	var early := 0
+	for round_no in range(first, first + 4):
+		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+		g.persist = false
+		add_child(g)
+		g.gore = 2
+		g.blood.level = 2
+		g.arena_wins = 3
+		g.arena_foe = round_no % 4
+		var count := {parry = 0, plate = 0, cut = 0, limb = 0, first = -1}
+		g.blades.parried.connect(func(_h: HitEvent, by_shield: bool) -> void: parries[0 if by_shield else 1] += 1; count.parry += 1)
+		g.blades.armour_struck.connect(func(_h: HitEvent, broke: bool) -> void: count.plate += int(broke))
+		g.blades.opened.connect(func(_h: HitEvent, _v: int, _q: float) -> void: count.cut += 1)
+		g.blades.severed.connect(func(_v: int, _s: int, _h: HitEvent) -> void:
+			count.limb += 1
+			print("    limb: health %.0f after %d cuts, depth %s" % [g.rules.health[_v], count.cut, g.blades.depth[_v]])
+			if count.cut < 3:
+				count.first = count.cut)
+		g.colosseum_fight()
+		g.match_node.brain._rng.seed = 40 + round_no
+		g.demo._rng.seed = 90 + round_no
+		g.demo.level = 6
+		var played := 0
+		var spread := 0.0
+		var where := ""
+		var wide := 0
+		for t in 40000:
+			await get_tree().physics_frame
+			if g.page == GameFlow.Page.RESULT:
+				break
+			var on := not g._busy
+			played += int(on)
+			g.match_node.router.enabled = false
+			g.demo.fighter = g.match_node.player if on else null
+			g.demo.mode = OpponentBrain.Mode.SKILLED
+			for f: Fighter in [g.match_node.player, g.match_node.opponent]:
+				for s in range(1, Seg.COUNT):
+					if not f.rig.is_lost(s):
+						var gap := f.rig.joint_position(s).distance_to(f.rig.joint_position_from_parent(s))
+						if gap > spread:
+							spread = gap
+							where = "%s of %d at %d (state %d, lost %s)" % [Seg.keys()[s], f.team, played, f.state, f.rig.severed]
+						wide += int(gap > 0.05)
+		var seconds := played / Engine.physics_ticks_per_second
+		print("  %s: %s after %d s, health %.0f-%.0f, parried %d, plates off %d, cuts %d, limbs %d, joints %.0f mm, thrown %d-%d" % [Gladiators.FOES[g.arena_foe].name,
+			"won" if g.result_won else "lost", seconds, g.rules.health[0], g.rules.health[1], count.parry, count.plate, count.cut, count.limb, spread * 1000.0, g.rules.thrown[0], g.rules.thrown[1]])
+		check("fight %d finishes" % round_no, g.page == GameFlow.Page.RESULT)
+		check("fight %d: bodies hold together" % round_no, spread < 0.10, "%.0f mm %s, %d ticks over 5 cm" % [spread * 1000.0, where, wide])
+		plates += count.plate
+		cuts += count.cut
+		limbs += count.limb
+		early += int(count.first >= 0)
+		longest = maxi(longest, seconds)
+		get_tree().paused = false
+		Engine.time_scale = 1.0
+		g.queue_free()
+		await get_tree().process_frame
+	check("shields and blades stop blows", parries[0] > 3, str(parries))
+	check("armour comes off", plates > 0, str(plates))
+	check("edges cut", cuts > 8, str(cuts))
+	check("a limb is never lost at the first wounds", early == 0, str(early))
+	check("limbs are rare", limbs <= 4, str(limbs))
 
 
 ## Career rules, no graphics involved.

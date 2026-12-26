@@ -142,6 +142,22 @@ func _build_joint(i: int) -> void:
 
 ## Arms cut off at the elbow, [left, right].
 var severed: Array[bool] = [false, false]
+var _layers := {}                      ## Collision of a lost limb before it was lost.
+
+
+## A weapon needs a grip.
+func stiffen_wrists(by: float) -> void:
+	for hand: int in [Seg.HAND_L, Seg.HAND_R]:
+		joint_defs[hand].stiffness *= by
+		joint_defs[hand].damping *= by
+		joint_defs[hand].max_torque *= by
+
+
+## Something heavy in the hand. inertia in kg m2, the same around every axis.
+func load_hand(side: int, mass: float, inertia: float) -> void:
+	segments[Seg.HAND_L + side * 3].mass += mass
+	segments[Seg.HAND_L + side * 3].inertia += Vector3.ONE * inertia
+	refresh_mass()
 
 
 ## The forearm and what it holds become a thing among things.
@@ -153,6 +169,10 @@ func sever_arm(side: int) -> void:
 	severed[side] = true
 	PhysicsServer3D.free_rid(joints[fore])
 	joints[fore] = RID()
+	for seg: int in [fore, fore + 1]:
+		_layers[seg] = [bodies[seg].collision_layer, bodies[seg].collision_mask]
+		bodies[seg].collision_layer = 0
+		bodies[seg].collision_mask = 1
 	refresh_mass()
 
 
@@ -161,6 +181,9 @@ func mend() -> void:
 		if severed[side]:
 			severed[side] = false
 			_build_joint(Seg.FOREARM_L + side * 3)
+			for seg: int in [Seg.FOREARM_L + side * 3, Seg.HAND_L + side * 3]:
+				bodies[seg].collision_layer = _layers[seg][0]
+				bodies[seg].collision_mask = _layers[seg][1]
 	refresh_mass()
 
 
@@ -219,6 +242,8 @@ func set_arms_solid(on: bool) -> void:
 		return
 	_arms_solid = on
 	for i in range(Seg.UPPER_ARM_L, Seg.HAND_R + 1):
+		if is_lost(i):
+			continue
 		bodies[i].collision_mask = bodies[i].collision_mask | _foe_arms if on else bodies[i].collision_mask & ~_foe_arms
 
 

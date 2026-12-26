@@ -8,6 +8,7 @@ const TAKES := {
 	&"jab": 6, &"head": 6, &"heavy": 6, &"body": 6, &"belly": 6,
 	&"jab_glove": 6, &"head_glove": 6, &"heavy_glove": 6, &"body_glove": 6, &"belly_glove": 6,
 	&"block": 6, &"swing": 6, &"swing_heavy": 6, &"step": 6, &"exhale": 6, &"grunt": 6,
+	&"clash": 5, &"shield": 5, &"clank": 5, &"slash": 5,
 	&"slip": 3, &"fall": 3, &"rattle": 3, &"cheer": 3, &"bell": 0,
 }
 

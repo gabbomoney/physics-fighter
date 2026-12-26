@@ -111,6 +111,18 @@ func _update_hand(side: int, dt: float, intent: FighterIntent, facing: Basis, to
 		facing_sign: float, size: float) -> void:
 	var hand := Seg.HAND_L + side * 3
 	var outward := -1.0 if side == 0 else 1.0
+	if rig.severed[side]:
+		# What is left of the arm is held close to the body.
+		effort[side] = 0.0
+		thrust[side] = 0.0
+		load[side] = 0.0
+		extension[side] = 0.0
+		retraction[side] = 0.0
+		offset[side] = Vector2.ZERO
+		var stump := (facing * Vector3(-0.35, 1.0, outward * -0.30)).normalized()
+		var x := facing.z.cross(stump).normalized() * -1.0
+		_muscles.aim_world(Seg.UPPER_ARM_L + side * 3, Basis(x, stump, x.cross(stump)).orthonormalized())
+		return
 	var active := intent.arm_active[side]
 	var fist := to_local * (rig.pos[hand] - root)
 	if active:

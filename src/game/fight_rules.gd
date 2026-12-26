@@ -26,6 +26,7 @@ const DODGE_WINDOW := 0.42        ## The strike must come within this time of th
 const STRIKE_FLIGHT := 0.16       ## After this long a thrown punch has either landed or missed.
 
 var match_node: Match
+var blades: BladeRules            ## Set in the Colosseum only.
 var active := false
 var health: Array[float] = [100.0, 100.0]
 var stamina: Array[float] = [1.0, 1.0]
@@ -139,9 +140,35 @@ func rise(who: int) -> void:
 	stamina[1 - who] = maxf(stamina[1 - who], 0.8)
 
 
+## Damage from an edge: no combos, no counts, just what it did.
+func wound(attacker: int, victim: int, amount: float, hit: HitEvent) -> void:
+	amount *= damage_scale[attacker] * (1.35 if counter_left[attacker] > 0.0 else 1.0)
+	counter_left[attacker] = 0.0
+	landed[attacker] += 1
+	dealt[attacker] += amount
+	round_damage[attacker] += amount
+	_last_blow[victim] = amount
+	damaged.emit(victim, amount, hit, false)
+	hurt(victim, amount)
+
+
+## Health lost by any means. In the arena nobody counts to ten.
+func hurt(who: int, amount: float) -> void:
+	if not active:
+		return
+	health[who] = maxf(health[who] - amount, 0.0)
+	if health[who] <= 0.0:
+		fighter(who).knocked_out = true
+		knocked_out.emit(who)
+
+
 func _physics_process(dt: float) -> void:
 	if not active or match_node == null:
 		return
+	if blades:
+		blades.tick(dt)
+		if not active:
+			return
 	for who in 2:
 		var f := fighter(who)
 		_threat[who] += dt
@@ -213,7 +240,11 @@ func _on_hit(hit: HitEvent) -> void:
 		return
 	var attacker := 0 if hit.attacker == match_node.player else 1
 	var victim := 1 - attacker
-	if hit.defender.state >= Fighter.State.FALLING or hit.approach_speed < MIN_STRIKE_SPEED:
+	if hit.defender.state >= Fighter.State.FALLING:
+		return
+	if blades and blades.judge(hit, attacker, victim):
+		return
+	if hit.approach_speed < MIN_STRIKE_SPEED:
 		return
 	if hit.blocked:
 		stamina[victim] = maxf(stamina[victim] - hit.impulse * 0.006, 0.0)
