@@ -13,8 +13,9 @@ signal combo_changed(who: int, count: int)
 signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
 const Seg := BodyProfile.Seg
-const PUNCH_COST := 0.095
+const PUNCH_COST := 0.125
 const DODGE_COST := 0.07
+const MIN_STRIKE_SPEED := 1.6     ## An arm leaning or brushing is not a punch.
 const REGEN := 0.24               ## Per second while not attacking.
 const COMBO_TIME := 1.1
 const COUNTER_TIME := 1.1
@@ -38,6 +39,10 @@ var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficul
 
 var _combo_left: Array[float] = [0.0, 0.0]
 var _was_thrust: Array[bool] = [false, false, false, false]
+## Per arm: a thrown punch that has not landed yet, and whether the hand came back.
+var _loaded: Array[bool] = [false, false, false, false]
+var _weight: Array[float] = [0.0, 0.0, 0.0, 0.0]   ## Wind-up behind the punch, 0..1.
+var _cocked: Array[bool] = [true, true, true, true]
 var _was_dodging: Array[bool] = [false, false]
 var _threat: Array[float] = [9.0, 9.0]        ## Time since each fighter last threw.
 var _dodge_test: Array[float] = [-1.0, -1.0]  ## Seconds left to prove the dodge worked.
@@ -76,6 +81,8 @@ func start_round(fresh := true) -> void:
 	counter_left = [0.0, 0.0]
 	_combo_left = [0.0, 0.0]
 	_was_thrust = [false, false, false, false]
+	_loaded = [false, false, false, false]
+	_cocked = [true, true, true, true]
 	_was_dodging = [false, false]
 	_threat = [9.0, 9.0]
 	_dodge_test = [-1.0, -1.0]
@@ -96,8 +103,14 @@ func _physics_process(dt: float) -> void:
 		_rest[who] += dt
 		counter_left[who] = maxf(counter_left[who] - dt, 0.0)
 		for side in 2:
+			var arm := who * 2 + side
 			var forward := f.arms.thrust[side] > 0.25
-			if forward and not _was_thrust[who * 2 + side]:
+			if not forward and f.arms.extension[side] < 0.62:
+				_cocked[arm] = true
+			if forward and not _was_thrust[arm] and _cocked[arm]:
+				_cocked[arm] = false
+				_loaded[arm] = true
+				_weight[arm] = f.arms.load[side]
 				_threat[who] = 0.0
 				_rest[who] = 0.0
 				stamina[who] = maxf(stamina[who] - PUNCH_COST, 0.0)
@@ -148,18 +161,25 @@ func _on_hit(hit: HitEvent) -> void:
 		return
 	var attacker := 0 if hit.attacker == match_node.player else 1
 	var victim := 1 - attacker
-	if hit.defender.state >= Fighter.State.FALLING:
+	if hit.defender.state >= Fighter.State.FALLING or hit.approach_speed < MIN_STRIKE_SPEED:
 		return
 	if hit.blocked:
 		stamina[victim] = maxf(stamina[victim] - hit.impulse * 0.006, 0.0)
 		damaged.emit(victim, 0.0, hit, false)
 		return
+	# One punch, one hit: a fist that stays against the face or brushes neck and chest on
+	# its way out does not count again.
+	var arm := attacker * 2 + (0 if hit.striker <= Seg.HAND_L else 1)
+	if not _loaded[arm]:
+		return
 	var zone := 0.35
 	match hit.target:
 		Seg.HEAD, Seg.NECK: zone = 1.0
-		Seg.CHEST, Seg.ABDOMEN: zone = 0.62
+		Seg.ABDOMEN: zone = 0.80
+		Seg.CHEST: zone = 0.60
+		Seg.PELVIS: zone = 0.50
 	var counter := counter_left[attacker] > 0.0
-	var amount: float = hit.impulse * 0.135 * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
+	var amount: float = hit.impulse * 0.26 * lerpf(0.75, 2.30, _weight[arm]) * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
 	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
 		amount *= 0.45
@@ -167,7 +187,13 @@ func _on_hit(hit: HitEvent) -> void:
 		return
 	if amount > 1.3:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
-	amount = minf(amount, 13.0)
+	amount = minf(amount, 21.0)
+	_loaded[arm] = false
+	if _weight[arm] > 0.2:
+		hit.defender.receive_shock(hit.target, hit.impulse * 0.8 * _weight[arm])
+	if hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS]:
+		# Body shots empty the lungs, the belly most of all.
+		stamina[victim] = maxf(stamina[victim] - amount * (0.022 if hit.target == Seg.ABDOMEN else 0.012), 0.0)
 	landed[attacker] += 1
 	combo[attacker] += 1
 	best_combo[attacker] = maxi(best_combo[attacker], combo[attacker])
@@ -179,7 +205,7 @@ func _on_hit(hit: HitEvent) -> void:
 		hit.defender.receive_shock(Seg.HEAD, 6.0)
 	health[victim] = maxf(health[victim] - amount, 0.0)
 	round_damage[attacker] += amount
-	drew_blood.emit(hit, victim, clampf(amount / 5.5, 0.0, 1.0), _hands(attacker)[2])
+	drew_blood.emit(hit, victim, clampf(amount / 9.0, 0.0, 1.0), _hands(attacker)[2])
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
 		hit.defender.knocked_out = true

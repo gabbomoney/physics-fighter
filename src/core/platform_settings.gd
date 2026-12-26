@@ -78,9 +78,10 @@ func apply_gravity() -> void:
 	PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY, Tuning.gravity)
 
 
-## Converts pointer motion (canvas pixels) into hand motion: one to one on screen.
+## Converts pointer motion (canvas pixels) into hand motion. Thumbs draw wide gestures,
+## so the whole range of the arm is spread over roughly 220 pixels each way.
 func canvas_to_hand_metres(canvas_delta: Vector2) -> Vector2:
-	return canvas_delta * metres_per_pixel * Tuning.arm_sensitivity
+	return canvas_delta * metres_per_pixel * 0.62 * Tuning.arm_sensitivity
 
 
 ## Safe area (notch, rounded corners, home bar) in canvas coordinates.

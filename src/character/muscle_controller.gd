@@ -17,6 +17,7 @@ const GROUP_OF: Array[int] = [
 var rig: RagdollRig
 var tone: PackedFloat32Array = []            ## Per group activation.
 var arm_boost: PackedFloat32Array = [1.0, 1.0]  ## Extra effort while an arm is in use.
+var arm_damping: PackedFloat32Array = [1.0, 1.0]  ## Extra damping for a hand guided by a person.
 var arm_ease: PackedFloat32Array = [0.0, 0.0]   ## 0..1: antagonists relaxed (fast strike).
 var target: Array[Quaternion] = []            ## Child orientation relative to parent.
 var _applied: PackedVector3Array = []         ## Last (k, d, max torque) sent per joint.
@@ -64,7 +65,7 @@ func apply() -> void:
 		if group == Group.ARM_L or group == Group.ARM_R:
 			var boost := Tuning.arm_strength * arm_boost[group - Group.ARM_L]
 			k *= boost
-			c *= sqrt(boost) * lerpf(1.0, 0.4, arm_ease[group - Group.ARM_L])
+			c *= sqrt(boost) * lerpf(1.0, 0.4, arm_ease[group - Group.ARM_L]) * arm_damping[group - Group.ARM_L]
 			m *= boost
 		var wanted := Vector3(k, c, m)
 		if not wanted.is_equal_approx(_applied[i]):

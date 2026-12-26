@@ -41,8 +41,8 @@ func update_layout() -> void:
 	var r := Platform.safe_rect()
 	centers = {
 		Role.STICK: Vector2(r.position.x + 170.0, r.end.y - 165.0),
-		Role.ARM_L: Vector2(r.end.x - 375.0, r.end.y - 120.0),
-		Role.ARM_R: Vector2(r.end.x - 185.0, r.end.y - 150.0),
+		Role.ARM_L: Vector2(r.end.x - 455.0, r.end.y - 130.0),
+		Role.ARM_R: Vector2(r.end.x - 255.0, r.end.y - 155.0),
 	}
 	stick_origin = centers[Role.STICK]
 

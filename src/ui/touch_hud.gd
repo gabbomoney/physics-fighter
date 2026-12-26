@@ -35,11 +35,13 @@ func _draw() -> void:
 	_button(TouchInput.Role.ARM_L, "SX", touch.arms[0].active)
 	_button(TouchInput.Role.ARM_R, "DX", touch.arms[1].active)
 	_draw_free_area()
-	# While dragging, a tether shows the displacement from the anchor.
+	# While dragging, the tether shows exactly what the hand is told to do.
 	for i: int in touch.fingers:
 		var f: Dictionary = touch.fingers[i]
 		if f.role == TouchInput.Role.ARM_L or f.role == TouchInput.Role.ARM_R:
-			draw_line(f.start, f.pos, LINE, 3.0, true)
+			var origin: Vector2 = f.pos - touch.arms[0 if f.role == TouchInput.Role.ARM_L else 1].pull
+			draw_circle(origin, 9.0, LINE)
+			draw_line(origin, f.pos, LINE, 3.0, true)
 			draw_arc(f.pos, 34.0, 0, TAU, 32, LINE, 3.0, true)
 
 

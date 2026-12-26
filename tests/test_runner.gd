@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "ladder",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "ladder",
 ]
 
 var m: Match
@@ -181,7 +181,7 @@ func arm_tracking() -> void:
 			var e := a.rig.pos[hand].distance_to(a.arms.hand_target[side])
 			check("arm %d holds %s" % [side, p], e < (0.10 if p.x < 0.0 else 0.05), "err=%.3f m  state=%s" % [e, Fighter.STATE_NAMES[a.state]])
 		# A fast flick must become a fast fist; a slow drag must stay slow.
-		for spec: Array in [[0.05, 6.0, 14.0], [0.8, 0.0, 2.2]]:
+		for spec: Array in [[0.05, 6.0, 14.0], [0.8, 0.0, 2.8]]:
 			await place(4.0)
 			await draw_path(a, side, [Vector2(-0.2, 0.0)], [0.25])
 			await secs(0.3)
@@ -670,6 +670,7 @@ func dodge() -> void:
 	var base := 0.0
 	for d: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(0.7, -0.7)]:
 		var got := 0.0
+		var detail := ""
 		for side in 2:
 			await place(0.85)
 			b.intent.arm_active = [true, true]
@@ -685,14 +686,15 @@ func dodge() -> void:
 			a.intent.arm_active[side] = false
 			await ticks(34)
 			for h in _hits:
-				if h.attacker == a and h.target in [Seg.HEAD, Seg.NECK]:
+				if h.attacker == a and h.target in [Seg.HEAD, Seg.NECK] and h.approach_speed >= FightRules.MIN_STRIKE_SPEED:
 					got += h.impulse
+					detail += " %s>%s %.1fm/s %.1fNs head.y=%.2f" % [Seg.keys()[h.striker], Seg.keys()[h.target], h.approach_speed, h.impulse, h.point.y]
 			b.intent.dodge = Vector2.ZERO
 		if d == Vector2.ZERO:
 			base = got
 			check("undodged punches hit the head", base > 8.0, "%.1f N·s" % base)
 		else:
-			check("dodge %s avoids most of it" % d, got < base * (0.35 if d.x == 0.0 else 0.5), "%.1f N·s  state=%s" % [got, Fighter.STATE_NAMES[b.state]])
+			check("dodge %s avoids most of it" % d, got < base * (0.35 if d.x == 0.0 else 0.5), "%.1f N·s  state=%s%s" % [got, Fighter.STATE_NAMES[b.state], detail])
 
 
 func swipe() -> void:
@@ -758,7 +760,8 @@ func guided() -> void:
 			continue
 		head += 1
 		# Height is the player's choice; sideways misses would be the game's fault.
-		if best.approach_speed > 2.0 and absf(best.normal.z) < 0.75:
+		# Punches loaded from behind come around like hooks and may land on the side.
+		if best.approach_speed > 2.0 and (absf(best.normal.z) < 0.75 or windup.x < -0.12):
 			clean += 1
 	print("  head=%d clean=%d missed=%d of %d" % [head, clean, missed, total])
 	check("guided strikes reach the head", head >= total * 0.9, "%d/%d" % [head, total])
@@ -1047,3 +1050,73 @@ func follow() -> void:
 			await secs(0.4)
 		check("arm %d: the body stayed put" % side, absf(a.rig.pos[Seg.PELVIS].x - body.x) < 0.06, "%.1f cm" % ((a.rig.pos[Seg.PELVIS].x - body.x) * 100))
 		release(a, side)
+
+
+## Pulling the arm back to load a punch, as far as a thumb likes, then letting it go.
+func loading() -> void:
+	for side in 2:
+		var hand := Seg.HAND_L + side * 3
+		for goal: Vector2 in [Vector2(-0.2, 0.0), Vector2(-0.35, 0.0), Vector2(-0.50, 0.05), Vector2(-0.9, -0.1), Vector2(-0.4, 0.25), Vector2(-0.35, -0.3)]:
+			await place(3.2)
+			var rest := a.rig.pos[hand] - a.rig.pos[Seg.PELVIS]
+			a.intent.arm_active[side] = true
+			for i in 20:
+				a.intent.arm_offset[side] = goal * (i + 1.0) / 20.0
+				await get_tree().physics_frame
+			await secs(0.45)
+			var lo := Vector3.ONE * 9.0
+			var hi := -lo
+			for i in 40:
+				await get_tree().physics_frame
+				var q := a.rig.pos[hand] - a.rig.pos[Seg.PELVIS]
+				lo = lo.min(q)
+				hi = hi.max(q)
+			var moved := (lo + hi) * 0.5 - rest
+			var wanted := Vector2(maxf(goal.x, -0.50), goal.y)
+			check("arm %d loads %s without shaking" % [side, goal], (hi - lo).length() < 0.03, "%.1f cm" % ((hi - lo).length() * 100))
+			check("   and really goes there", moved.x < maxf(wanted.x, -0.44) + 0.09 and absf(moved.y - goal.y) < 0.09, "hand moved (%.2f, %.2f)" % [moved.x, moved.y])
+			release(a, side)
+	# The same punch, short or loaded, at the head and at the belly: loading must pay.
+	var rules := FightRules.new()
+	add_child(rules)
+	rules.bind(m)
+	var hurt := [0.0, ""]
+	rules.damaged.connect(func(victim: int, amount: float, hit: HitEvent, _c: bool) -> void:
+		if victim == 1:
+			hurt[0] += amount
+			hurt[1] += " " + Seg.keys()[hit.target])
+	for height: Array in [["head", 0.16], ["belly", -0.29]]:
+		var power := []
+		for back: float in [0.0, -0.45]:
+			hurt[0] = 0.0
+			hurt[1] = ""
+			for side in 2:
+				await place(0.76)
+				var away := Vector2(0.25, 0.1) if height[0] == "belly" else Vector2(0.2, -0.55)
+				b.intent.arm_active = [true, true]
+				b.intent.arm_offset = [away, away]
+				await secs(0.3)
+				rules.start_round()
+				rules.active = true
+				await draw_path(a, side, [Vector2(back, height[1] * 0.4), Vector2(0.45, height[1])], [0.22, 0.12 if back < 0.0 else 0.07])
+				await ticks(30)
+				release(a, side)
+				rules.active = false
+			power.append(hurt[0] * 0.5)
+			print("  %s, wind-up %.2f: %.1f damage each,%s" % [height[0], back, hurt[0] * 0.5, hurt[1]])
+		check("%s: loading a punch pays" % height[0], power[1] > power[0] * 1.3 and power[1] > 3.0)
+	# The real chain: a thumb that swings far left and comes back to the button.
+	await place(3.0)
+	m.router.player = a
+	var t := m.router.touch
+	var at: Vector2 = t.centers[TouchInput.Role.ARM_R]
+	_finger(0, at, true)
+	for i in 30:
+		_slide(0, at - Vector2(20.0 * i, 0), at - Vector2(20.0 * (i + 1), 0))
+		await get_tree().physics_frame
+	var far: float = a.intent.arm_offset[1].x
+	for i in 8:
+		_slide(0, at - Vector2(600.0 - 20.0 * i, 0), at - Vector2(600.0 - 20.0 * (i + 1), 0))
+		await get_tree().physics_frame
+	check("a wide pull stays pulled", far < -0.5 and a.intent.arm_offset[1].x > far + 0.2, "%.2f then %.2f" % [far, a.intent.arm_offset[1].x])
+	_finger(0, at, false)

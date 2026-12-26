@@ -164,9 +164,9 @@ func _think(dt: float, intent: FighterIntent) -> void:
 			var was_feint := _feint
 			_feint = false
 			if _combo_left > 0 and distance < 1.2:
-				_start_strike(lerpf(0.13, 0.07, s) if not was_feint else 0.05, lerpf(0.15, 0.09, s), 0.35)
+				_start_strike(lerpf(0.30, 0.19, s) if not was_feint else 0.10, lerpf(0.18, 0.12, s), 0.40)
 			else:
-				_wait = _rng.randf_range(0.5, 1.5) * lerpf(1.25, 0.42, s)
+				_wait = _rng.randf_range(0.9, 2.1) * lerpf(1.35, 0.62, s)
 				_combo_left = 0
 		return
 	intent.arm_active = [false, false]
@@ -175,14 +175,14 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	var opening := foe.arms.vigor < 0.45 or foe.arms.extension[0] > 0.8 or foe.arms.extension[1] > 0.8
 	if opening:
 		_wait -= dt * 2.5 * s
-	if _wait <= 0.0 and distance < 1.18 and _dodge_left <= 0.0 and fighter.arms.vigor > 0.35:
+	if _wait <= 0.0 and distance < 1.18 and _dodge_left <= 0.0 and fighter.arms.vigor > 0.6 and foe.shock < 0.45:
 		_guard_left = 0.0
-		_combo_left = 1 + int(_rng.randf() * lerpf(1.2, 4.2, s))
+		_combo_left = 1 + int(_rng.randf() * lerpf(1.1, 2.9, s))
 		_feint = _rng.randf() < s * 0.28
 		if _feint:
 			_combo_left += 1
 		# The wind-up is the player's cue. It shortens with level but never vanishes.
-		_start_strike(lerpf(0.36, 0.19, s), lerpf(0.17, 0.10, s), 0.28)
+		_start_strike(lerpf(0.42, 0.24, s), lerpf(0.19, 0.12, s), 0.38)
 
 
 ## Sees the player's strike after a delay, then maybe guards or dodges.
@@ -213,5 +213,7 @@ func _move(dt: float, intent: FighterIntent, distance: float, toward: float, s: 
 		_drift_left = _rng.randf_range(0.4, 1.1)
 		_drift = _rng.randf_range(-0.5, 0.5)
 	var wanted := 0.98 + _pressure * 0.35 + (0.25 if fighter.arms.vigor < 0.4 else 0.0) - (0.12 * s if _wait < 0.2 else 0.0)
+	if fighter.opponent.shock > 0.45:
+		wanted += 0.45     # Lets a stunned man breathe instead of burying him in the corner.
 	var error := distance - wanted
 	intent.move = Vector2(toward * clampf(error * 3.0, -1.0, 1.0) * lerpf(0.65, 1.0, s) + toward * _drift * 0.4, 0.0)

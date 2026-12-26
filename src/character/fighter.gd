@@ -160,7 +160,7 @@ func _chest_yaw() -> float:
 	if arms == null:
 		return -0.45
 	return -0.45 + arms.extension[1] * 0.95 - arms.extension[0] * 0.28 \
-		- clampf(-arms.offset[1].x, 0.0, 0.3) * 0.5 + clampf(-arms.offset[0].x, 0.0, 0.3) * 0.5
+		- clampf(-arms.offset[1].x, 0.0, 0.45) * 1.25 + clampf(-arms.offset[0].x, 0.0, 0.45) * 1.45
 
 
 func _physics_process(dt: float) -> void:
@@ -225,8 +225,8 @@ func _update_posture_inputs(dt: float) -> void:
 		_dash = wanted.x * 4.0 - maxf(-wanted.y, 0.0) * (1.0 - absf(wanted.x)) * 1.8
 	_was_dodging = dodging
 	_dash = move_toward(_dash, 0.0, dt * 13.0)
-	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.44 + absf(_dodge.x) * 0.04
-	crouch_goal = minf(crouch_goal, 0.46)
+	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.49 + absf(_dodge.x) * 0.04
+	crouch_goal = minf(crouch_goal, 0.50)
 	var reach_lean := maxf(arms.extension[0] * 0.18, arms.extension[1] * 0.26)
 	var lean_goal := 0.06 + clampf(intent.move.y, 0.0, 1.0) * 0.28 + reach_lean \
 		+ _dodge.x * 0.50 + maxf(-_dodge.y, 0.0) * 0.14 + clampf(-intent.move.y, 0.0, 1.0) * 0.22 + intent.move.x * f * 0.05

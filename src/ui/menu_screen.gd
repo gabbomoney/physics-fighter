@@ -151,8 +151,8 @@ func show_controls(back: Callable) -> void:
 	var touch := Platform.show_touch_controls
 	var rows := [
 		["Pugno", "Tieni SX o DX e trascina: la mano ripete sullo schermo il movimento del dito" if touch else "Tieni il tasto sinistro o destro del mouse e muovi: la mano ripete il gesto"],
-		["Altezza", "In alto la testa, dritto il petto, in basso il fegato"],
-		["Gancio", "Tira prima indietro, poi lancia in avanti"],
+		["Altezza", "In alto la testa, dritto il petto, in basso l'addome: i colpi al corpo tolgono il fiato"],
+		["Caricare", "Tira indietro e poi lancia: più carichi, più fa male. I colpetti a raffica valgono poco"],
 		["Schivata", "Scorri nella metà destra, lontano dai pulsanti: indietro, giù, di lato" if touch else "Spazio insieme ad A, D, S o W"],
 		["Guardia", "Tieni fermo il dito nella metà destra" if touch else "Tieni Maiusc"],
 		["Contrattacco", "Schiva mentre l'altro carica: per un secondo colpisci molto più forte"],
