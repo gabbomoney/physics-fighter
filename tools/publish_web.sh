@@ -16,14 +16,26 @@ test -s build/web/index.wasm && test -s build/web/index.pck
 BUILD="$(git rev-list --count HEAD)"
 echo "$BUILD" > build/web/version.txt
 python3 - "$BUILD" <<'PY'
-import sys
+import os, shutil, sys
+build = sys.argv[1]
+# A new name for every build: a cached package can never pass for the new one.
+# The plain index.pck stays for pages opened before this scheme existed.
+pack = f'index.{build}.pck'
+for name in os.listdir('build/web'):
+    if name.startswith('index.') and name.endswith('.pck') and name != 'index.pck':
+        os.remove(os.path.join('build/web', name))
+shutil.copy('build/web/index.pck', os.path.join('build/web', pack))
 page = 'build/web/index.html'
 s = open(page).read()
 assert s.count('__BUILD__') == 1
-open(page, 'w').write(s.replace('__BUILD__', sys.argv[1]))
+assert s.count('"index.pck":') == 1 and s.count('"executable":"index"') == 1
+s = s.replace('__BUILD__', build).replace('"index.pck":', f'"{pack}":')
+s = s.replace('"executable":"index"', f'"executable":"index","mainPack":"{pack}"')
+open(page, 'w').write(s)
 worker = 'build/web/index.service.worker.js'
 s = open(worker).read()
 for old, new in [
+        ('"index.wasm","index.pck"', f'"index.wasm","{pack}"'),
         ('cache.addAll(CACHED_FILES)', "cache.addAll(CACHED_FILES.map((f) => new Request(f, { cache: 'reload' })))"),
         ('await self.fetch(event.request)', "await self.fetch(event.request, { cache: 'no-cache' })"),
         ('await fetch(event.request)', "await fetch(event.request, { cache: 'no-cache' })")]:
