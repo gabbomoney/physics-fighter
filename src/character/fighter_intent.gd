@@ -12,6 +12,9 @@ var dodge := Vector2.ZERO
 var arm_active: Array[bool] = [false, false]
 ## Hand displacement from its neutral position, in metres, screen axes (x right, y up).
 var arm_offset: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+## The same for the legs: pressing lifts the knee, the offset carries the foot.
+var leg_active: Array[bool] = [false, false]
+var leg_offset: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 
 
 func clear() -> void:
@@ -20,3 +23,5 @@ func clear() -> void:
 	dodge = Vector2.ZERO
 	arm_active = [false, false]
 	arm_offset = [Vector2.ZERO, Vector2.ZERO]
+	leg_active = [false, false]
+	leg_offset = [Vector2.ZERO, Vector2.ZERO]

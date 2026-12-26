@@ -4,6 +4,7 @@ extends Node
 ## the fighters are simulated. Gameplay code never knows which device was used.
 
 var player: Fighter
+var kicking := false          ## The two strike controls drive arms or legs.
 var enabled := true            ## Off during menus and between rounds.
 var touch: TouchInput
 var desktop: DesktopInput
@@ -17,6 +18,22 @@ func _ready() -> void:
 	desktop = DesktopInput.new()
 	desktop.name = "DesktopInput"
 	add_child(desktop)
+	touch.switch_pressed.connect(func() -> void: set_kicking(not kicking))
+	desktop.switch_pressed.connect(func() -> void: set_kicking(not kicking))
+
+
+func set_kicking(on: bool) -> void:
+	if on == kicking or on and not enabled:
+		return
+	kicking = on
+	touch.kicking = on
+	# What the thumbs are holding must not jump from an arm to a leg.
+	for side in 2:
+		touch.arms[side].release()
+		desktop.arms[side].release()
+	if player:
+		player.intent.arm_active = [false, false]
+		player.intent.leg_active = [false, false]
 
 
 func _physics_process(_dt: float) -> void:
@@ -36,9 +53,13 @@ func _physics_process(_dt: float) -> void:
 	for side in 2:
 		var by_touch := touch.arms[side].active or touch.arms[side].pulse
 		var source := touch.arms[side] if by_touch else desktop.arms[side]
-		intent.arm_active[side] = source.consume_active()
+		var active := source.consume_active()
+		intent.arm_active[side] = active and not kicking
+		intent.leg_active[side] = active and kicking
 		if intent.arm_active[side]:
 			intent.arm_offset[side] = source.offset
+		if intent.leg_active[side]:
+			intent.leg_offset[side] = source.offset
 
 
 func release_all() -> void:

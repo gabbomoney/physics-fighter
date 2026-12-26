@@ -180,6 +180,7 @@ func _enter(next: Page) -> void:
 	rules.active = false
 	var fighting := next == Page.FIGHT
 	match_node.router.release_all()
+	match_node.router.set_kicking(false)
 	match_node.router.enabled = fighting
 	match_node.brain.mode = OpponentBrain.Mode.PASSIVE
 	match_node.brain.calm()
@@ -738,14 +739,14 @@ func _on_impact(hit: HitEvent) -> void:
 	if hit.blocked:
 		sound.play(&"block", volume * lerpf(0.35, 0.85, power))
 		return
-	var side := 0 if hit.striker <= BodyProfile.Seg.HAND_L else 1
-	var weight := hit.attacker.arms.load[side]
+	var limb := RagdollRig.limb_of(hit.striker)
+	var weight := hit.attacker.limb_load(limb)
 	air.impact(hit.point, hit.normal, power, weight)
 	var look := hit.attacker.visual
 	var target := hit.target
 	if target == BodyProfile.Seg.CHEST and hit.point.y < hit.defender.rig.pos[target].y - 0.03:
 		target = BodyProfile.Seg.ABDOMEN
-	sound.blow(target, power, weight, look != null and Build.HANDS[look.build.hands] == &"guantoni", volume)
+	sound.blow(target, power, weight, limb < 2 and look != null and Build.HANDS[look.build.hands] == &"guantoni", volume)
 	if page == Page.FIGHT and rules.active:
 		match_node.camera.shake(0.008 + power * 0.028)
 		if head and speed > 5.5:
@@ -755,7 +756,7 @@ func _on_impact(hit: HitEvent) -> void:
 
 ## Air and effort: a jab hisses, a loaded swing is heard coming.
 func _on_thrown(who: int) -> void:
-	var weight := maxf(rules.fighter(who).arms.load[0], rules.fighter(who).arms.load[1])
+	var weight := maxf(maxf(rules.fighter(who).arms.load[0], rules.fighter(who).arms.load[1]), 0.65 * float(rules.fighter(who).legs.side >= 0))
 	sound.play(&"swing_heavy" if weight > 0.45 else &"swing", lerpf(0.22, 0.55, weight))
 	if randf() < lerpf(0.25, 0.9, weight):
 		sound.play(&"exhale", lerpf(0.18, 0.40, weight), 1.06 if who == 0 else 0.92)

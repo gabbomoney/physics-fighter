@@ -6,9 +6,12 @@ extends Node
 ##   bottom right         SX / DX: hold and drag = free arm
 ##   top right            swipe = dodge that way, hold = guard
 
-enum Role { NONE, STICK, ARM_L, ARM_R, FREE }
+enum Role { NONE, STICK, ARM_L, ARM_R, FREE, SWITCH }
+
+signal switch_pressed
 
 const STICK_RADIUS := 105.0
+const SWITCH_RADIUS := 60.0
 const BUTTON_RADIUS := 82.0
 const SWIPE_DISTANCE := 34.0    ## Canvas pixels that turn a movement into a swipe.
 const SWIPE_WINDOW := 0.14      ## The distance must be covered within this time (s).
@@ -23,6 +26,7 @@ var stick := Vector2.ZERO       ## -1..1, y up.
 var stick_origin := Vector2.ZERO
 var arms: Array[ArmDrag] = [ArmDrag.new(), ArmDrag.new()]
 var guard := false
+var kicking := false              ## SX and DX drive the legs instead of the arms.
 var dodge := Vector2.ZERO        ## Unit direction while dodging, y up.
 var _dodge_time := 0.0
 var _dodge_finger := -1
@@ -46,6 +50,7 @@ func update_layout() -> void:
 	var r := Platform.safe_rect()
 	centers = {
 		Role.STICK: Vector2(r.position.x + 180.0, r.end.y - 180.0),
+		Role.SWITCH: Vector2(r.position.x + 180.0, r.end.y - 372.0),
 		Role.ARM_L: Vector2(r.end.x - 510.0, r.end.y - 190.0),
 		Role.ARM_R: Vector2(r.end.x - 240.0, r.end.y - 215.0),
 	}
@@ -73,6 +78,9 @@ func _press(index: int, at: Vector2) -> void:
 	var role := _role_at(at)
 	if role == Role.NONE:
 		return
+	if role == Role.SWITCH:
+		switch_pressed.emit()
+		return
 	_free_role(role)
 	fingers[index] = {"role": role, "start": at, "pos": at, "time": 0.0, "trail": [], "armed": true}
 	match role:
@@ -86,7 +94,10 @@ func _press(index: int, at: Vector2) -> void:
 ## two arms bottom right (every touch there is a punch), dodge and guard above them.
 func _role_at(at: Vector2) -> Role:
 	var view := get_viewport().get_visible_rect().size
-	if at.distance_to(centers[Role.STICK]) < STICK_RADIUS * STICK_REACH:
+	# Above the stick, a tap away for the left thumb. The two areas do not touch.
+	if at.distance_to(centers[Role.SWITCH]) < SWITCH_RADIUS * 1.25:
+		return Role.SWITCH
+	if at.distance_to(centers[Role.STICK]) < STICK_RADIUS * STICK_REACH and at.y > centers[Role.STICK].y - STICK_RADIUS * 1.12:
 		return Role.STICK
 	if at.x < view.x * 0.42:
 		return Role.NONE

@@ -9,8 +9,8 @@ const SOLE_HALF := Vector2(0.115, 0.042)  ## Usable half extents of the sole (fo
 var profile: BodyProfile
 var bodies: Array[RigidBody3D] = []
 var joints: Array[RID] = []
-var hand_drives: Array[RID] = []        ## Chest-to-fist linear drives, [left, right].
-var _drive_sent: Array[Vector3] = [Vector3(-1, -1, -1), Vector3(-1, -1, -1)]
+var hand_drives: Array[RID] = []        ## Linear drives: chest to fists, pelvis to feet [l, r, l, r].
+var _drive_sent: Array[Vector3] = [Vector3(-1, -1, -1), Vector3(-1, -1, -1), Vector3(-1, -1, -1), Vector3(-1, -1, -1)]
 var _arms_solid := true
 var _foe_arms := 0
 var segments: Array[BodyProfile.SegmentDef] = []
@@ -75,7 +75,7 @@ func build(p_profile: BodyProfile, team: int) -> void:
 		var shape := CollisionShape3D.new()
 		shape.shape = segments[i].shape
 		body.add_child(shape)
-		if striker or is_foot(i):
+		if striker or is_foot(i) or i == Seg.SHIN_L or i == Seg.SHIN_R:
 			body.contact_monitor = true
 			body.max_contacts_reported = 6
 		if striker or is_foot(i):   # Fast fists, and feet pressed hard into the floor.
@@ -140,10 +140,10 @@ func _build_joints() -> void:
 ## Linear drive between chest and fist. Unlike angular springs it has no awkward poses.
 func _build_hand_drives() -> void:
 	var server := PhysicsServer3D
-	for side in 2:
+	for pair: Array in [[Seg.CHEST, Seg.HAND_L], [Seg.CHEST, Seg.HAND_R], [Seg.PELVIS, Seg.FOOT_L], [Seg.PELVIS, Seg.FOOT_R]]:
 		var j := server.joint_create()
-		server.joint_make_generic_6dof(j, bodies[Seg.CHEST].get_rid(), Transform3D.IDENTITY,
-			bodies[Seg.HAND_L + side * 3].get_rid(), Transform3D.IDENTITY)
+		server.joint_make_generic_6dof(j, bodies[pair[0]].get_rid(), Transform3D.IDENTITY,
+			bodies[pair[1]].get_rid(), Transform3D.IDENTITY)
 		server.joint_disable_collisions_between_bodies(j, false)
 		for axis in 3:
 			server.generic_6dof_joint_set_flag(j, axis, server.G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT, false)
@@ -155,16 +155,25 @@ func _build_hand_drives() -> void:
 
 ## Pulls a fist toward a world point with limited force; the chest takes the reaction.
 func pull_hand(side: int, point: Vector3, stiffness: float, damping: float, force: float) -> void:
+	_drive(side, Seg.CHEST, point, stiffness, damping, force)
+
+
+## The same for a foot; the pelvis takes the reaction. Force 0 lets go.
+func pull_foot(side: int, point: Vector3, stiffness: float, damping: float, force: float) -> void:
+	_drive(2 + side, Seg.PELVIS, point, stiffness, damping, force)
+
+
+func _drive(index: int, anchor: int, point: Vector3, stiffness: float, damping: float, force: float) -> void:
 	var server := PhysicsServer3D
-	var j := hand_drives[side]
+	var j := hand_drives[index]
 	var wanted := Vector3(stiffness, damping, force)
-	if not wanted.is_equal_approx(_drive_sent[side]):
-		_drive_sent[side] = wanted
+	if not wanted.is_equal_approx(_drive_sent[index]):
+		_drive_sent[index] = wanted
 		for axis in 3:
 			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_SPRING_STIFFNESS, stiffness)
 			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_SPRING_DAMPING, damping)
 			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_DRIVE_FORCE_LIMIT, force)
-	var local := rot[Seg.CHEST].transposed() * (point - pos[Seg.CHEST])
+	var local := rot[anchor].transposed() * (point - pos[anchor])
 	for axis in 3:
 		server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_SPRING_EQUILIBRIUM_POINT, local[axis])
 
@@ -179,6 +188,23 @@ func set_arms_solid(on: bool) -> void:
 		bodies[i].collision_mask = bodies[i].collision_mask | _foe_arms if on else bodies[i].collision_mask & ~_foe_arms
 
 
+var _legs_catch := true
+
+## Lowered arms do not stop a kick; a guard does.
+func set_legs_catch(foe: RagdollRig, on: bool) -> void:
+	if on == _legs_catch:
+		return
+	_legs_catch = on
+	for leg: int in [Seg.THIGH_L, Seg.SHIN_L, Seg.FOOT_L, Seg.THIGH_R, Seg.SHIN_R, Seg.FOOT_R]:
+		for arm in range(Seg.UPPER_ARM_L, Seg.HAND_R + 1):
+			if on:
+				bodies[leg].remove_collision_exception_with(foe.bodies[arm])
+				foe.bodies[arm].remove_collision_exception_with(bodies[leg])
+			else:
+				bodies[leg].add_collision_exception_with(foe.bodies[arm])
+				foe.bodies[arm].add_collision_exception_with(bodies[leg])
+
+
 func _exit_tree() -> void:
 	for j in hand_drives:
 		PhysicsServer3D.free_rid(j)
@@ -191,6 +217,13 @@ func _exit_tree() -> void:
 
 static func is_striker(seg: int) -> bool:
 	return seg in [Seg.FOREARM_L, Seg.HAND_L, Seg.FOREARM_R, Seg.HAND_R]
+
+
+## 0 left arm, 1 right arm, 2 left leg, 3 right leg.
+static func limb_of(seg: int) -> int:
+	if seg >= Seg.THIGH_L:
+		return 2 if seg <= Seg.FOOT_L else 3
+	return 0 if seg <= Seg.HAND_L else 1
 
 
 static func is_foot(seg: int) -> bool:

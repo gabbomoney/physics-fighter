@@ -193,13 +193,14 @@ func show_controls(back: Callable) -> void:
 		["Caricare", "Tira indietro, poi lancia: più carichi, più fa male"],
 		["Montante", "Mano in basso, poi strappa in alto e avanti"],
 		["Addome", "Colpisci in basso: toglie il fiato e passa la guardia"],
+		["Calci", "Tocca il tasto sopra la levetta: SX e DX diventano gambe" if touch else "%s: il mouse passa dalle braccia alle gambe" % DesktopInput.label_of(&"switch")],
 		["Schivata", "Scorri a destra dello schermo: indietro, giù, di lato" if touch else "%s insieme a una direzione" % DesktopInput.label_of(&"dodge")],
 		["Guardia", "Tieni fermo il dito a destra, fuori dai pulsanti" if touch else "Tieni %s" % DesktopInput.label_of(&"guard")],
 		["Contrattacco", "Schiva: quando leggi ORA! colpisci, fa più male"],
 		["Fiato", "Barra chiara: se è vuota i pugni sono deboli"]]
 	for i in rows.size():
-		_text(rows[i][0], 23, 0, 138 + i * 56, Style.GOLD, true)
-		_text(rows[i][1], 21, 170, 139 + i * 56, Style.CREAM, false, 640)
+		_text(rows[i][0], 23, 0, 128 + i * 52, Style.GOLD, true)
+		_text(rows[i][1], 21, 170, 129 + i * 52, Style.CREAM, false, 640)
 	_bottom([_button("Indietro", back)])
 
 
@@ -236,15 +237,15 @@ func show_settings(back: Callable) -> void:
 			var k := 0
 			for action: StringName in DesktopInput.DEFAULTS:
 				var x := (k % 2) * 350.0
-				var y := 186.0 + (k / 2) * 88.0
+				var y := 176.0 + (k / 2) * 74.0
 				_text(DesktopInput.LABELS[action], 18, x, y, Style.DIM)
 				var b := _small(DesktopInput.label_of(action), func() -> void: pass, false, 320)
-				b.custom_minimum_size.y = 46
+				b.custom_minimum_size.y = 42
 				b.pressed.connect(func() -> void:
 					if _waiting == &"":
 						b.text = "Premi un tasto…"
 						_ask.call_deferred(action))
-				_put(b, x, y + 26)
+				_put(b, x, y + 23)
 				k += 1
 			_text("Clicca un comando, poi premi il tasto o il pulsante del mouse. Esc annulla.", 18, 0, 544, Style.GOLD)
 	var buttons := [_button("Fatto", func() -> void:

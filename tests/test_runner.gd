@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "ladder",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "ladder",
 ]
 
 var m: Match
@@ -1249,3 +1249,60 @@ func crosstalk() -> void:
 	check("walking does not disturb the punch", absf(a.intent.arm_offset[1].x - pulled) < 0.02 and a.intent.move.x > 0.3, "%.2f wanted %.2f" % [a.intent.arm_offset[1].x, pulled])
 	_finger(1, stick, false)
 	_finger(2, right, false)
+
+
+## Kicks through the real buttons: every height must be possible with either leg, the
+## kicker must stay on his feet, and the switch must give the arms back.
+func kicks() -> void:
+	m.router.player = a
+	var t := m.router.touch
+	var R := TouchInput.Role
+	_finger(9, t.centers[R.SWITCH], true)
+	_finger(9, t.centers[R.SWITCH], false)
+	await ticks(2)
+	check("the switch turns SX and DX into legs", m.router.kicking and t.kicking)
+	var rules := FightRules.new()
+	add_child(rules)
+	rules.bind(m)
+	var got := ["", 0.0]
+	rules.damaged.connect(func(victim: int, amount: float, h: HitEvent, _c: bool) -> void:
+		if victim == 1 and amount > 0.0 and RagdollRig.limb_of(h.striker) >= 2:
+			got[0] += " " + Seg.keys()[h.target]
+			got[1] += amount)
+	for g: Array in [["low", Vector2(-130, 0), Vector2(200, 75), [Seg.THIGH_L, Seg.THIGH_R, Seg.SHIN_L, Seg.PELVIS]], ["push", Vector2(-40, 0), Vector2(215, -20), [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST, Seg.THIGH_L]],
+			["high", Vector2(-120, 0), Vector2(195, -235), [Seg.CHEST, Seg.NECK, Seg.HEAD]]]:
+		for side in 2:
+			await place(0.92)
+			b.intent.arm_active = [true, true]
+			b.intent.arm_offset = [Vector2(0.1, -0.5), Vector2(0.1, -0.5)]
+			rules.start_round()
+			rules.active = true
+			got[0] = ""
+			got[1] = 0.0
+			var at: Vector2 = t.centers[R.ARM_R if side else R.ARM_L]
+			var p := at
+			var worst := 0
+			_finger(0, at, true)
+			for leg: Array in [[at, at + g[1], 0.20], [at + g[1], at + g[1], 0.06], [at + g[1], at + g[2], 0.13], [at + g[2], at + g[2], 0.20]]:
+				var n := int(leg[2] * Engine.physics_ticks_per_second)
+				for i in n:
+					var q: Vector2 = (leg[0] as Vector2).lerp(leg[1], (i + 1.0) / n)
+					_slide(0, p, q)
+					p = q
+					await get_tree().physics_frame
+					worst = maxi(worst, a.state)
+			_finger(0, p, false)
+			for i in 100:
+				await get_tree().physics_frame
+				worst = maxi(worst, a.state)
+			rules.active = false
+			var right: bool = g[3].any(func(s: int) -> bool: return got[0].contains(Seg.keys()[s]))
+			check("%s kick, %s leg" % [g[0], ["left", "right"][side]], right and got[1] > (0.5 if g[0] == "push" else 1.0), "%.1f damage,%s" % [got[1], got[0]])
+			check("   and stays up", worst < Fighter.State.FALLING and a.rig.foot_contact[0] and a.rig.foot_contact[1])
+	_finger(9, t.centers[R.SWITCH], true)
+	_finger(9, t.centers[R.SWITCH], false)
+	_finger(0, t.centers[R.ARM_R], true)
+	await ticks(3)
+	check("back to fists", a.intent.arm_active[1] and not a.intent.leg_active[1] and a.legs.side < 0)
+	_finger(0, t.centers[R.ARM_R], false)
+	check("joints tight", max_separation < 0.05, "%.3f %s" % [max_separation, worst_joint])

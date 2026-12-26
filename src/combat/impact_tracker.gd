@@ -34,6 +34,9 @@ func _physics_process(dt: float) -> void:
 	for f in fighters:
 		for first: int in [BodyProfile.Seg.UPPER_ARM_L, BodyProfile.Seg.UPPER_ARM_R]:
 			_scan_arm(f, first, dt)
+		for side in 2:
+			if f.legs.effort[side] > 0.3:
+				_scan_arm(f, BodyProfile.Seg.THIGH_L + side * 3, dt)
 	for key: int in _last_seen.keys():
 		var hit: HitEvent = _active[key]
 		if hit and hit.age >= 0.0:
@@ -107,7 +110,7 @@ func _apply_multiplier(f: Fighter, first: int, other: RigidBody3D, point: Vector
 	if absf(extra) < 0.001:
 		return
 	other.apply_impulse(normal * extra, point - other.global_position)
-	var chain: Array[int] = [first, first + 1, first + 2, BodyProfile.Seg.CHEST]
+	var chain: Array[int] = [first, first + 1, first + 2, BodyProfile.Seg.CHEST if first < BodyProfile.Seg.THIGH_L else BodyProfile.Seg.PELVIS]
 	var mass := 0.0
 	for s in chain:
 		mass += f.rig.bodies[s].mass
@@ -134,7 +137,9 @@ func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, norm
 	hit.approach_speed = approach
 	hit.slip_speed = (relative - normal * approach).length()
 	hit.blocked = target >= BodyProfile.Seg.UPPER_ARM_L and target <= BodyProfile.Seg.HAND_R
-	f.arms.on_contact(0 if seg <= BodyProfile.Seg.HAND_L else 1,
+	var limb := RagdollRig.limb_of(seg)
+	var controller: RefCounted = f.arms if limb < 2 else f.legs
+	controller.on_contact(limb % 2,
 		hit.blocked and foe.arms.is_guarding(0 if target <= BodyProfile.Seg.HAND_L else 1))
 	last_hit = hit
 	hit_started.emit(hit)

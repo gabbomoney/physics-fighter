@@ -86,3 +86,7 @@ Semplificazioni dichiarate:
 - Nel browser il motore lavora in sRGB, altrove in luce lineare: ogni shader nostro deve passare i colori
   da `OUTPUT_IS_SRGB` (vedi `tone`/`ink` in `body.gdshader`), altrimenti pelle e ombre risultano bruciate.
   Aspetto da giudicare sempre con `--rendering-method gl_compatibility`, quello che vedono i giocatori.
+- **Calci** (`LegController`): stessa regola delle mani, molla lineare fra bacino e piede. Premere alza il ginocchio, il
+  trascinamento porta il piede; sopra la cintura la gamba gira attorno all'anca come una porta. L'altra gamba regge
+  davvero (`StepController.lift`). Le braccia fermano un calcio solo in guardia (`RagdollRig.set_legs_catch`).
+  SX e DX pilotano braccia o gambe secondo `InputRouter.kicking` (tasto sopra la levetta, E da tastiera).

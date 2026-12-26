@@ -21,6 +21,7 @@ var _reach := Vector2.ZERO
 var _duration := 0.3
 var _prepare := 0.16
 var _combo_left := 0
+var _kick := false             ## The current strike is thrown with a leg.
 var _feint := false
 # --- SKILLED only
 ## He fights like a boxer: waits outside, steps in for one clear action, pays for it with
@@ -32,6 +33,10 @@ const CROSS := 1
 const HOOK := 2
 const UPPERCUT := 3
 const BODY := 4
+const PUSH := 5
+const LOW_KICK := 6
+const MID_KICK := 7
+const HIGH_KICK := 8
 ## Wind-up, landing point (metres of hand travel), seconds of wind-up at medium skill.
 const PUNCHES: Array[Array] = [
 	[Vector2(-0.05, 0.02), Vector2(0.62, 0.12), 0.20],
@@ -39,6 +44,10 @@ const PUNCHES: Array[Array] = [
 	[Vector2(-0.40, 0.12), Vector2(0.60, 0.13), 0.44],
 	[Vector2(-0.06, -0.36), Vector2(0.52, 0.22), 0.44],
 	[Vector2(-0.24, -0.12), Vector2(0.64, -0.28), 0.36],
+	[Vector2(-0.08, 0.04), Vector2(0.48, 0.04), 0.34],
+	[Vector2(-0.26, 0.0), Vector2(0.45, -0.18), 0.36],
+	[Vector2(-0.28, 0.0), Vector2(0.45, 0.20), 0.46],
+	[Vector2(-0.30, 0.0), Vector2(0.42, 0.55), 0.56],
 ]
 const OUTSIDE := 1.32          ## Pelvis distance where nobody can touch anybody.
 const INSIDE := 0.96           ## Where his punches land.
@@ -128,6 +137,7 @@ func _fight(dt: float, intent: FighterIntent) -> void:
 
 
 func _start_strike(prepare: float, duration: float, body_chance: float) -> void:
+	_kick = false
 	_side = 1 - _side if _combo_left > 0 else _rng.randi_range(0, 1)
 	_time = 0.0
 	_prepare = prepare
@@ -145,13 +155,15 @@ func _advance_strike(dt: float, intent: FighterIntent, toward: float) -> bool:
 		p = _windup * smoothstep(0.0, 1.0, _time / _prepare)
 	else:
 		p = _windup.lerp(_reach, clampf((_time - _prepare) / _duration, 0.0, 1.0))
-	intent.arm_active[_side] = true
-	intent.arm_offset[_side] = Vector2(p.x * toward, p.y)
+	var active := intent.leg_active if _kick else intent.arm_active
+	var offset := intent.leg_offset if _kick else intent.arm_offset
+	active[_side] = true
+	offset[_side] = Vector2(p.x * toward, p.y)
 	if _time > _prepare + (0.0 if _feint else _duration + 0.09):
 		_time = -1.0
-		intent.arm_active[_side] = false
+		active[_side] = false
 		if _feint:
-			intent.arm_offset[_side] = Vector2.ZERO
+			offset[_side] = Vector2.ZERO
 		return true
 	return false
 
@@ -182,6 +194,9 @@ func _throw(kind: int, hurry := 1.0) -> void:
 	_side = 1 - _side if _combo_left > 0 else _rng.randi_range(0, 1)
 	if kind == JAB:
 		_side = 0
+	_kick = kind >= PUSH
+	if _kick:
+		_side = 0 if kind == PUSH and _rng.randf() < 0.6 else 1
 	_time = 0.0
 	# The wind-up is the player's cue: shorter with skill, never gone.
 	_prepare = float(spec[2]) * lerpf(1.35, 0.80, s) * hurry
@@ -194,6 +209,10 @@ func _pick() -> int:
 	var foe := fighter.opponent
 	if foe.arms.guard_amount() > 0.5 and _rng.randf() < lerpf(0.25, 0.75, skill()):
 		return BODY                       # A high guard leaves the ribs open.
+	# Legs come with experience, and mostly from further away.
+	if _rng.randf() < lerpf(0.16, 0.36, skill()):
+		var k := _rng.randf()
+		return LOW_KICK if k < 0.36 else (PUSH if k < 0.62 else (MID_KICK if k < 0.86 else HIGH_KICK))
 	var r := _rng.randf()
 	if r < 0.34: return JAB
 	if r < 0.60: return CROSS
@@ -217,6 +236,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		_time = -1.0
 		_combo_left = 0
 		intent.arm_active = [false, false]
+		intent.leg_active = [false, false]
 		intent.guard = false
 		intent.dodge = Vector2.ZERO
 		intent.move.x = -toward * 0.5 if distance < 1.6 and fighter.state < Fighter.State.FALLING else 0.0
@@ -269,6 +289,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 				_enter(Phase.STALK)
 	if phase != Phase.STRIKE:
 		intent.arm_active = [false, false]
+		intent.leg_active = [false, false]
 	intent.dodge = _dodge_dir if _dodge_left > 0.0 else Vector2.ZERO
 	intent.guard = _guard_left > 0.0 and phase != Phase.STRIKE and phase != Phase.OPEN and _dodge_left <= 0.0
 	var error := distance - wanted
@@ -287,9 +308,9 @@ func _begin(count: int, kind: int) -> void:
 ## Sees the player's strike after a human delay, then guards, dodges or misses it.
 ## Mashing the same thing over and over makes it easier to read.
 func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -> void:
-	var flying := foe.arms.thrust[0] > 0.1 or foe.arms.thrust[1] > 0.1
-	var cocked := foe.arms.offset[0].x < -0.15 or foe.arms.offset[1].x < -0.15
-	var threatened := distance < 1.40 and (flying or cocked)
+	var flying := foe.arms.thrust[0] > 0.1 or foe.arms.thrust[1] > 0.1 or foe.legs.thrust[0] > 0.1 or foe.legs.thrust[1] > 0.1
+	var cocked := foe.arms.offset[0].x < -0.15 or foe.arms.offset[1].x < -0.15 or foe.legs.side >= 0
+	var threatened := distance < 1.55 and (flying or cocked)
 	if flying and not _saw_flying:
 		_mash = minf(_mash + 1.0, 5.0)
 		# A punch thrown from out of range gets an answer.

@@ -7,16 +7,18 @@ extends Node
 const DEFAULTS := {
 	&"arm_left": -MOUSE_BUTTON_LEFT, &"arm_right": -MOUSE_BUTTON_RIGHT,
 	&"move_left": KEY_A, &"move_right": KEY_D, &"lean_in": KEY_W, &"crouch": KEY_S,
-	&"guard": KEY_SHIFT, &"dodge": KEY_SPACE,
+	&"guard": KEY_SHIFT, &"dodge": KEY_SPACE, &"switch": KEY_E,
 }
 const LABELS := {
 	&"arm_left": "Braccio sinistro", &"arm_right": "Braccio destro", &"move_left": "Indietro", &"move_right": "Avanti",
-	&"lean_in": "Piegati avanti", &"crouch": "Abbassati", &"guard": "Guardia", &"dodge": "Schivata",
+	&"lean_in": "Piegati avanti", &"crouch": "Abbassati", &"guard": "Guardia", &"dodge": "Schivata", &"switch": "Pugni / calci",
 }
 
 const ARM_ACTIONS: Array[StringName] = [&"arm_left", &"arm_right"]
 
 static var bindings := DEFAULTS.duplicate()
+signal switch_pressed
+
 var _touched := -10000                ## Last time a finger was seen (ms).
 var arms: Array[ArmDrag] = [ArmDrag.new(), ArmDrag.new()]
 
@@ -77,6 +79,9 @@ func _echo_of_touch(event: InputEvent) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	# Touches also arrive as emulated mouse events for the UI: not for gameplay.
 	if event.device == InputEvent.DEVICE_ID_EMULATION or get_tree().paused or event.is_echo() or _echo_of_touch(event):
+		return
+	if event.is_action_pressed(&"switch", false):
+		switch_pressed.emit()
 		return
 	for side in 2:
 		if event.is_action_pressed(ARM_ACTIONS[side], false):

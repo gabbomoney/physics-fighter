@@ -34,6 +34,7 @@ var rig: RagdollRig
 var muscles: MuscleController
 var arms: ArmController
 var steps: StepController
+var legs: LegController
 var balance: BalanceController
 var recovery: RecoveryController
 var footing: FootingController
@@ -68,6 +69,7 @@ func _ready() -> void:
 	muscles = MuscleController.new(rig)
 	arms = ArmController.new(rig)
 	arms.bind_muscles(muscles)
+	legs = LegController.new(rig, muscles)
 	balance = BalanceController.new(rig)
 	steps = StepController.new(rig, balance)
 	recovery = RecoveryController.new(rig)
@@ -104,6 +106,7 @@ func reset() -> void:
 	_place_in_stance()
 	_advance = 0.0
 	arms.reset()
+	legs.reset()
 	steps.reset()
 	balance.reset()
 	_set_state(State.STABLE)
@@ -160,13 +163,13 @@ func _foot_yaw(side: int) -> Basis:
 func _pelvis_yaw() -> float:
 	if arms == null:
 		return -0.42
-	return -0.42 + arms.extension[1] * 0.62 - arms.extension[0] * 0.12 - arms.retraction[1] * 0.22 + arms.retraction[0] * 0.28
+	return -0.42 + legs.effort[1] * (0.25 + 0.70 * legs.extension[1]) - legs.effort[0] * 0.45 * legs.extension[0] + arms.extension[1] * 0.62 - arms.extension[0] * 0.12 - arms.retraction[1] * 0.22 + arms.retraction[0] * 0.28
 
 
 func _chest_yaw() -> float:
 	if arms == null:
 		return -0.45
-	return -0.45 + arms.extension[1] * 1.15 - arms.extension[0] * 0.30 - arms.retraction[1] * 0.55 + arms.retraction[0] * 0.75
+	return -0.45 + legs.effort[1] * 0.45 * legs.extension[1] - legs.effort[0] * 0.30 * legs.extension[0] + arms.extension[1] * 1.15 - arms.extension[0] * 0.30 - arms.retraction[1] * 0.55 + arms.retraction[0] * 0.75
 
 
 func _physics_process(dt: float) -> void:
@@ -182,12 +185,14 @@ func _physics_process(dt: float) -> void:
 	_update_facing(dt)
 	_update_posture_inputs(dt)
 	var controlled := state == State.STABLE or state == State.STUMBLING
-	var walk_goal := intent.move.x * Tuning.move_speed * (1.0 - shock) if controlled else 0.0
+	var walk_goal := intent.move.x * Tuning.move_speed * (1.0 - shock) * (1.0 - 0.65 * leg_shock) * (0.0 if legs.side >= 0 else 1.0) if controlled else 0.0
 	_walk = move_toward(_walk, walk_goal, dt * 14.0)
 	var desired_vel := Vector3(_walk + (_dash + _step_in(dt)) * facing_basis().x.x, 0, 0) if controlled else Vector3.ZERO
 
 	balance.sense(dt, steps, desired_vel)
 	footing.sense(dt, balance.supported, 1.0 - _buckle() if controlled else 0.0)
+	var foe_rig := opponent.rig if opponent and opponent.state < State.FALLING else null
+	steps.lift(legs.update(dt, intent, facing_basis(), foe_rig, controlled and _buckle() < 0.4 and _dodge.length() < 0.3, arms.vigor))
 	steps.update(dt, facing_basis(), desired_vel, controlled, footing.strength)
 	_update_state()
 	_update_tone(dt)
@@ -231,6 +236,9 @@ func _update_posture_inputs(dt: float) -> void:
 	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.49 + absf(_dodge.x) * 0.04
 	crouch_goal = minf(crouch_goal, 0.50)
 	var reach_lean := maxf(arms.extension[0] * 0.10, arms.extension[1] * 0.14) + arms.step_in * 0.35
+	# The torso leans away from a leg that goes up, and into one that is drawn back.
+	var kicking := maxf(legs.effort[0], legs.effort[1])
+	reach_lean -= kicking * (0.05 + 0.62 * legs.height * maxf(legs.extension[0], legs.extension[1]))
 	var lean_goal := 0.06 + clampf(intent.move.y, 0.0, 1.0) * 0.28 + reach_lean \
 		+ _dodge.x * 0.50 + maxf(-_dodge.y, 0.0) * 0.14 + clampf(-intent.move.y, 0.0, 1.0) * 0.22 + intent.move.x * f * 0.05
 	# Dodging and crouching carry the hands along; the lean of a punch does not.
@@ -278,16 +286,26 @@ func _guard_tuck() -> float:
 	return 0.16 if intent.guard else 0.0
 
 
+## Both arms and legs, by limb: 0 left arm, 1 right arm, 2 left leg, 3 right leg.
+func limb_load(limb: int) -> float:
+	return arms.load[limb] if limb < 2 else legs.load[limb - 2]
+
+
+func limb_thrust(limb: int) -> float:
+	return arms.thrust[limb] if limb < 2 else legs.thrust[limb - 2]
+
+
 func _update_arms(dt: float) -> void:
 	var foe := opponent.rig if opponent and opponent.state < State.FALLING else null
 	arms.update(dt, intent, facing_basis(), foe, opponent != null and opponent._dodge.length() > 0.2)
 	if opponent:
+		rig.set_legs_catch(opponent.rig, opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
 		rig.set_arms_solid(arms.guard_amount() > 0.4 or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
 
 
 ## The body goes with the hand: forward while the punch asks for it, back afterwards.
 func _step_in(dt: float) -> float:
-	var goal := arms.step_in * (1.0 - shock)
+	var goal := maxf(arms.step_in, legs.step_in) * (1.0 - shock)
 	if opponent and goal > _advance:
 		var f := facing_basis().x.x
 		var closing := maxf((rig.com_vel.x - opponent.rig.com_vel.x) * f, 0.0)
@@ -307,6 +325,8 @@ func _update_legs() -> void:
 			muscles.target[l] = Quaternion(Vector3.BACK, 0.35)
 			muscles.target[l + 1] = Quaternion(Vector3.BACK, -0.55)
 			muscles.target[l + 2] = Quaternion.IDENTITY
+			continue
+		if side == legs.side:
 			continue
 		var foot := facing * _foot_yaw(side)
 		var sole := steps.foot_ref[side]

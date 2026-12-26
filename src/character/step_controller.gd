@@ -12,6 +12,7 @@ const WALK_SHORTEN := 0.23            ## Seconds of travel left uncaptured while
 var rig: RagdollRig
 var balance: BalanceController
 var swinging := -1                    ## Side currently in the air, or -1.
+var lifted := -1                      ## Leg held in the air by a kick, or -1.
 var swing_t := 0.0                    ## 0..1 progress of the swing.
 ## Foot about to be lifted calmly while the weight moves onto the other one, or -1.
 var preparing := -1
@@ -34,6 +35,7 @@ func _init(p_rig: RagdollRig, p_balance: BalanceController) -> void:
 
 func reset() -> void:
 	swinging = -1
+	lifted = -1
 	preparing = -1
 	calm = false
 	swing_t = 0.0
@@ -43,14 +45,30 @@ func reset() -> void:
 
 
 func is_planted(side: int) -> bool:
-	return swinging != side
+	return swinging != side and lifted != side
 
 
 ## Side that must carry the whole weight for a calm step, or -1.
 func weight_on() -> int:
+	if lifted >= 0:
+		return 1 - lifted
 	if preparing >= 0:
 		return 1 - preparing
 	return 1 - swinging if swinging >= 0 and calm else -1
+
+
+## A kick takes one leg away; putting it down is an ordinary step.
+func lift(side: int) -> void:
+	if side == lifted:
+		return
+	var before := lifted
+	lifted = side
+	if side >= 0:
+		swinging = -1
+		preparing = -1
+		calm = false
+	elif before >= 0:
+		_begin_swing(before)
 
 
 ## facing: yaw basis. drift: extra centre-of-mass travel expected (walk intention).
@@ -64,6 +82,10 @@ func update(dt: float, facing: Basis, desired_vel: Vector3, enabled: bool, footi
 	# While the feet already contain the motion there is no reason to chase it.
 	var contained := swinging < 0 and balance.capture_offset < 0.005 and absf(desired_vel.x) < 0.1
 	_compute_ideals(facing, desired_vel, contained)
+	if lifted >= 0:
+		for side in 2:
+			foot_ref[side] = rig.sole_position(side)
+		return
 	if _planted_mode and enabled:
 		_release_stretched_feet()
 	if swinging >= 0:

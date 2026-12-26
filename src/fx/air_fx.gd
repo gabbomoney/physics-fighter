@@ -10,7 +10,7 @@ const MAX_PUFFS := 40
 
 var fighters: Array[Fighter] = []
 
-var _trails: Array[Array] = [[], [], [], []]       ## Per hand: [position, time, strength].
+var _trails: Array[Array] = [[], [], [], [], [], [], [], []]       ## Per hand and foot: [position, time, strength].
 var _ribbon := ImmediateMesh.new()
 var _drops: MultiMesh
 var _drop := []                                    ## [position, velocity, age, life, size]
@@ -131,12 +131,12 @@ func _draw_trails(cam: Camera3D) -> void:
 		var fighter := fighters[who]
 		if not is_instance_valid(fighter):
 			continue
-		for side in 2:
-			var trail: Array = _trails[who * 2 + side]
-			var hand := Seg.HAND_L + side * 3
+		for side in 4:
+			var trail: Array = _trails[who * 4 + side]
+			var hand := Seg.HAND_L + side * 3 if side < 2 else Seg.FOOT_L + (side - 2) * 3
 			var at := fighter.rig.bodies[hand].get_global_transform_interpolated().origin
 			var speed := (fighter.rig.vel[hand] - fighter.rig.vel[Seg.PELVIS]).length()
-			trail.append([at, _t, smoothstep(3.4, 8.5, speed) * fighter.arms.effort[side]])
+			trail.append([at, _t, smoothstep(3.4, 8.5, speed) * (fighter.arms.effort[side] if side < 2 else fighter.legs.effort[side - 2])])
 			while trail.size() > 2 and _t - trail[0][1] > TRAIL_LIFE:
 				trail.pop_front()
 			if trail.size() < 4:

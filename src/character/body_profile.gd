@@ -159,7 +159,7 @@ func build_joints() -> Array[JointDef]:
 		var l := Seg.THIGH_L + side * 3
 		var hz := z * hip_half_width
 		j[l] = _joint(Seg.PELVIS, Vector3(0, hip_y, hz), down, down,
-			Vector3(-0.8, -0.7, -0.6), Vector3(0.8, 0.7, 2.0), 420, 28, 260)
+			Vector3(-1.3, -1.2, -1.0), Vector3(1.3, 1.2, 2.5), 420, 28, 260)
 		j[l + 1] = _joint(l, Vector3(0, ankle_height + shin, hz), hinge, hinge,
 			Vector3(-2.5, 0, 0), Vector3(-0.02, 0, 0), 320, 18, 240)
 		j[l + 2] = _joint(l + 1, Vector3(0, ankle_height, hz), down, down,

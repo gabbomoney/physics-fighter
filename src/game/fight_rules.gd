@@ -15,6 +15,7 @@ signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
 const Seg := BodyProfile.Seg
 const PUNCH_COST := 0.125
+const KICK_COST := 0.19
 const DODGE_COST := 0.07
 const MIN_STRIKE_SPEED := 1.6     ## An arm leaning or brushing is not a punch.
 const MAX_DOWNS := 3              ## The fourth time is the last, count or no count.
@@ -48,14 +49,14 @@ var _last_blow: Array[float] = [0.0, 0.0]
 var _combo_left: Array[float] = [0.0, 0.0]
 var _habit: Array[int] = [-1, -1]             ## Last kind of punch landed by each...
 var _repeats: Array[int] = [0, 0]             ## ...and how many times in a row.
-var _was_thrust: Array[bool] = [false, false, false, false]
+var _was_thrust: Array[bool] = [false, false, false, false, false, false, false, false]
 ## Per arm: a thrown punch that has not landed yet, and whether the hand came back.
-var _loaded: Array[bool] = [false, false, false, false]
-var _weight: Array[float] = [0.0, 0.0, 0.0, 0.0]   ## Wind-up behind the punch, 0..1.
+var _loaded: Array[bool] = [false, false, false, false, false, false, false, false]
+var _weight: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   ## Wind-up behind the punch, 0..1.
 ## Rushed punches are worth less: 1 = thrown with rhythm, 0.5 = mashed and out of breath.
-var _fresh: Array[float] = [1.0, 1.0, 1.0, 1.0]
-var _dip: Array[float] = [0.0, 0.0, 0.0, 0.0]      ## Cocked low: an uppercut.
-var _cocked: Array[bool] = [true, true, true, true]
+var _fresh: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+var _dip: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]      ## Cocked low: an uppercut.
+var _cocked: Array[bool] = [true, true, true, true, true, true, true, true]
 var _was_dodging: Array[bool] = [false, false]
 var _threat: Array[float] = [9.0, 9.0]        ## Time since each fighter last threw.
 var _dodge_test: Array[float] = [-1.0, -1.0]  ## Seconds left to prove the dodge worked.
@@ -95,9 +96,9 @@ func start_round(fresh := true) -> void:
 	combo = [0, 0]
 	counter_left = [0.0, 0.0]
 	_combo_left = [0.0, 0.0]
-	_was_thrust = [false, false, false, false]
-	_loaded = [false, false, false, false]
-	_cocked = [true, true, true, true]
+	_was_thrust.fill(false)
+	_loaded.fill(false)
+	_cocked.fill(true)
 	_was_dodging = [false, false]
 	_threat = [9.0, 9.0]
 	_dodge_test = [-1.0, -1.0]
@@ -148,24 +149,25 @@ func _physics_process(dt: float) -> void:
 		f.grit = lerpf(0.42, 1.10, smoothstep(0.10, 0.80, 1.0 - health[who] / 100.0)) * lerpf(1.25, 1.0, f.arms.vigor)
 		_rest[who] += dt
 		counter_left[who] = maxf(counter_left[who] - dt, 0.0)
-		for side in 2:
-			var arm := who * 2 + side
-			var forward := f.arms.thrust[side] > 0.25
-			if not forward and f.arms.extension[side] < 0.62:
+		for side in 4:
+			var arm := who * 4 + side
+			var leg := side >= 2
+			var forward := f.limb_thrust(side) > 0.25
+			if not forward and (f.arms.extension[side] < 0.62 if not leg else f.legs.effort[side - 2] < 0.2 or f.legs.extension[side - 2] < 0.4):
 				_cocked[arm] = true
 			if forward and not _was_thrust[arm] and _cocked[arm]:
 				_cocked[arm] = false
 				_loaded[arm] = true
-				_weight[arm] = f.arms.load[side]
-				_dip[arm] = f.arms.dip(side)
+				_weight[arm] = f.limb_load(side)
+				_dip[arm] = 0.0 if leg else f.arms.dip(side)
 				var rhythm := smoothstep(0.12, 0.50, _threat[who])
 				_fresh[arm] = lerpf(0.55, 1.0, maxf(rhythm, _weight[arm])) * lerpf(0.55, 1.0, f.arms.vigor)
 				_threat[who] = 0.0
 				_rest[who] = 0.0
-				stamina[who] = maxf(stamina[who] - PUNCH_COST, 0.0)
+				stamina[who] = maxf(stamina[who] - (KICK_COST if leg else PUNCH_COST), 0.0)
 				thrown[who] += 1
 				strike_thrown.emit(who)
-			_was_thrust[who * 2 + side] = forward
+			_was_thrust[arm] = forward
 		var dodging := f.intent.dodge != Vector2.ZERO
 		if dodging and not _was_dodging[who]:
 			_rest[who] = 0.0
@@ -215,11 +217,17 @@ func _on_hit(hit: HitEvent) -> void:
 		return
 	if hit.blocked:
 		stamina[victim] = maxf(stamina[victim] - hit.impulse * 0.006, 0.0)
+		if RagdollRig.limb_of(hit.striker) >= 2 and _loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] and hit.impulse > 12.0:
+			# A guard stops a kick, but it is felt through the arms.
+			_loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] = false
+			health[victim] = maxf(health[victim] - minf(hit.impulse * 0.05, 2.5), 1.0)
 		damaged.emit(victim, 0.0, hit, false)
 		return
 	# One punch, one hit: a fist that stays against the face or brushes neck and chest on
 	# its way out does not count again.
-	var arm := attacker * 2 + (0 if hit.striker <= Seg.HAND_L else 1)
+	var limb := RagdollRig.limb_of(hit.striker)
+	var arm := attacker * 4 + limb
+	var kick := limb >= 2
 	if not _loaded[arm]:
 		return
 	var zone := 0.35
@@ -230,8 +238,9 @@ func _on_hit(hit: HitEvent) -> void:
 		Seg.ABDOMEN: zone = 0.80
 		Seg.CHEST: zone = 0.60
 		Seg.PELVIS: zone = 0.50
+		Seg.THIGH_L, Seg.THIGH_R, Seg.SHIN_L, Seg.SHIN_R: zone = 0.42
 	var counter := counter_left[attacker] > 0.0
-	var amount: float = hit.impulse * 0.135 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
+	var amount: float = hit.impulse * 0.135 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * (0.78 if kick else _hands(attacker)[0]) * hit.attacker.profile.power / hit.defender.profile.toughness
 	if hit.target in [Seg.HEAD, Seg.NECK]:
 		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
 	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
@@ -239,6 +248,12 @@ func _on_hit(hit: HitEvent) -> void:
 		# A high guard covers the head. The belly is the way around it.
 		amount *= 0.40 if hit.target in [Seg.HEAD, Seg.NECK] else 0.90
 	# The same punch again and again is seen coming: variety is worth more than speed.
+	if kick and hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS]:
+		# The whole hip is behind it: a push kick moves people more than it hurts them.
+		for seg: int in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST]:
+			hit.defender.rig.bodies[seg].apply_central_impulse(Vector3(hit.normal.x, 0, 0) * minf(hit.impulse, 45.0) * 0.55)
+	if kick and hit.target in [Seg.THIGH_L, Seg.THIGH_R, Seg.SHIN_L, Seg.SHIN_R]:
+		hit.defender.receive_shock(hit.target, hit.impulse * 0.5)      # The leg goes dead for a while.
 	var kind := arm * 6 + (3 if hit.target in [Seg.HEAD, Seg.NECK] else 0) + (2 if _dip[arm] > 0.4 else (1 if _weight[arm] > 0.4 else 0))
 	var repeats := _repeats[attacker] + 1 if kind == _habit[attacker] else 0
 	amount *= maxf(1.0 - 0.16 * repeats, 0.52)
@@ -269,7 +284,8 @@ func _on_hit(hit: HitEvent) -> void:
 	health[victim] = maxf(health[victim] - amount, 0.0)
 	round_damage[attacker] += amount
 	dealt[attacker] += amount
-	drew_blood.emit(hit, victim, clampf(amount / 8.0, 0.0, 1.0), _hands(attacker)[2])
+	if hit.target < Seg.THIGH_L:
+		drew_blood.emit(hit, victim, clampf(amount / 8.0, 0.0, 1.0), 0.7 if kick else _hands(attacker)[2])
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
 		hit.defender.knocked_out = true

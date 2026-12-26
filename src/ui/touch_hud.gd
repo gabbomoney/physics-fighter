@@ -5,6 +5,8 @@ extends Control
 const LINE := Color(1, 1, 1, 0.85)
 const FILL := Color(0.08, 0.07, 0.06, 0.34)
 const FILL_ON := Color(0.89, 0.27, 0.17, 0.72)
+const KICK := Color(0.25, 0.45, 0.68, 0.62)
+const KICK_ON := Color(0.36, 0.62, 0.92, 0.85)
 
 var touch: TouchInput
 var show_caption := true
@@ -34,6 +36,7 @@ func _draw() -> void:
 	draw_circle(knob, 40.0, FILL_ON)
 	_button(TouchInput.Role.ARM_L, "SX", touch.arms[0].active, touch.arms[1].active)
 	_button(TouchInput.Role.ARM_R, "DX", touch.arms[1].active, touch.arms[0].active)
+	_draw_switch()
 	_draw_free_area()
 	# While dragging, the tether shows exactly what the hand is told to do.
 	for i: int in touch.fingers:
@@ -43,6 +46,24 @@ func _draw() -> void:
 			draw_circle(origin, 9.0, LINE)
 			draw_line(origin, f.pos, LINE, 3.0, true)
 			draw_arc(f.pos, 34.0, 0, TAU, 32, LINE, 3.0, true)
+
+
+## Glove or foot: what SX and DX are driving right now.
+func _draw_switch() -> void:
+	var c: Vector2 = touch.centers[TouchInput.Role.SWITCH]
+	var size := TouchInput.SWITCH_RADIUS
+	draw_circle(c, size, KICK_ON if touch.kicking else FILL)
+	draw_arc(c, size, 0, TAU, 40, LINE, 3.0, true)
+	var ink := Color(1, 1, 1, 0.92)
+	var foot := PackedVector2Array([Vector2(-15, -30), Vector2(6, -30), Vector2(5, -2), Vector2(24, 9), Vector2(31, 17), Vector2(31, 25), Vector2(-17, 25), Vector2(-18, 8)])
+	var fist := PackedVector2Array([Vector2(-22, -18), Vector2(-12, -26), Vector2(16, -25), Vector2(26, -15), Vector2(25, 6), Vector2(12, 14), Vector2(12, 28), Vector2(-14, 28), Vector2(-14, 12), Vector2(-23, 5)])
+	var shape := foot if touch.kicking else fist
+	for i in shape.size():
+		shape[i] += c
+	draw_colored_polygon(shape, ink)
+	if not touch.kicking:
+		for x: float in [-7.0, 5.0, 16.0]:
+			draw_line(c + Vector2(x, -22), c + Vector2(x - 1.0, -4), Color(0, 0, 0, 0.55), 2.5, true)
 
 
 ## No button here on purpose: the whole free area reacts. The caption explains it and
@@ -70,7 +91,7 @@ func _button(role: TouchInput.Role, label: String, on: bool, other: bool) -> voi
 	var c: Vector2 = touch.centers[role]
 	# The button a wound-up punch passes over steps aside.
 	var seen := 0.30 if other and not on else 1.0
-	draw_circle(c, TouchInput.BUTTON_RADIUS, FILL_ON if on else Color(FILL, FILL.a * seen))
+	draw_circle(c, TouchInput.BUTTON_RADIUS, (KICK_ON if touch.kicking else FILL_ON) if on else (Color(KICK, KICK.a * seen) if touch.kicking else Color(FILL, FILL.a * seen)))
 	draw_arc(c, TouchInput.BUTTON_RADIUS, 0, TAU, 40, Color(LINE, LINE.a * seen), 2.0, true)
 	var font_size := 30 if label.length() <= 2 else 18
 	var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
