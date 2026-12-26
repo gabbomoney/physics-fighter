@@ -15,12 +15,33 @@ var _bank := {}                       ## id -> Array[AudioStream]
 var _last := {}                       ## id -> take played last
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
+var _music: AudioStreamPlayer
+
+const BUSES: Array[StringName] = [&"Master", &"Effetti", &"Musica"]
+## 0..1 each: everything, blows and voices, music.
+static var levels: Array[float] = [1.0, 1.0, 0.45]
+
+
+static func set_level(which: int, value: float) -> void:
+	levels[which] = clampf(value, 0.0, 1.0)
+	var bus := AudioServer.get_bus_index(BUSES[which])
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(levels[which] * levels[which], 0.0001)))
+		AudioServer.set_bus_mute(bus, levels[which] < 0.01)
+
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for i in [1, 2]:
+		if AudioServer.get_bus_index(BUSES[i]) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, BUSES[i])
+	for i in 3:
+		set_level(i, levels[i])
 	for i in 16:
 		var p := AudioStreamPlayer.new()
+		p.bus = BUSES[1]
 		add_child(p)
 		_voices.append(p)
 	for id: StringName in TAKES:
@@ -31,6 +52,15 @@ func _ready() -> void:
 			takes.append(load("%s%s_%d.wav" % [DIR, id, i]))
 		_bank[id] = takes
 	_bank[&"tick"] = [_click()] as Array[AudioStream]
+	var beat: AudioStreamWAV = load(DIR + "music.wav").duplicate()
+	beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	beat.loop_begin = 0
+	beat.loop_end = int(beat.get_length() * beat.mix_rate)
+	_music = AudioStreamPlayer.new()
+	_music.stream = beat
+	_music.bus = BUSES[2]
+	add_child(_music)
+	_music.play()
 
 
 func play(id: StringName, volume := 1.0, pitch := 1.0) -> void:

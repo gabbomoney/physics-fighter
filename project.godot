@@ -7,7 +7,7 @@ config/name="Physics Fighter"
 config/description="Active-ragdoll fighting sandbox: physics foundation prototype."
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [autoload]
 

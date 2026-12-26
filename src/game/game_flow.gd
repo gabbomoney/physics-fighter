@@ -295,6 +295,10 @@ func set_place(index: int) -> void:
 	menu.show_setup()
 
 
+func save_settings() -> void:
+	_save()
+
+
 ## 1 = the fist covers on screen the same distance as the finger.
 func set_sensitivity(value: float) -> void:
 	Tuning.set_param(&"arm_sensitivity", clampf(value, 0.5, 2.0))
@@ -304,6 +308,7 @@ func set_sensitivity(value: float) -> void:
 func set_gore(value: int) -> void:
 	gore = value
 	blood.level = value
+	_save()
 
 
 # --- Look -------------------------------------------------------------------------------------
@@ -771,6 +776,8 @@ func _save() -> void:
 	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore"]:
 		cfg.set_value("game", key, get(key))
 	cfg.set_value("game", "sensitivity", Tuning.arm_sensitivity)
+	cfg.set_value("game", "keys", DesktopInput.bindings)
+	cfg.set_value("game", "levels", SoundKit.levels)
 	cfg.save(SAVE_PATH)
 
 
@@ -778,6 +785,13 @@ func _load() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) != OK:
 		return
+	var keys: Dictionary = cfg.get_value("game", "keys", {})
+	for action: StringName in DesktopInput.DEFAULTS:
+		if keys.has(action):
+			DesktopInput.bindings[action] = keys[action]
+	var levels: Array = cfg.get_value("game", "levels", [])
+	for i in mini(levels.size(), 3):
+		SoundKit.levels[i] = clampf(levels[i], 0.0, 1.0)
 	Tuning.arm_sensitivity = clampf(cfg.get_value("game", "sensitivity", 1.0), 0.5, 2.0)
 	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore"]:
 		if cfg.has_section_key("game", key):

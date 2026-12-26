@@ -176,7 +176,11 @@ func show_title() -> void:
 	var c := flow.career
 	list.add_child(_button("Continua la carriera" if c.active else "Carriera", flow.open_career, true, 32))
 	list.add_child(_button("Incontro libero", flow.open_free, false, 28))
-	list.add_child(_button("Comandi", func() -> void: show_controls(show_title), false, 22))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 12)
+	row.add_child(_button("Comandi", func() -> void: show_controls(show_title), false, 22))
+	row.add_child(_button("Impostazioni", func() -> void: show_settings(show_title), false, 22))
+	list.add_child(row)
 	_put(list, 0, 392)
 
 
@@ -185,21 +189,131 @@ func show_controls(back: Callable) -> void:
 	_text("COMANDI", 60, 0, 46, Style.CREAM, true)
 	var touch := Platform.show_touch_controls
 	var rows := [
-		["Pugno", "Tieni SX o DX e trascina: la mano segue il dito" if touch else "Tieni un tasto del mouse e muovi: la mano segue"],
+		["Pugno", "Tieni SX o DX e trascina: la mano segue il dito" if touch else "Tieni %s o %s e muovi il mouse" % [DesktopInput.label_of(&"arm_left").to_lower(), DesktopInput.label_of(&"arm_right").to_lower()]],
 		["Caricare", "Tira indietro, poi lancia: più carichi, più fa male"],
 		["Montante", "Mano in basso, poi strappa in alto e avanti"],
 		["Addome", "Colpisci in basso: toglie il fiato e passa la guardia"],
-		["Schivata", "Scorri a destra dello schermo: indietro, giù, di lato" if touch else "Spazio insieme ad A, D, S o W"],
-		["Guardia", "Tieni fermo il dito a destra, fuori dai pulsanti" if touch else "Tieni Maiusc"],
+		["Schivata", "Scorri a destra dello schermo: indietro, giù, di lato" if touch else "%s insieme a una direzione" % DesktopInput.label_of(&"dodge")],
+		["Guardia", "Tieni fermo il dito a destra, fuori dai pulsanti" if touch else "Tieni %s" % DesktopInput.label_of(&"guard")],
 		["Contrattacco", "Schiva il suo colpo e rispondi subito: fa più male"],
 		["Fiato", "Barra chiara: se è vuota i pugni sono deboli"]]
 	for i in rows.size():
 		_text(rows[i][0], 23, 0, 138 + i * 56, Style.GOLD, true)
 		_text(rows[i][1], 21, 170, 139 + i * 56, Style.CREAM, false, 640)
-	_stepper("Sensibilità", "%d%%" % roundi(Tuning.arm_sensitivity * 100.0), 584, func(d: int) -> void:
-		flow.set_sensitivity(Tuning.arm_sensitivity + d * 0.1)
-		show_controls(back))
 	_bottom([_button("Indietro", back)])
+
+
+# --- Settings ----------------------------------------------------------------------------
+
+var _settings_tab := 0
+var _waiting: StringName = &""        ## Action whose new key is being asked for.
+var _settings_back: Callable
+
+
+func show_settings(back: Callable) -> void:
+	_settings_back = back
+	_waiting = &""
+	_new_page(800)
+	_text("IMPOSTAZIONI", 46, 0, 26, Style.CREAM, true)
+	var tabs := ["Audio", "Gioco"] if Platform.show_touch_controls else ["Audio", "Gioco", "Tasti"]
+	for i in tabs.size():
+		_put(_small(tabs[i], func() -> void:
+			_settings_tab = i
+			show_settings(back), i == _settings_tab, 150), i * 158, 104)
+	match tabs[mini(_settings_tab, tabs.size() - 1)]:
+		"Audio":
+			var names := ["Volume generale", "Effetti sonori", "Musica"]
+			for i in 3:
+				_slider(names[i], SoundKit.levels[i], 0.0, 1.0, 0.05, 206.0 + i * 88.0, func(v: float) -> void: SoundKit.set_level(i, v),
+					func() -> void: flow.sound.play(&"head", 0.8) if i < 2 else null)
+		"Gioco":
+			_slider("Sensibilità", Tuning.arm_sensitivity, 0.5, 2.0, 0.05, 206.0, func(v: float) -> void: Tuning.set_param(&"arm_sensitivity", v))
+			_text("Più alta: basta un movimento più corto per lo stesso pugno.", 18, 0, 268, Style.DIM)
+			_stepper("Sangue", ["Spento", "Ridotto", "Pieno"][flow.gore], 322, func(d: int) -> void:
+				flow.set_gore(posmod(flow.gore + d, 3))
+				show_settings(back))
+		"Tasti":
+			var k := 0
+			for action: StringName in DesktopInput.DEFAULTS:
+				var x := (k % 2) * 350.0
+				var y := 186.0 + (k / 2) * 88.0
+				_text(DesktopInput.LABELS[action], 18, x, y, Style.DIM)
+				var b := _small(DesktopInput.label_of(action), func() -> void: pass, false, 320)
+				b.custom_minimum_size.y = 46
+				b.pressed.connect(func() -> void:
+					if _waiting == &"":
+						b.text = "Premi un tasto…"
+						_ask.call_deferred(action))
+				_put(b, x, y + 26)
+				k += 1
+			_text("Clicca un comando, poi premi il tasto o il pulsante del mouse. Esc annulla.", 18, 0, 544, Style.GOLD)
+	var buttons := [_button("Fatto", func() -> void:
+		flow.save_settings()
+		back.call(), true)]
+	if tabs[mini(_settings_tab, tabs.size() - 1)] == "Tasti":
+		buttons.append(_button("Ripristina", func() -> void:
+			DesktopInput.bindings = DesktopInput.DEFAULTS.duplicate()
+			DesktopInput.apply()
+			show_settings(back)))
+	_bottom(buttons)
+
+
+func _ask(action: StringName) -> void:
+	_waiting = action
+
+
+func _input(event: InputEvent) -> void:
+	if _waiting == &"" or not (event is InputEventKey or event is InputEventMouseButton) or not event.is_pressed() or event.is_echo():
+		return
+	get_viewport().set_input_as_handled()
+	var code := DesktopInput.code_of(event)
+	if code != KEY_ESCAPE and code != 0 and not code in [-MOUSE_BUTTON_WHEEL_UP, -MOUSE_BUTTON_WHEEL_DOWN]:
+		DesktopInput.bind(_waiting, code)
+		flow.save_settings()
+	show_settings(_settings_back)
+
+
+func _slider(label: String, value: float, from: float, to: float, step: float, y: float, change: Callable, done := Callable()) -> void:
+	_text(label, 23, 0, y, Style.CREAM, true)
+	var shown := _text("%d%%" % roundi(value * 100.0), 23, 560, y, Style.GOLD, true)
+	var s := HSlider.new()
+	s.min_value = from
+	s.max_value = to
+	s.step = step
+	s.value = value
+	s.focus_mode = Control.FOCUS_NONE
+	s.custom_minimum_size = Vector2(640, 40)
+	for part: Array in [[&"slider", Color(1, 1, 1, 0.16)], [&"grabber_area", Style.GOLD], [&"grabber_area_highlight", Style.GOLD]]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = part[1]
+		box.set_corner_radius_all(5)
+		box.content_margin_top = 5
+		box.content_margin_bottom = 5
+		s.add_theme_stylebox_override(part[0], box)
+	var knob := _knob()
+	for icon: StringName in [&"grabber", &"grabber_highlight", &"grabber_disabled"]:
+		s.add_theme_icon_override(icon, knob)
+	s.value_changed.connect(func(v: float) -> void:
+		shown.text = "%d%%" % roundi(v * 100.0)
+		change.call(v))
+	s.drag_ended.connect(func(_changed: bool) -> void:
+		if done.is_valid():
+			done.call()
+		flow.save_settings())
+	_put(s, 0, y + 28)
+
+
+static var _knob_texture: ImageTexture
+
+static func _knob() -> ImageTexture:
+	if _knob_texture == null:
+		var img := Image.create(34, 34, false, Image.FORMAT_RGBA8)
+		for y in 34:
+			for x in 34:
+				var k := clampf(16.5 - Vector2(x - 16.5, y - 16.5).length(), 0.0, 1.0)
+				img.set_pixel(x, y, Color(Style.CREAM, k))
+		_knob_texture = ImageTexture.create_from_image(img)
+	return _knob_texture
 
 
 func show_fighters(title: String, selected: int, next_label: String, customise: bool) -> void:
@@ -377,6 +491,7 @@ func show_pause() -> void:
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override(&"separation", 14)
 	list.add_child(_button("Riprendi", flow.toggle_pause, true, 32))
+	list.add_child(_button("Impostazioni", func() -> void: show_settings(show_pause)))
 	list.add_child(_button("Comandi", func() -> void: show_controls(show_pause)))
 	list.add_child(_button("Abbandona", flow.give_up))
 	_put(list, 0, 236)

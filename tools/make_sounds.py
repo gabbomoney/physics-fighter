@@ -126,6 +126,36 @@ def applause(sec, people):
     w = fftconvolve(x, ROOM)[:len(x)]; y = low(.55 * x + .5 * w, 7500); y[-6000:] *= np.linspace(1, 0, 6000)
     return rms1(np.tanh(y / y.std() * .3)) * .8
 
+def music():
+    """Eight bars of drums, bass and muted power chords at 100 bpm. Loops without a seam."""
+    beat = .6; n = int(32 * beat * SR); x = np.zeros(n)
+    def put(layer, b, g):
+        i = int(b * beat * SR) % n; m = min(len(layer), n - i); x[i:i + m] += layer[:m] * g; x[:len(layer) - m] += layer[m:] * g
+    def string(f, sec, mute):
+        k = int(SR / f); buf = low(noise(k), 5200); out = np.zeros(int(sec * SR))
+        for i in range(0, len(out), k):
+            out[i:i + k] = buf[:len(out[i:i + k])]; buf = mute * .5 * (buf + np.roll(buf, 1))
+        return out
+    def chord(note, sec, mute):
+        f = 82.41 * 2 ** (note / 12); y = sum(string(q, sec, mute) for q in (f, f * 1.498, f * 2.003))
+        y = np.tanh(rms1(y) * 5); y = band(y, 90, 3600); y *= np.minimum(np.arange(len(y))[::-1] / 900, 1); return rms1(y)
+    kick = thump(.32, 160, 47, .022, .09); t = t_(.22)
+    snare = rms1(band(noise(len(t)), 900, 7500) * np.exp(-t / .05) + .9 * np.sin(2 * np.pi * 190 * t) * np.exp(-t / .045))
+    hat = rms1(high(noise(int(.05 * SR)), 7500) * np.exp(-t_(.05) / .013))
+    roots = [0, 0, 3, 5, 0, 0, 7, 5]
+    for bar in range(8):
+        o = bar * 4; root = roots[bar]
+        for b in (0, 1.5, 2.5) + ((3.75,) if bar % 2 else ()): put(kick, o + b, .95)
+        for b in (1, 3): put(snare, o + b, .5)
+        if bar == 7:
+            for k in range(4): put(snare, o + 3 + k * .25, .22 + .08 * k)
+        for k in range(8): put(hat, o + k * .5, .13 if k % 2 else .20)
+        put(chord(root, .95, .996), o, .26)
+        for b in (1.5, 2, 2.5, 3.5): put(chord(root + (3 if b == 3.5 and bar % 4 == 3 else 0), .20, .97), o + b, .22)
+        for b, l in ((0, .8), (1.5, .3), (2.5, .5), (3.5, .25)):
+            tt = t_(l); f = 41.2 * 2 ** (root / 12); put(np.tanh(2 * np.sin(2 * np.pi * f * tt) + .6 * np.sin(4 * np.pi * f * tt)) * np.minimum(tt / .004, 1) * np.minimum((l - tt) / .03, 1), o + b, .34)
+    return rms1(np.tanh(x * 1.1)) * .8
+
 def save(name, x):
     wavfile.write(os.path.join(OUT, name + '.wav'), SR, (np.clip(x, -1, 1) * 32000).astype(np.int16))
 
@@ -139,5 +169,5 @@ for i in range(6):
 for i in range(3):
     save(f'slip_{i}', swing(u(.24, .3), 300, 900, i)); save(f'fall_{i}', fall(i)); save(f'rattle_{i}', rattle(i))
     save(f'cheer_{i}', applause(2.4, 45))
-save('bell', bell())
+save('bell', bell()); save('music', music())
 print(len(os.listdir(OUT)), 'files')
