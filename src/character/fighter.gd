@@ -21,6 +21,7 @@ const SHOCK_RECOVERY := 0.42          ## Muscle control regained per second.
 @export var auto_recover := true
 ## Knocked out: the legs stay gone until the next reset.
 var knocked_out := false
+var grit := 1.0                        ## Shock taken from a blow: a fresh man has a hard chin (set by the rules).
 ## Breathing, bouncing on the toes, loose hands. Off in tests, which need stillness.
 var lively := false
 var _life := 0.0
@@ -88,6 +89,7 @@ func reset() -> void:
 	var foe_x := opponent.spawn_x if opponent else spawn_x + (1.0 if team == 0 else -1.0)
 	facing_yaw = 0.0 if foe_x >= spawn_x else PI
 	knocked_out = false
+	grit = 1.0
 	arms.vigor = 1.0
 	shock = 0.0
 	leg_shock = 0.0
@@ -416,7 +418,7 @@ func _update_tone(dt: float) -> void:
 
 ## Called by the combat system with the impulse (N·s) a segment really received.
 func receive_shock(seg: int, impulse: float) -> void:
-	var gain := Tuning.shock_sensitivity / Tuning.body_mass / profile.toughness
+	var gain := Tuning.shock_sensitivity / Tuning.body_mass / profile.toughness * grit
 	if arms.is_guarding(0) and arms.is_guarding(1):
 		gain *= 0.5   # Chin tucked, neck braced: what slips through hurts less.
 	match seg:

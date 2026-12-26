@@ -5,6 +5,7 @@ render_mode specular_schlick_ggx, cull_back;
 // COLOR.rgb = base colour, COLOR.a = material: 1 skin, 0.6 leather, 0.3 cloth, 0.1 hair
 uniform sampler2D blood_map : filter_linear_mipmap, repeat_disable, hint_default_black;
 uniform sampler2D paint_map : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
+uniform sampler2D cloth_map : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform float sweat : hint_range(0.0, 1.0) = 0.15;
 uniform float flush : hint_range(0.0, 1.0) = 0.0;
@@ -27,7 +28,10 @@ void fragment() {
 	base *= mix(1.0, mix(0.90, 1.08, fine), mix(1.0, 0.35, skin));
 	// Blood under the skin: red cheeks and knuckles, purple swelling.
 	base = mix(base, base * vec3(1.22, 0.78, 0.74), skin * (0.05 + 0.10 * g + 0.40 * flush));
-	base = mix(base, paint.rgb, paint.a);
+	base = mix(base, paint.rgb, paint.a * skin);
+	float cloth = smoothstep(0.20, 0.26, COLOR.a) * (1.0 - smoothstep(0.34, 0.42, COLOR.a));
+	vec4 print = texture(cloth_map, UV);
+	base = mix(base, print.rgb * mix(0.88, 1.06, fine), print.a * cloth);
 	float bruise = marks.g * skin * smoothstep(0.1, 0.7, marks.g + g * 0.25);
 	base = mix(base, base * vec3(0.58, 0.30, 0.42), bruise * 0.85);
 

@@ -26,6 +26,19 @@ const FIGHTERS: Array[Dictionary] = [
 		look = {skin = 0, hair = 5, hair_color = 1, beard = 2, muscle = 0.95, fat = 0.35, jaw = 1.0, brow = 1.0, bottom_color = 2, hands = 1, glove_color = 0}},
 	{name = "Tano Mazza", nick = "Grandine", weight = 2, stats = [10, 5, 4, 7], tall = 1.02, kg = 104,
 		look = {skin = 2, hair = 0, hair_color = 0, beard = 1, muscle = 1.0, fat = 0.10, nose = 0.7, jaw = 0.7, tattoo = 2, bottom_color = 7, hands = 1, glove_color = 2}},
+	# The author and his friends.
+	{name = "Flavio C.", nick = "Colpo Secco", weight = 1, stats = [7, 7, 6, 6], tall = 1.01, kg = 79,
+		look = {skin = 0, hair = 7, hair_color = 1, muscle = 0.45, fat = 0.10, nose = -0.2, jaw = 0.1, brow = 0.2, studs = true, dressed = true,
+			top = 5, top_color = 9, top_accent = 11, bottom = 1, bottom_color = 11, bottom_accent = 9, hands = 1, glove_color = 0, barefoot = false, shoes = 0}},
+	{name = "Maser B.", nick = "Il Muro", weight = 1, stats = [8, 5, 6, 7], tall = 1.02, kg = 83,
+		look = {skin = 1, hair = 6, hair_color = 1, muscle = 0.55, fat = 0.15, nose = 0.1, jaw = 0.2, dressed = true,
+			top = 4, top_color = 0, top_accent = 8, bottom = 2, bottom_color = 1, bottom_accent = -2, hands = 2, barefoot = false, shoes = 0}},
+	{name = "Gabriele D.", nick = "Sei Sette", weight = 1, stats = [6, 8, 7, 5], tall = 1.00, kg = 78,
+		look = {skin = 1, hair = 6, hair_color = 7, muscle = 0.50, fat = 0.05, nose = 0.0, jaw = -0.1, glasses = true, chain = true, dressed = true,
+			top = 6, top_color = 0, top_accent = 8, bottom = 0, bottom_color = 8, bottom_accent = -2, hands = 1, glove_color = 0, barefoot = false, shoes = 6}},
+	{name = "Mattia T.", nick = "Fuorigioco", weight = 1, stats = [6, 7, 8, 5], tall = 1.03, kg = 78,
+		look = {skin = 0, hair = 7, hair_color = 6, muscle = 0.45, fat = 0.05, nose = 0.1, jaw = 0.0, brow = 0.3, dressed = true,
+			top = 2, top_color = 10, top_accent = 11, bottom = 0, bottom_color = 11, bottom_accent = -2, socks = 11, hands = 2, barefoot = false, shoes = 9}},
 ]
 
 const FIRST: Array[String] = ["Aldo", "Brando", "Cesare", "Davor", "Elia", "Fausto", "Goran", "Hamid", "Ivo", "Jacopo", "Karim", "Lapo",

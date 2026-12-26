@@ -3,7 +3,7 @@ extends Camera3D
 ## Side-view camera that frames both fighters. Can also focus one of them (selection
 ## screen) or pull back (location screen), and shakes on heavy hits.
 
-enum Shot { FIGHT, PORTRAIT, WIDE }
+enum Shot { FIGHT, PORTRAIT, WIDE, DRESS }
 
 @export var min_distance := 3.65
 @export var max_distance := 7.0
@@ -13,6 +13,8 @@ enum Shot { FIGHT, PORTRAIT, WIDE }
 var fighters: Array[Fighter] = []
 var shot := Shot.FIGHT
 var side_shift := 0.0           ## Metres the scene moves right, to clear menu text.
+var panel := 0.0                ## DRESS: width of the menu on the left, canvas pixels.
+var frame := Vector2(0.90, 3.1) ## DRESS: height looked at, distance.
 var subject := 0                ## Fighter shown by PORTRAIT.
 var _focus := Vector3(0, 1.0, 0)
 var _eye := Vector3(0, 1.3, 4.0)
@@ -71,6 +73,12 @@ func _update(blend: float) -> void:
 				var toward := 1.0 if subject == 0 else -1.0
 				focus = Vector3(p.x - toward * 0.62, 1.08, 0.0)
 				eye = Vector3(p.x + toward * 1.15 + sin(_t * 0.4) * 0.12, 1.42, 2.75)
+		Shot.DRESS:
+			if subject < fighters.size():
+				var p := fighters[subject].rig.bodies[BodyProfile.Seg.PELVIS].get_global_transform_interpolated().origin
+				focus = Vector3(p.x, frame.x, 0.0)
+				eye = Vector3(p.x, frame.x + 0.12 * frame.y, frame.y)
+				side_shift = panel * 0.5 * Platform.metres_per_pixel
 		Shot.WIDE:
 			focus = Vector3(sin(_t * 0.25) * 0.35, 1.25, -0.8)
 			eye = Vector3(sin(_t * 0.25) * 1.5, 1.9, 6.3)

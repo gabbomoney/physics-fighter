@@ -299,13 +299,14 @@ func guard_block() -> void:
 
 
 ## Throws up to `count` head shots; returns how many it took to drop the opponent (0 = none).
-func _flurry(first_side: int, guarded: bool, count: int) -> int:
+func _flurry(first_side: int, guarded: bool, count: int, energy := 100.0) -> int:
 	await place(0.76)
 	var rules := FightRules.new()     # As in a real fight: loaded punches stun more.
 	add_child(rules)
 	rules.bind(m)
 	for hit in count:
-		rules.start_round()             # Fresh health: this is about balance, not points.
+		rules.start_round()             # Same energy every time: this is about balance.
+		rules.health[1] = energy
 		rules.active = true
 		b.intent.guard = guarded
 		if not guarded:
@@ -327,10 +328,12 @@ func _flurry(first_side: int, guarded: bool, count: int) -> int:
 
 func knockdown() -> void:
 	for side in 2:
-		var open: int = await _flurry(side, false, 14)
-		check("clean head shots drop an unguarded opponent", open > 1, "after %d" % open)
-		var closed: int = await _flurry(side, true, 14)
-		check("a guard lasts much longer", closed == 0 or closed >= open * 2, "%d" % closed)
+		var worn: int = await _flurry(side, false, 14, 35.0)
+		check("clean head shots drop a worn man", worn > 1, "after %d" % worn)
+		var fresh: int = await _flurry(side, false, 6)
+		check("a fresh one stands longer", fresh == 0 or fresh > worn, "%d" % fresh)
+		var closed: int = await _flurry(side, true, 14, 35.0)
+		check("a guard lasts much longer", closed == 0 or closed >= worn * 2, "%d" % closed)
 
 
 func fall_recover() -> void:
@@ -854,12 +857,12 @@ func career() -> void:
 func bodies() -> void:
 	var slowest := 0
 	for i in Roster.FIGHTERS.size():
-		for top in 4:
+		for top in Build.TOPS.size():
 			var b := Roster.build(i)
 			b.top = top
 			b.hands = top % 3
 			b.barefoot = top % 2 == 0
-			b.bottom = top % 2
+			b.bottom = top % 3
 			var t0 := Time.get_ticks_msec()
 			var mesh := BodyMesh.create(Roster.profile(Roster.FIGHTERS[i], Roster.FIGHTERS[i].stats), b, null)
 			slowest = maxi(slowest, Time.get_ticks_msec() - t0)
@@ -873,7 +876,7 @@ func bodies() -> void:
 				check("%s top %d is clean" % [Roster.FIGHTERS[i].name, top], false, "%d bad points of %d" % [bad, v.size()])
 			if i == 0 and top == 2:
 				print("  vertices: ", v.size())
-	check("36 looks build", true)
+	check("all looks build", true)
 	# Left and right limbs must be shaded alike.
 	var pair := BodyMesh.create(BodyProfile.new(), Build.new(), null).surface_get_arrays(0)
 	var light := [0.0, 0.0]

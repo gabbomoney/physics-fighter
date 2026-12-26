@@ -51,6 +51,8 @@ var _run := 0                     ## Cancels pending sequences when leaving.
 var _outfit_from := Page.PLAYER
 var _new_career := false
 var _heat := 0.0
+var _facing := 0.0                ## Rotation of the figure shown in the menus.
+var outfit_tab := 0
 
 
 func _ready() -> void:
@@ -95,6 +97,7 @@ func _ready() -> void:
 	rules.knocked_out.connect(func(who: int) -> void:
 		_slow(0.22, 1.0)
 		_end_round(1 - who, true))
+	rules.counted.connect(_count)
 	rules.combo_changed.connect(func(who: int, count: int) -> void:
 		if count >= 2:
 			hud.pop_combo(who))
@@ -144,7 +147,9 @@ func _profile(index: int) -> BodyProfile:
 
 
 func _build(index: int) -> Build:
-	return Build.from_dict(outfits[index]) if outfits.has(index) else Roster.build(index)
+	var b := Build.from_dict(outfits[index]) if outfits.has(index) else Roster.build(index)
+	b.dressed = Roster.build(index).dressed
+	return b
 
 
 func _stage_free() -> void:
@@ -183,9 +188,35 @@ func _enter(next: Page) -> void:
 	_message.text = ""
 	match_node.player.visible = next != Page.FOE
 	match_node.opponent.visible = not next in [Page.PLAYER, Page.OUTFIT, Page.CAREER]
-	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5, Page.CAREER: 0.55, Page.OUTFIT: 0.1, Page.PLAYER: 0.25, Page.FOE: 0.25}.get(next, 0.0)
+	for who in 2:
+		if rules.fighter(who).visual:
+			rules.fighter(who).visual.turn = 0.0
+	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5, Page.CAREER: 0.55}.get(next, 0.0)
 	if fighting:
 		menu.clear()
+
+
+## Whole figure beside the menu, turned toward us. frame: height looked at, distance.
+func _present(who: int, frame := Vector2(0.95, 3.0), angle := 0.9) -> void:
+	var cam := match_node.camera
+	cam.shot = FightCamera.Shot.DRESS
+	cam.subject = who
+	cam.panel = MenuScreen.PANEL
+	cam.frame = frame
+	_facing = -angle if who == 0 else angle
+	_apply_turn()
+
+
+## The finger turns the figure like a statue on a stand.
+func turn_figure(pixels: float) -> void:
+	_facing += pixels * 0.009
+	_apply_turn()
+
+
+func _apply_turn() -> void:
+	var v := rules.fighter(match_node.camera.subject).visual
+	if v:
+		v.turn = _facing
 
 
 func _portrait(who: int) -> void:
@@ -221,7 +252,7 @@ func _open_selection(which: Page) -> void:
 	_enter(which)
 	blood.clear()
 	match_node.reset()
-	_portrait(1 if which == Page.FOE else 0)
+	_present(1 if which == Page.FOE else 0)
 	_show_off = 0.8
 	if which == Page.FOE:
 		menu.show_fighters("Contro chi?", picks[1], "Avanti", true)
@@ -287,23 +318,46 @@ func open_outfit() -> void:
 	_enter(Page.OUTFIT)
 	match_node.player.visible = who == 0
 	match_node.opponent.visible = who == 1
-	_portrait(who)
+	outfit_tab = 0
+	show_outfit_tab(0)
+
+
+## Each tab frames what it changes.
+func show_outfit_tab(which: int) -> void:
+	outfit_tab = which
+	var who := 1 if _outfit_from == Page.FOE else 0
+	var f := rules.fighter(who)
+	# Hands down, so that the clothes can be seen.
+	f.intent.arm_active = [true, true]
+	var down := Vector2(-0.24 * f.facing_basis().x.x, -0.62)
+	f.intent.arm_offset = [down, down]
+	if MenuScreen.TABS[which] == "Extra":
+		f.intent.clear()              # In guard, as the camera sees him when he fights.
+	match MenuScreen.TABS[which]:
+		"Testa": _present(who, Vector2(1.60, 1.15), 1.0)
+		"Extra": _present(who, Vector2(1.28, 1.9), 0.25)
+		_: _present(who)
 	menu.show_outfit(_editing())
 
 
 func restyle(key: String, value: Variant) -> void:
 	var b := _editing().copy()
 	b.set(key, value)
+	if key == "shoes":
+		b.barefoot = false
 	match_node.redress(1 if _outfit_from == Page.FOE else 0, b)
 	if _outfit_from == Page.CAREER:
 		career.outfit = b.to_dict()
 		career.save()
 	else:
 		outfits[picks[1 if _outfit_from == Page.FOE else 0]] = b.to_dict()
+	_apply_turn()
 	menu.show_outfit(b)
 
 
 func close_outfit() -> void:
+	rules.fighter(0).intent.clear()
+	rules.fighter(1).intent.clear()
 	_save()
 	if _outfit_from == Page.CAREER:
 		open_career()
@@ -414,6 +468,54 @@ func _next_round() -> void:
 	match_node.brain.mode = OpponentBrain.Mode.SKILLED
 
 
+## Down and out of energy, but not finished: the referee counts. The better he fought,
+## the sooner he is up and the more he has left.
+func _count(who: int) -> void:
+	var run := _run
+	_busy = true
+	_slow(0.25, 0.7)
+	match_node.router.release_all()
+	match_node.router.enabled = false
+	match_node.brain.mode = OpponentBrain.Mode.PASSIVE
+	match_node.brain.calm()
+	demo.fighter = null
+	var fallen := rules.fighter(who)
+	var standing := rules.fighter(1 - who)
+	fallen.intent.clear()
+	standing.intent.clear()
+	await _pause_for(1.1)
+	var beats := roundi(lerpf(9.0, 5.0, rules.form(who)))
+	for i in beats:
+		if run != _run:
+			return
+		standing.intent.move.x = -standing.facing_basis().x.x * 0.5 if absf(standing.rig.com.x - fallen.rig.com.x) < 1.5 and absf(standing.rig.com.x) < 2.0 else 0.0
+		say(str(i + 1), 0.30, Style.CREAM if i < 7 else Style.RED.lightened(0.15))
+		sound.play(&"tick", 0.8, 0.8)
+		await _pause_for(0.62)
+	if run != _run:
+		return
+	standing.intent.clear()
+	fallen.knocked_out = false
+	fallen.shock = 0.0
+	for i in 80:
+		await _pause_for(0.1)
+		if run != _run:
+			return
+		if fallen.state == Fighter.State.STABLE:
+			break
+	rules.rise(who)
+	say("IN PIEDI!", 0.7, Style.GOLD)
+	sound.play(&"cheer", 0.5)
+	await _pause_for(0.5)
+	if run != _run:
+		return
+	_busy = false
+	rules.active = true
+	match_node.router.enabled = true
+	match_node.brain.calm()
+	match_node.brain.mode = OpponentBrain.Mode.SKILLED
+
+
 ## winner -1 = the bell rang.
 func _end_round(winner: int, by_ko: bool) -> void:
 	if _busy:
@@ -428,14 +530,13 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	match_node.brain.calm()
 	var better := 0 if rules.round_damage[0] >= rules.round_damage[1] else 1
 	scores[better] += 10
-	scores[1 - better] += 9
+	scores[1 - better] += 9 - mini(rules.round_downs[1 - better], 2)
 	if by_ko:
 		say("K.O.", 1.9, Style.RED.lightened(0.15))
 	else:
 		sound.play(&"bell", 0.8)
 		say("FINE ROUND", 1.2)
-	sound.play(&"cheer", 0.8)
-	sound.excite(1.0)
+	sound.play(&"cheer", 0.6)
 	match_node.arena.cheer(1.0)
 	await _pause_for(3.4 if by_ko else 2.4)
 	if run != _run:
@@ -514,7 +615,6 @@ func give_up() -> void:
 func _process(dt: float) -> void:
 	if get_tree().paused:
 		return
-	sound.set_room(page == Page.FIGHT)
 	if page == Page.FIGHT:
 		_footsteps()
 		if not _busy:
@@ -644,9 +744,6 @@ func _footsteps() -> void:
 func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> void:
 	if amount > 4.0:
 		sound.play(&"grunt", clampf(amount / 16.0, 0.25, 0.6), 1.05 if victim == 0 else 0.90)
-		sound.excite(clampf(amount / 9.0, 0.3, 1.0))
-	if amount > 7.5:
-		sound.play(&"ooh", clampf(amount / 17.0, 0.4, 0.8))
 	if victim == 1:
 		match_node.brain.on_was_hit()
 	if amount > 0.0:
@@ -655,14 +752,12 @@ func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> 
 
 func _on_perfect_dodge(who: int) -> void:
 	if who == 0:
-		sound.excite(0.5)
 		_slow(0.35, 0.28)
 
 
 func _on_knocked_down(_who: int) -> void:
 	sound.play(&"fall", 0.9)
-	sound.play(&"cheer", 0.6)
-	sound.excite(1.0)
+	sound.play(&"cheer", 0.45)
 	match_node.camera.shake(0.035)
 	match_node.arena.cheer(0.8)
 

@@ -144,7 +144,11 @@ func _folds(y: float, angle: float, amount: float, seed_offset: float) -> float:
 
 
 func _torso() -> void:
-	sc.tube(TORSO_Y.x, TORSO_Y.y, 46, 36, _torso_point, _torso_weights, _skin_tint, TORSO, TORSO_Y, false, true)
+	# Skin shrinks under the clothes, or it would show through when the body bends.
+	var covered := b.short_sleeves() or b.long_sleeves()
+	sc.tube(TORSO_Y.x, TORSO_Y.y, 46, 36, func(y: float, angle: float) -> Vector3:
+		return _torso_point(y, angle, -0.014 * smoothstep(1.500, 1.470, y) if covered else 0.0),
+		_torso_weights, _skin_tint, TORSO, TORSO_Y, false, true)
 	var top_color: Color = Build.CLOTH_COLORS[b.top_color]
 	match Build.TOPS[b.top]:
 		&"canotta":
@@ -158,8 +162,10 @@ func _torso() -> void:
 				var yy := minf(y, limit)
 				return _torso_point(yy, angle, 0.0095 + _folds(yy, angle, 0.004, 1.0), 0.0),
 				_torso_weights, _cloth(top_color), TORSO, TORSO_Y)
-		&"maglietta", &"felpa":
-			var tee := Build.TOPS[b.top] == &"maglietta"
+		&"nudo":
+			pass
+		_:
+			var tee := b.short_sleeves()
 			var thick := 0.016 if tee else 0.032
 			var fold := 0.009 if tee else 0.015
 			sc.tube(0.965, 1.525, 26, 36, func(y: float, angle: float) -> Vector3:
@@ -200,18 +206,23 @@ func _arm(side: int) -> void:
 			return [Seg.UPPER_ARM_L + side * 3, Seg.CHEST, 0.45 * smoothstep(1.43, 1.52, y)]
 		return [Seg.FOREARM_L + side * 3, Seg.UPPER_ARM_L + side * 3, smoothstep(1.135, 1.205, y)]
 	_flip(sg, func() -> void:
-		sc.tube(ARM_Y.x, ARM_Y.y, 34, 18, point, weigh, _skin_tint, ARM[side], ARM_Y))
-	var kind := Build.TOPS[b.top]
-	if kind == &"maglietta" or kind == &"felpa":
-		var low := 1.26 if kind == &"maglietta" else 0.925
-		var thick := 0.011 if kind == &"maglietta" else 0.017
+		var from := 1.30 if b.short_sleeves() else (0.98 if b.long_sleeves() else 9.0)
+		sc.tube(ARM_Y.x, ARM_Y.y, 34, 18, func(y: float, angle: float) -> Vector3:
+			var q: Vector3 = point.call(y, angle)
+			var tuck := smoothstep(from, from + 0.03, y)
+			return Vector3(q.x * (1.0 - 0.35 * tuck), q.y - 0.03 * tuck * smoothstep(1.40, 1.51, y), z0 + (q.z - z0) * (1.0 - 0.35 * tuck)),
+			weigh, _skin_tint, ARM[side], ARM_Y))
+	var tee := b.short_sleeves()
+	if tee or b.long_sleeves():
+		var low := 1.26 if tee else 0.925
+		var thick := 0.011 if tee else 0.017
 		var c: Color = Build.CLOTH_COLORS[b.top_color]
 		_flip(sg, func() -> void:
 			sc.tube(low, 1.51, 18, 18, func(y: float, angle: float) -> Vector3:
 				var base: Vector3 = point.call(minf(y, 1.507), angle)
 				var axis := Vector3(0, base.y, z0)
 				var out := (base - axis).normalized() if base.distance_to(axis) > 0.001 else Vector3.UP
-				var loose := thick + _folds(y, angle, 0.011, 8.0 + side) + (0.012 * smoothstep(1.34, 1.26, y) if kind == &"maglietta" else 0.0)
+				var loose := thick + _folds(y, angle, 0.011, 8.0 + side) + (0.012 * smoothstep(1.34, 1.26, y) if tee else 0.012 * smoothstep(0.96, 1.02, y))
 				return base + out * loose,
 				weigh, _cloth(c), ARM[side], ARM_Y))
 
@@ -253,9 +264,19 @@ func _leg(side: int) -> void:
 			return [Seg.THIGH_L + side * 3, Seg.PELVIS, 0.75 * smoothstep(0.86, 1.00, y)]
 		return [Seg.SHIN_L + side * 3, Seg.THIGH_L + side * 3, smoothstep(0.44, 0.56, y)]
 	_flip(sg, func() -> void:
-		sc.tube(LEG_Y.x, LEG_Y.y, 32, 18, point, weigh, _skin_tint, LEG[side], LEG_Y))
+		sc.tube(LEG_Y.x, LEG_Y.y, 32, 18, func(y: float, angle: float) -> Vector3:
+			var q: Vector3 = point.call(y, angle)
+			if b.socks >= 0 and y < 0.44:
+				q += Vector3(cos(deg_to_rad(angle)), 0, sg * sin(deg_to_rad(angle))) * 0.004
+			return q,
+			weigh, func(y: float, angle: float, hollow: float) -> Color:
+				if b.socks < 0 or y > 0.44:
+					return _skin_tint(y, angle, hollow)
+				var s := Build.CLOTH_COLORS[b.socks]
+				return _shade(Color(s.r, s.g, s.b, 0.3), hollow, 0.3), LEG[side], LEG_Y))
 	var c: Color = Build.CLOTH_COLORS[b.bottom_color]
-	var long := Build.BOTTOMS[b.bottom] == &"pantaloni"
+	var long := b.bottom > 0
+	var wide := 1.0 if Build.BOTTOMS[b.bottom] == &"larghi" else 0.0
 	var low := 0.075 if long else 0.585
 	var stripe := c.lightened(0.55) if c.get_luminance() < 0.5 else c.darkened(0.6)
 	_flip(sg, func() -> void:
@@ -264,10 +285,11 @@ func _leg(side: int) -> void:
 			var axis := Vector3(0, y, z0)
 			var out := (base - axis).normalized()
 			var loose := 0.013 + _folds(y, angle, 0.014, 20.0 + side)
-			loose += (0.034 * smoothstep(0.86, 0.60, y) if not long else 0.012 * smoothstep(0.50, 0.30, y) + 0.008 * smoothstep(0.14, 0.08, y))
+			loose += (0.034 * smoothstep(0.86, 0.60, y) if not long else 0.012 * smoothstep(0.50, 0.30, y) + 0.008 * smoothstep(0.14, 0.08, y)
+				+ wide * (0.022 * smoothstep(0.90, 0.55, y) + 0.014 * smoothstep(0.30, 0.12, y) + _folds(y * 1.7, angle, 0.012, 31.0)))
 			return base + out * loose,
 			weigh, func(_y: float, angle: float, hollow: float) -> Color:
-				var cc := stripe if not long and absf(angle - 90.0) < 9.0 else c
+				var cc := stripe if not long and b.bottom_accent == -1 and absf(angle - 90.0) < 9.0 else c
 				return _shade(Color(cc.r, cc.g, cc.b, 0.3), hollow, 0.30), LEG[side], LEG_Y))
 
 
@@ -322,7 +344,8 @@ func _foot(side: int) -> void:
 			var big := i == 0
 			sc.lump(bone, at.call(0.106 - i * 0.008, 0.012, -0.033 + i * 0.0165), Vector3(0.020 if big else 0.015, 0.012 if big else 0.009, 0.0115 if big else 0.0078), _shade(skin, 0.1), uv, 6, 8)
 		return
-	var shoe := Color(0.075, 0.075, 0.085, 0.6)
+	var tone: Color = Build.CLOTH_COLORS[b.shoes]
+	var shoe := Color(tone.r * 0.8, tone.g * 0.8, tone.b * 0.8, 0.6)
 	var sole := Color(0.78, 0.76, 0.72, 0.3)
 	sc.lump(bone, at.call(0.002, 0.010, 0.0), Vector3(0.140, 0.012, 0.051), sole, uv, 6, 20, 3.6)
 	sc.lump(bone, at.call(-0.010, 0.036, 0.0, Vector3(0, 0, -11)), Vector3(0.112, 0.036, 0.045), shoe, uv, 9, 18, 2.5)
@@ -389,6 +412,13 @@ func _head() -> void:
 		var euv := HEAD.position + HEAD.size * Vector2(0.5 + s * 0.26, 0.5)
 		var skin := Color(_skin.r, _skin.g * 0.94, _skin.b * 0.92, 1.0)
 		sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, s * 0.38) * Basis(Vector3.BACK, 0.16), ear), Vector3(0.0170, 0.0290, 0.0068), skin, euv, 8, 14)
+		if b.studs:
+			sc.lump(Seg.HEAD, Transform3D(Basis(), ear + Vector3(0.002, -0.026, s * 0.006)), Vector3.ONE * 0.0036, Color(0.88, 0.88, 0.92, 0.6), euv, 6, 8)
+		if b.glasses:
+			var dark := Color(0.018, 0.018, 0.022, 0.6)
+			sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, -s * 0.24), e + Vector3(0.0215, 0.001, s * 0.004)), Vector3(0.0030, 0.0150, 0.0265), dark, uv, 8, 16, 4.5)
+			sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, s * 0.07), to_head.call(Vector3(0.036, 0.022, s * 0.0785))), Vector3(0.044, 0.0046, 0.0020), dark, uv, 6, 10, 4.0)
+			sc.lump(Seg.HEAD, Transform3D(Basis(), to_head.call(Vector3(0.097, 0.021, s * 0.006))), Vector3(0.0030, 0.0030, 0.0110), dark, uv, 6, 8, 3.0)
 		sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, s * 0.38), ear + Vector3(0.003, 0.0, s * 0.0045)), Vector3(0.0088, 0.0170, 0.0040), _shade(skin, 0.75), euv, 6, 10)
 	_hair(weigh, Color(hc.r, hc.g, hc.b, 0.1))
 	_beard(weigh, Color(hc.r, hc.g, hc.b, 0.1))
@@ -442,8 +472,34 @@ func _shell(weigh: Callable, color: Color, area: Callable, height: Callable) -> 
 			return _shade(Color(c.r, c.g, c.b, 0.1), hollow, 0.6), HEAD, HEAD_RANGE)
 
 
+## A straight fringe falls over the forehead, longer on one side, and covers the nape.
+func _fringe_area(y: float, angle: float) -> float:
+	var a := absf(angle)
+	var line := 0.050 + 0.007 * sin(deg_to_rad(angle * 1.6 + 20.0)) + 0.004 * _noise.get_noise_2d(angle * 1.9, 3.0)
+	if a > 46.0:
+		line = lerpf(line, 0.020, smoothstep(46.0, 66.0, a))
+	if a > 76.0:
+		line = lerpf(0.004, -0.080, smoothstep(96.0, 130.0, a))
+	return smoothstep(line - 0.005, line + 0.006, y)
+
+
+func _wavy_area(y: float, angle: float) -> float:
+	var front := smoothstep(60.0, 40.0, absf(angle))
+	return maxf(_hairline(y, angle), front * smoothstep(0.054, 0.064, y + 0.006 * _noise.get_noise_2d(angle * 1.4, 9.0)))
+
+
 func _hair(weigh: Callable, color: Color) -> void:
 	match Build.HAIRS[b.hair]:
+		&"frangia":
+			_shell(weigh, color, _fringe_area, func(y: float, angle: float) -> float:
+				var a := absf(angle)
+				var lock := _noise.get_noise_2d(angle * 1.1 + y * 260.0, y * 9.0)
+				return 0.011 + 0.017 * smoothstep(0.045, 0.10, y) + 0.007 * smoothstep(70.0, 20.0, a) + 0.005 * smoothstep(100.0, 150.0, a) + 0.006 * lock)
+		&"mosso":
+			_shell(weigh, color, _wavy_area, func(y: float, angle: float) -> float:
+				var r := deg_to_rad(angle)
+				var curl := absf(_noise.get_noise_3d(cos(r) * 1.1, y * 11.0, sin(r) * 1.1)) * 2.0
+				return lerpf(0.006, 0.024 + 0.020 * curl, smoothstep(0.030, 0.078, y)))
 		&"corto":
 			_shell(weigh, color, _hairline, func(y: float, angle: float) -> float:
 				return 0.009 + 0.012 * smoothstep(0.03, 0.10, y) + 0.004 * _noise.get_noise_2d(angle * 0.7, y * 40.0))

@@ -15,6 +15,7 @@ var marks: Image                    ## r blood, g bruise. Painted during the fig
 var _marks_texture: ImageTexture
 var _dirty := false
 var _upload := 0.0
+var turn := 0.0                      ## Menu preview: extra rotation around the pelvis.
 var _skeleton: Skeleton3D
 
 
@@ -40,6 +41,7 @@ func _ready() -> void:
 	material.set_shader_parameter(&"blood_map", _marks_texture)
 	material.set_shader_parameter(&"grain", _grain)
 	material.set_shader_parameter(&"paint_map", _paint())
+	material.set_shader_parameter(&"cloth_map", _cloth())
 	_skeleton = Skeleton3D.new()
 	add_child(_skeleton)
 	for i in Seg.COUNT:
@@ -70,10 +72,20 @@ func _sculpt() -> ArrayMesh:
 
 
 func _paint() -> ImageTexture:
-	var key := "%d|%d|%s" % [build.skin, build.tattoo, build.top == 0]
+	var key := "%d|%d|%s" % [build.skin, build.tattoo, [build.top == 0, build.short_sleeves(), build.chain]]
 	if not _paints.has(key):
 		_paints[key] = BodyPaint.texture(build)
 	return _paints[key]
+
+
+static var _cloths := {}
+
+
+func _cloth() -> ImageTexture:
+	var key := "%d|%d|%d|%d|%s" % [build.top, build.top_accent, build.bottom, build.bottom_accent, build.chain]
+	if not _cloths.has(key):
+		_cloths[key] = BodyPaint.cloth(build)
+	return _cloths[key]
 
 
 static func _make_grain() -> ImageTexture:
@@ -96,6 +108,10 @@ func _process(dt: float) -> void:
 
 
 func _follow() -> void:
+	if turn != 0.0 or not transform.is_equal_approx(Transform3D.IDENTITY):
+		var hip := fighter.rig.bodies[Seg.PELVIS].get_global_transform_interpolated().origin
+		var spin := Basis(Vector3.UP, turn)
+		transform = Transform3D(spin, hip - spin * hip) if turn != 0.0 else Transform3D.IDENTITY
 	for i in Seg.COUNT:
 		var t := fighter.rig.bodies[i].get_global_transform_interpolated()
 		_skeleton.set_bone_pose_position(i, t.origin)

@@ -4,6 +4,8 @@ extends Control
 ## always visible on the real fighter in the real place.
 
 const LEFT := 56.0
+const PANEL := 660.0             ## Menu width on the pages that show the whole figure.
+const TABS: Array[String] = ["Testa", "Sopra", "Sotto", "Mani", "Extra"]
 
 var flow: GameFlow
 var _page: Control
@@ -97,23 +99,54 @@ func _stepper(label: String, value: String, y: float, change: Callable, x := 0.0
 	_put(_small("›", func() -> void: change.call(1), false, 46), x + 428, y)
 
 
-func _swatches(label: String, selected: int, y: float, choose: Callable) -> void:
-	_text(label, 21, 0, y + 9, Style.DIM)
-	for i in Build.CLOTH_COLORS.size():
+## A titled group of choices, wrapped in columns. Returns where the next group starts.
+func _chips(label: String, names: Array, selected: int, y: float, columns: int, choose: Callable) -> float:
+	_text(label, 18, 0, y, Style.DIM)
+	var width := (PANEL - LEFT - 34.0 - (columns - 1) * 8.0) / columns
+	for i in names.size():
+		var b := _small(names[i], func() -> void: choose.call(i), i == selected, width)
+		b.custom_minimum_size.y = 46
+		b.clip_text = true
+		_put(b, (i % columns) * (width + 8.0), y + 28 + (i / columns) * 54.0)
+	return y + 28 + ceilf(names.size() / float(columns)) * 54.0 + 14
+
+
+func _palette(label: String, colors: Array[Color], selected: int, y: float, choose: Callable) -> float:
+	_text(label, 18, 0, y, Style.DIM)
+	var step := minf((PANEL - LEFT - 34.0) / colors.size(), 56.0)
+	for i in colors.size():
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(33, 40)
+		b.custom_minimum_size = Vector2(step - 7.0, 42)
 		for state: StringName in [&"normal", &"hover", &"pressed"]:
 			var box := StyleBoxFlat.new()
-			box.bg_color = Build.CLOTH_COLORS[i]
-			box.set_border_width_all(3 if i == selected else 1)
+			box.bg_color = colors[i]
+			box.set_border_width_all(4 if i == selected else 1)
 			box.border_color = Style.GOLD if i == selected else Color(1, 1, 1, 0.22)
-			box.set_corner_radius_all(2)
+			box.set_corner_radius_all(3)
 			b.add_theme_stylebox_override(state, box)
 		b.pressed.connect(func() -> void:
 			flow.sound.play(&"tick")
 			choose.call(i))
-		_put(b, 178 + i * 37, y)
+		_put(b, i * step, y + 28)
+	return y + 28 + 42 + 16
+
+
+## The free part of the screen: dragging there turns the figure.
+func _turntable() -> void:
+	var c := Control.new()
+	_page.add_child(c)
+	var left := Platform.safe_rect().position.x + PANEL
+	c.position = Vector2(left, 0)
+	c.size = Vector2(get_viewport_rect().size.x - left, get_viewport_rect().size.y)
+	c.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			flow.turn_figure(e.relative.x))
+	var hint := Style.text("Trascina per girarlo", 17, Style.DIM)
+	c.add_child(hint)
+	hint.size.x = c.size.x
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.position.y = 24.0
 
 
 func _stat_bars(stats: Array, x: float, y: float, step := 34.0) -> void:
@@ -170,18 +203,24 @@ func show_controls(back: Callable) -> void:
 
 
 func show_fighters(title: String, selected: int, next_label: String, customise: bool) -> void:
-	_new_page(860)
-	_text(title, 23, 0, 30, Style.DIM)
+	_new_page(PANEL)
+	_turntable()
+	_text(title, 21, 0, 24, Style.DIM)
 	var e: Dictionary = Roster.FIGHTERS[selected]
-	_text((e.name as String).to_upper(), 54, 0, 56, Style.CREAM, true)
-	_text("“%s”   %s, %d kg" % [e.nick, Roster.CLASSES[e.weight], e.kg], 23, 2, 128, Style.GOLD)
-	_stat_bars(e.stats, 0, 182)
+	_text((e.name as String).to_upper(), 50, 0, 48, Style.CREAM, true)
+	_text("“%s”   %d kg" % [e.nick, e.kg], 21, 2, 114, Style.GOLD)
+	_stat_bars(e.stats, 0, 156, 31.0)
+	# One weight class at a time.
+	var weight: int = e.weight
 	for w in 3:
-		_text(Roster.CLASSES[w], 19, w * 208, 340, Style.DIM)
-		var ids := Roster.of_class(w)
-		for k in ids.size():
-			var id := ids[k]
-			_put(_small(Roster.FIGHTERS[id].name, func() -> void: flow.pick_fighter(id), id == selected, 196), w * 208, 372 + k * 54)
+		var tab := _small(Roster.CLASSES[w], func() -> void: flow.pick_fighter(Roster.of_class(w)[0]), w == weight, 184)
+		_put(tab, w * 192, 298)
+	var ids := Roster.of_class(weight)
+	for k in ids.size():
+		var id := ids[k]
+		var b := _small(Roster.FIGHTERS[id].name, func() -> void: flow.pick_fighter(id), id == selected, 280)
+		b.custom_minimum_size.y = 48
+		_put(b, (k % 2) * 288, 364 + (k / 2) * 56)
 	var buttons := [_button("Indietro", flow.go_back)]
 	if customise:
 		buttons.append(_button("Aspetto", flow.open_outfit))
@@ -190,32 +229,54 @@ func show_fighters(title: String, selected: int, next_label: String, customise: 
 
 
 func show_outfit(b: Build) -> void:
-	_new_page(760)
-	_text("ASPETTO", 48, 0, 26, Style.CREAM, true)
-	var y := 104.0
-	var step := 51.0
-	_stepper("Sopra", Build.TOP_NAMES[b.top], y, func(d: int) -> void: flow.restyle("top", posmod(b.top + d, Build.TOPS.size())))
-	if b.top > 0:
-		y += step
-		_swatches("Colore", b.top_color, y, func(i: int) -> void: flow.restyle("top_color", i))
-	y += step
-	_stepper("Sotto", Build.BOTTOM_NAMES[b.bottom], y, func(d: int) -> void: flow.restyle("bottom", posmod(b.bottom + d, 2)))
-	y += step
-	_swatches("Colore", b.bottom_color, y, func(i: int) -> void: flow.restyle("bottom_color", i))
-	y += step
-	_stepper("Mani", Build.HAND_NAMES[b.hands], y, func(d: int) -> void: flow.restyle("hands", posmod(b.hands + d, 3)))
-	if Build.HANDS[b.hands] != &"nude":
-		y += step
-		_swatches("Colore guanti", b.glove_color, y, func(i: int) -> void: flow.restyle("glove_color", i))
-	y += step
-	_stepper("Piedi", "Nudi" if b.barefoot else "Scarpe", y, func(_d: int) -> void: flow.restyle("barefoot", not b.barefoot))
-	y += step
-	_stepper("Capelli", ["Rasati", "Corti", "Cresta", "All'indietro", "Ricci", "Calvo"][b.hair], y, func(d: int) -> void: flow.restyle("hair", posmod(b.hair + d, 6)))
-	y += step
-	_stepper("Barba", ["Nessuna", "Ispida", "Piena", "Baffi", "Pizzetto"][b.beard], y, func(d: int) -> void: flow.restyle("beard", posmod(b.beard + d, 5)))
-	y += step
-	_stepper("Tatuaggi", ["Nessuno", "Braccio", "Petto e braccia"][b.tattoo], y, func(d: int) -> void: flow.restyle("tattoo", posmod(b.tattoo + d, 3)))
+	_new_page(PANEL)
+	_turntable()
+	_text("ASPETTO", 42, 0, 18, Style.CREAM, true)
+	for i in TABS.size():
+		_put(_small(TABS[i], func() -> void: flow.show_outfit_tab(i), i == flow.outfit_tab, 108), i * 115, 82)
+	var set_key := func(key: String) -> Callable: return func(i: int) -> void: flow.restyle(key, i)
+	var y := 152.0
+	match TABS[flow.outfit_tab]:
+		"Testa":
+			y = _chips("Capelli", Build.HAIR_NAMES, b.hair, y, 4, set_key.call("hair"))
+			y = _palette("Colore", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color"))
+			y = _chips("Barba", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard"))
+			_palette("Pelle", Build.SKINS, b.skin, y, set_key.call("skin"))
+		"Sopra":
+			var allowed := b.wardrobe()
+			var names := allowed.map(func(i: int) -> String: return Build.TOP_NAMES[i])
+			y = _chips("Cosa indossa", names, allowed.find(b.top), y, 3, func(i: int) -> void: flow.restyle("top", allowed[i]))
+			if b.top > 0:
+				y = _palette("Colore", Build.CLOTH_COLORS, b.top_color, y, set_key.call("top_color"))
+			if b.top > 1 and Build.TOPS[b.top] != &"felpa":
+				_palette("Dettagli", Build.CLOTH_COLORS, b.top_accent, y, set_key.call("top_accent"))
+		"Sotto":
+			y = _chips("Cosa indossa", Build.BOTTOM_NAMES, b.bottom, y, 3, set_key.call("bottom"))
+			y = _palette("Colore", Build.CLOTH_COLORS, b.bottom_color, y, set_key.call("bottom_color"))
+			y = _chips("Piedi", ["Nudi", "Scarpe"], 0 if b.barefoot else 1, y, 3, func(i: int) -> void: flow.restyle("barefoot", i == 0))
+			if not b.barefoot:
+				_palette("Colore scarpe", Build.CLOTH_COLORS, b.shoes, y, set_key.call("shoes"))
+		"Mani":
+			y = _chips("Con cosa colpisce", Build.HAND_NAMES, b.hands, y, 3, set_key.call("hands"))
+			if Build.HANDS[b.hands] != &"nude":
+				y = _palette("Colore", Build.CLOTH_COLORS, b.glove_color, y, set_key.call("glove_color"))
+			_text(["Più ammortizzati: stordiscono, tagliano poco.", "Equilibrati.", "Tagliano di più, stordiscono meno."][b.hands], 19, 0, y + 4, Style.GOLD, false, 520)
+		"Extra":
+			y = _chips("Tatuaggi", Build.TATTOO_NAMES, b.tattoo, y, 2, set_key.call("tattoo"))
+			if b.tattoo > 0 and b.long_sleeves():
+				_text("Coperto dalle maniche lunghe.", 18, 0, y - 6, Style.GOLD)
+				y += 26
+			y = _toggles("Accessori", [["Occhiali", "glasses", b.glasses], ["Catenina", "chain", b.chain], ["Orecchini", "studs", b.studs]], y)
 	_bottom([_button("Fatto", flow.close_outfit, true)])
+
+
+func _toggles(label: String, items: Array, y: float) -> float:
+	_text(label, 18, 0, y, Style.DIM)
+	for i in items.size():
+		var b := _small(items[i][0], func() -> void: flow.restyle(items[i][1], not items[i][2]), items[i][2], 180)
+		b.custom_minimum_size.y = 46
+		_put(b, i * 188, y + 28)
+	return y + 88
 
 
 func show_setup() -> void:

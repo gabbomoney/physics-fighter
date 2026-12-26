@@ -8,15 +8,13 @@ const TAKES := {
 	&"jab": 6, &"head": 6, &"heavy": 6, &"body": 6, &"belly": 6,
 	&"jab_glove": 6, &"head_glove": 6, &"heavy_glove": 6, &"body_glove": 6, &"belly_glove": 6,
 	&"block": 6, &"swing": 6, &"swing_heavy": 6, &"step": 6, &"exhale": 6, &"grunt": 6,
-	&"slip": 3, &"fall": 3, &"rattle": 3, &"ooh": 3, &"cheer": 3, &"bell": 0,
+	&"slip": 3, &"fall": 3, &"rattle": 3, &"cheer": 3, &"bell": 0,
 }
 
 var _bank := {}                       ## id -> Array[AudioStream]
 var _last := {}                       ## id -> take played last
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
-var _room: AudioStreamPlayer
-var _excitement := 0.0
 
 
 func _ready() -> void:
@@ -33,34 +31,6 @@ func _ready() -> void:
 			takes.append(load("%s%s_%d.wav" % [DIR, id, i]))
 		_bank[id] = takes
 	_bank[&"tick"] = [_click()] as Array[AudioStream]
-	# The room full of people: always there, louder when something happens.
-	_room = AudioStreamPlayer.new()
-	var murmur: AudioStreamWAV = load(DIR + "murmur.wav").duplicate()
-	murmur.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	murmur.loop_begin = 0
-	murmur.loop_end = int(murmur.get_length() * murmur.mix_rate)
-	_room.stream = murmur
-	_room.volume_db = -60.0
-	add_child(_room)
-
-
-func _process(dt: float) -> void:
-	if not _room.playing:
-		return
-	_excitement = move_toward(_excitement, 0.0, dt * 0.22)
-	_room.volume_db = linear_to_db(lerpf(0.10, 0.34, _excitement))
-
-
-## The audience: on during fights only. excite() lifts it for a few seconds.
-func set_room(on: bool) -> void:
-	if on and not _room.playing:
-		_room.play()
-	elif not on:
-		_room.stop()
-
-
-func excite(amount: float) -> void:
-	_excitement = clampf(maxf(_excitement, amount), 0.0, 1.0)
 
 
 func play(id: StringName, volume := 1.0, pitch := 1.0) -> void:

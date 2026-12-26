@@ -115,36 +115,16 @@ def bell():
     for p in (0, .28, .56): at(x, ding, p, 1)
     return finish(x, .25, 1.2, .8)
 
-def voices(sec, count, glide, vowel, breathy):
-    t = t_(sec); out = np.zeros(len(t))
-    for _ in range(count):
-        start = abs(rng.normal(0, .10)); f0 = u(105, 290) * np.interp(t / sec, [0, .25, 1], glide) * (1 + .012 * np.sin(2 * np.pi * u(4, 7) * t + u(0, 6)))
-        ph = np.cumsum(f0) / SR + u(0, 1); saw = 2 * (ph % 1) - 1
-        src = low(saw, 2600) + breathy * noise(len(t)) * .5; k = u(.88, 1.16)
-        v = sum(band(src, f * k * .9, f * k * 1.1, 1) * g for f, g in vowel)
-        e = np.clip((t - start) / u(.08, .22), 0, 1) * np.exp(-np.maximum(t - start - u(.2, .5) * sec, 0) / (u(.12, .3) * sec))
-        out += v * e * u(.3, 1)
-    return out
-OOH = [(330, 1), (820, .5), (2300, .12)]; AAH = [(740, 1), (1180, .7), (2600, .25)]
-HALL = None
-def crowd(sec, count, glide, vowel, breathy, claps=0, peak=.85):
-    x = voices(sec, count, glide, vowel, breathy); x = np.concatenate([x / x.std(), np.zeros(SR)])
-    for _ in range(claps):
-        c = band(noise(900), u(700, 1300), u(1900, 3200)) * np.exp(-np.arange(900) / u(90, 200)); at(x, c / np.abs(c).max(), u(.1, sec), u(.3, 1.4))
-    t = t_(1.3); ir = low(noise(len(t)), 2600) * np.exp(-t / .3); ir /= np.sqrt((ir ** 2).sum())
-    w = fftconvolve(x, ir)[:len(x)]; y = low(.35 * x + .8 * w, 5200); y[-9000:] *= np.linspace(1, 0, 9000)
-    return rms1(np.tanh(y / y.std() * .35)) * peak
-def murmur():
-    """Room full of people, seamless loop."""
-    sec, ov = 9.0, 1.0; n = int(sec * SR); m = int(ov * SR); x = np.zeros(n + m)
-    for _ in range(150):
-        s = u(.15, .5); t = t_(s); f0 = u(90, 230) * (1 + u(-.15, .15) * t / s); src = low(2 * ((np.cumsum(f0) / SR) % 1) - 1, 1800)
-        f1, f2 = u(300, 750), u(850, 1900); v = (band(src, f1 * .9, f1 * 1.1, 1) + .5 * band(src, f2 * .9, f2 * 1.1, 1)) * np.sin(np.pi * t / s)
-        at(x, v / (v.std() + 1e-9), u(0, sec + ov - .5), u(.1, 1))
-    t = t_(1.6); ir = low(noise(len(t)), 1500) * np.exp(-t / .4); ir /= np.sqrt((ir ** 2).sum())
-    x = fftconvolve(np.concatenate([x[-SR * 2:], x]), ir)[SR * 2:SR * 2 + n + m]; x += low(noise(len(x)), 350) * x.std() * .5
-    r = np.linspace(0, 1, m); y = x[:n].copy(); y[:m] = x[:m] * np.sqrt(r) + x[n:n + m] * np.sqrt(1 - r)
-    return rms1(low(y, 1900)) * .7
+def applause(sec, people):
+    """Clapping hands and nothing else: synthetic voices sound like ghosts."""
+    x = np.zeros(int((sec + .4) * SR))
+    for _ in range(people):
+        t0, beat, tone, g = u(0, .35), u(.17, .27), u(900, 2100), u(.25, 1.); stop = sec * u(.55, 1.)
+        while t0 < stop:
+            n = 1100; c = band(noise(n), tone * .7, tone * 1.7) * np.exp(-np.arange(n) / u(70, 150)); at(x, c / np.abs(c).max(), t0, g * u(.7, 1) * (1 - t0 / sec) ** .5)
+            t0 += beat * u(.88, 1.12)
+    w = fftconvolve(x, ROOM)[:len(x)]; y = low(.55 * x + .5 * w, 7500); y[-6000:] *= np.linspace(1, 0, 6000)
+    return rms1(np.tanh(y / y.std() * .3)) * .8
 
 def save(name, x):
     wavfile.write(os.path.join(OUT, name + '.wav'), SR, (np.clip(x, -1, 1) * 32000).astype(np.int16))
@@ -158,6 +138,6 @@ for i in range(6):
     save(f'step_{i}', step(i)); save(f'exhale_{i}', exhale(i)); save(f'grunt_{i}', grunt(i))
 for i in range(3):
     save(f'slip_{i}', swing(u(.24, .3), 300, 900, i)); save(f'fall_{i}', fall(i)); save(f'rattle_{i}', rattle(i))
-    save(f'ooh_{i}', crowd(1.5, 46, [1.0, 1.22, .74], OOH, .5)); save(f'cheer_{i}', crowd(2.6, 60, [1., 1.25, 1.05], AAH, .9, 160))
-save('bell', bell()); save('murmur', murmur())
+    save(f'cheer_{i}', applause(2.4, 45))
+save('bell', bell())
 print(len(os.listdir(OUT)), 'files')

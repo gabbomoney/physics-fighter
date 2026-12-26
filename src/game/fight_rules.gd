@@ -9,6 +9,7 @@ signal strike_thrown(who: int)
 signal dodge_started(who: int)
 signal knocked_down(who: int)
 signal knocked_out(who: int)
+signal counted(who: int)               ## Out of energy, but he may beat the count.
 signal combo_changed(who: int, count: int)
 signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
@@ -16,6 +17,7 @@ const Seg := BodyProfile.Seg
 const PUNCH_COST := 0.125
 const DODGE_COST := 0.07
 const MIN_STRIKE_SPEED := 1.6     ## An arm leaning or brushing is not a punch.
+const COUNTS := 1                 ## Times anybody may get up again; one more if he fought well.
 const REGEN := 0.24               ## Per second while not attacking.
 const COMBO_TIME := 1.1
 const COUNTER_TIME := 1.1
@@ -37,7 +39,14 @@ var round_damage: Array[float] = [0.0, 0.0]
 const HAND_EFFECT := {&"guantoni": [0.94, 1.15, 0.55], &"mma": [1.0, 1.0, 1.0], &"nude": [1.05, 0.92, 1.7]}
 var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficulty).
 
+var thrown: Array[int] = [0, 0]
+var dealt: Array[float] = [0.0, 0.0]          ## Damage over the whole fight.
+var downs: Array[int] = [0, 0]                ## Counts suffered in the whole fight.
+var round_downs: Array[int] = [0, 0]
+
 var _combo_left: Array[float] = [0.0, 0.0]
+var _habit: Array[int] = [-1, -1]             ## Last kind of punch landed by each...
+var _repeats: Array[int] = [0, 0]             ## ...and how many times in a row.
 var _was_thrust: Array[bool] = [false, false, false, false]
 ## Per arm: a thrown punch that has not landed yet, and whether the hand came back.
 var _loaded: Array[bool] = [false, false, false, false]
@@ -79,6 +88,8 @@ func start_round(fresh := true) -> void:
 	for who in 2:
 		health[who] = 100.0 if fresh else minf(health[who] + 14.0 * fighter(who).profile.wind, 100.0)
 	round_damage = [0.0, 0.0]
+	round_downs = [0, 0]
+	_habit = [-1, -1]
 	stamina = [1.0, 1.0]
 	combo = [0, 0]
 	counter_left = [0.0, 0.0]
@@ -95,6 +106,26 @@ func reset_stats() -> void:
 	landed = [0, 0]
 	best_combo = [0, 0]
 	perfects = [0, 0]
+	thrown = [0, 0]
+	dealt = [0.0, 0.0]
+	downs = [0, 0]
+
+
+## 0..1, how well somebody is fighting: precise, evasive, giving more than he takes.
+func form(who: int) -> float:
+	var accuracy := landed[who] / maxf(thrown[who], 6.0)
+	var share := dealt[who] / maxf(dealt[0] + dealt[1], 30.0)
+	return clampf(0.40 * smoothstep(0.10, 0.60, accuracy) + 0.40 * smoothstep(0.15, 0.65, share) + 0.20 * minf(perfects[who] / 3.0, 1.0), 0.0, 1.0)
+
+
+func can_rise(who: int) -> bool:
+	return downs[who] <= COUNTS + (1 if form(who) > 0.5 else 0)
+
+
+## Back on his feet, with as much left as his fight has earned him.
+func rise(who: int) -> void:
+	health[who] = lerpf(16.0, 40.0, form(who))
+	stamina = [maxf(stamina[0], 0.7), maxf(stamina[1], 0.7)]
 
 
 func _physics_process(dt: float) -> void:
@@ -103,6 +134,8 @@ func _physics_process(dt: float) -> void:
 	for who in 2:
 		var f := fighter(who)
 		_threat[who] += dt
+		# A clean punch does not drop a fresh man: he must be worn down or out of breath.
+		f.grit = lerpf(0.42, 1.10, smoothstep(0.10, 0.80, 1.0 - health[who] / 100.0)) * lerpf(1.25, 1.0, f.arms.vigor)
 		_rest[who] += dt
 		counter_left[who] = maxf(counter_left[who] - dt, 0.0)
 		for side in 2:
@@ -120,6 +153,7 @@ func _physics_process(dt: float) -> void:
 				_threat[who] = 0.0
 				_rest[who] = 0.0
 				stamina[who] = maxf(stamina[who] - PUNCH_COST, 0.0)
+				thrown[who] += 1
 				strike_thrown.emit(who)
 			_was_thrust[who * 2 + side] = forward
 		var dodging := f.intent.dodge != Vector2.ZERO
@@ -187,15 +221,21 @@ func _on_hit(hit: HitEvent) -> void:
 		Seg.CHEST: zone = 0.60
 		Seg.PELVIS: zone = 0.50
 	var counter := counter_left[attacker] > 0.0
-	var amount: float = hit.impulse * 0.15 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
+	var amount: float = hit.impulse * 0.135 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
 	if hit.target in [Seg.HEAD, Seg.NECK]:
 		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
 	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
 		# A high guard covers the head. The belly is the way around it.
 		amount *= 0.40 if hit.target in [Seg.HEAD, Seg.NECK] else 0.90
+	# The same punch again and again is seen coming: variety is worth more than speed.
+	var kind := arm * 6 + (3 if hit.target in [Seg.HEAD, Seg.NECK] else 0) + (2 if _dip[arm] > 0.4 else (1 if _weight[arm] > 0.4 else 0))
+	var repeats := _repeats[attacker] + 1 if kind == _habit[attacker] else 0
+	amount *= maxf(1.0 - 0.16 * repeats, 0.52)
 	if amount < 0.25:
 		return
+	_habit[attacker] = kind
+	_repeats[attacker] = repeats
 	if amount > 1.3:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
 	amount = minf(amount, 24.0)
@@ -217,8 +257,15 @@ func _on_hit(hit: HitEvent) -> void:
 		hit.defender.receive_shock(Seg.HEAD, 6.0)
 	health[victim] = maxf(health[victim] - amount, 0.0)
 	round_damage[attacker] += amount
+	dealt[attacker] += amount
 	drew_blood.emit(hit, victim, clampf(amount / 8.0, 0.0, 1.0), _hands(attacker)[2])
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
 		hit.defender.knocked_out = true
-		knocked_out.emit(victim)
+		downs[victim] += 1
+		round_downs[victim] += 1
+		if can_rise(victim):
+			active = false
+			counted.emit(victim)
+		else:
+			knocked_out.emit(victim)
