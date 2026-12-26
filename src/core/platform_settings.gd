@@ -6,12 +6,13 @@ signal quality_applied(ticks: int)
 ## Physics rate per quality level. All controller gains are derived from the
 ## timestep, so behaviour stays close between levels; higher = crisper contacts.
 const QUALITY_TICKS: Array[int] = [90, 120, 180]
-## Finger travel (cm) that maps to one metre of hand travel at sensitivity 1.
-const FINGER_CM_PER_METRE := 3.8
 
 var is_mobile := false
 var show_touch_controls := false
 var shadows := true               ## Dropped automatically when the frame rate suffers.
+## Metres on the fighting plane per canvas pixel. The camera keeps it up to date, so
+## the fist covers on screen the same distance as the finger.
+var metres_per_pixel := 0.0035
 var _slow_time := 0.0
 var _watch := 0.0
 
@@ -55,14 +56,6 @@ func _is_phone_browser() -> bool:
 		or OS.has_feature("web_macos") and DisplayServer.is_touchscreen_available()
 
 
-## Real pixels per inch. Browsers only expose the pixel ratio; phones are designed
-## around 160 logical pixels per inch.
-func _screen_dpi() -> float:
-	if OS.has_feature("web"):
-		return 160.0 * DisplayServer.screen_get_scale()
-	return float(clampi(DisplayServer.screen_get_dpi(), 120, 640))
-
-
 func _on_tuning_changed(param: StringName) -> void:
 	match param:
 		&"physics_quality": apply_quality()
@@ -85,17 +78,9 @@ func apply_gravity() -> void:
 	PhysicsServer3D.area_set_param(space, PhysicsServer3D.AREA_PARAM_GRAVITY, Tuning.gravity)
 
 
-## Converts a displacement in viewport (canvas) pixels into metres of hand travel.
-## On phones/tablets it uses the real screen density so the gesture has the same
-## physical size on every device; on desktop it uses a fraction of window height.
+## Converts pointer motion (canvas pixels) into hand motion: one to one on screen.
 func canvas_to_hand_metres(canvas_delta: Vector2) -> Vector2:
-	var canvas_height := get_viewport().get_visible_rect().size.y
-	var metres_per_px := 1.35 / canvas_height
-	if is_mobile:
-		var dpi := _screen_dpi()
-		var device_px := canvas_delta * (float(DisplayServer.window_get_size().y) / canvas_height)
-		return device_px / dpi * 2.54 / FINGER_CM_PER_METRE * Tuning.arm_sensitivity
-	return canvas_delta * metres_per_px * Tuning.arm_sensitivity
+	return canvas_delta * metres_per_pixel * Tuning.arm_sensitivity
 
 
 ## Safe area (notch, rounded corners, home bar) in canvas coordinates.

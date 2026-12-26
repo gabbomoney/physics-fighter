@@ -79,4 +79,5 @@ func _update(blend: float) -> void:
 	_eye = _eye.lerp(eye, blend)
 	var jolt := Vector3(sin(_t * 91.0), sin(_t * 77.0 + 1.3), 0.0) * _shake
 	global_position = _eye + jolt
+	Platform.metres_per_pixel = 2.0 * _eye.z * tan(deg_to_rad(fov) * 0.5) / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 	look_at(_focus + jolt * 0.4)

@@ -86,6 +86,26 @@ func build(p_profile: BodyProfile, team: int) -> void:
 	refresh_mass()
 
 
+var _self_collision := true
+
+
+## Whether forearms and hands collide with the own torso, head and thighs.
+func set_arm_self_collision(on: bool) -> void:
+	if on == _self_collision:
+		return
+	_self_collision = on
+	for arm: int in [Seg.FOREARM_L, Seg.HAND_L, Seg.FOREARM_R, Seg.HAND_R]:
+		for part: int in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST, Seg.NECK, Seg.HEAD, Seg.THIGH_L, Seg.THIGH_R, Seg.UPPER_ARM_L, Seg.UPPER_ARM_R]:
+			if part == Seg.UPPER_ARM_L and arm <= Seg.HAND_L or part == Seg.UPPER_ARM_R and arm >= Seg.FOREARM_R:
+				continue
+			if on:
+				bodies[arm].remove_collision_exception_with(bodies[part])
+				bodies[part].remove_collision_exception_with(bodies[arm])
+			else:
+				bodies[arm].add_collision_exception_with(bodies[part])
+				bodies[part].add_collision_exception_with(bodies[arm])
+
+
 func _build_joints() -> void:
 	joints.resize(Seg.COUNT)
 	for i in Seg.COUNT:
@@ -152,7 +172,23 @@ func sense() -> void:
 	com /= total_mass
 	com_vel /= total_mass
 	for side in 2:
+		_mend_ankle(Seg.FOOT_L + side * 3)
 		foot_contact[side] = _touches_ground(bodies[Seg.FOOT_L + side * 3])
+
+
+## A foot squeezed between a violent push and the floor can be torn off for an instant.
+## Put it back on the ankle at once, moving with the shin.
+func _mend_ankle(foot: int) -> void:
+	var gap := joint_position_from_parent(foot) - joint_position(foot)
+	if gap.length_squared() < 0.0016:
+		return
+	var body := bodies[foot]
+	pos[foot] += gap
+	vel[foot] = vel[foot - 1]
+	ang[foot] = ang[foot - 1]
+	PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(rot[foot], pos[foot]))
+	body.linear_velocity = vel[foot]
+	body.angular_velocity = ang[foot]
 
 
 func _touches_ground(foot: RigidBody3D) -> bool:

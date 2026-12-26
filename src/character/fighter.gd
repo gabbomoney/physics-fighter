@@ -103,6 +103,7 @@ func reset() -> void:
 	steps.reset()
 	balance.reset()
 	_set_state(State.STABLE)
+	rig.set_arm_self_collision(false)
 
 
 func _place_in_stance() -> void:
@@ -277,7 +278,8 @@ func _update_arms(dt: float) -> void:
 
 ## Striking from too far steps in; it never pushes past punching distance.
 func _lunge_speed() -> float:
-	if opponent == null or opponent.state >= State.FALLING:
+	# Only the computer steps in by itself; a person walks with the stick.
+	if opponent == null or opponent.state >= State.FALLING or not arms.assisted:
 		return 0.0
 	var push := maxf(arms.thrust[0], arms.thrust[1])
 	# A step-in is committed to where the opponent was seen: backing off beats it.
@@ -373,6 +375,8 @@ func _update_state() -> void:
 func _set_state(next: State) -> void:
 	if state == next:
 		return
+	# Arms that catch on the own chest feel broken; a limp body must not pass through itself.
+	rig.set_arm_self_collision(next == State.FALLING or next == State.DOWN)
 	state = next
 	_state_time = 0.0
 	state_changed.emit(state)

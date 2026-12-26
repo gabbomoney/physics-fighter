@@ -47,8 +47,9 @@ Apri Godot, importa `project.godot`, premi F5. Oppure da terminale:
 Le direzioni della schivata: indietro = arretri col busto, avanti = scatti dentro, giù = ti abbassi sotto
 il pugno, su = esci di lato dalla linea. Le diagonali combinano i due movimenti.
 
-Il pugno va all'altezza esatta che disegni, senza aggancio al bersaglio: in alto la testa, in basso il
-corpo. Toccare senza trascinare non colpisce. L'unico aiuto è in profondità, che su uno schermo piatto non
+La mano ripete sullo schermo il movimento del dito, uno a uno, partendo da dov'è: nessun aggancio, nessun
+affondo, nessun colpo completato da solo. Per arrivare da lontano ci si avvicina col joystick. La
+sensibilità si regola nella pagina Comandi, anche dalla pausa. L'unico aiuto è in profondità, che su uno schermo piatto non
 si può disegnare. Tirando prima indietro si carica il colpo.
 
 ## Banco di prova per sviluppatori

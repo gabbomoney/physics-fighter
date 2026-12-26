@@ -36,6 +36,8 @@ func _physics_process(_dt: float) -> void:
 	for side in 2:
 		var by_touch := touch.arms[side].active or touch.arms[side].pulse
 		var source := touch.arms[side] if by_touch else desktop.arms[side]
+		source.trim(player.arms.excess[side])
+		player.arms.excess[side] = Vector2.ZERO
 		intent.arm_active[side] = source.consume_active()
 		if intent.arm_active[side]:
 			intent.arm_offset[side] = source.offset

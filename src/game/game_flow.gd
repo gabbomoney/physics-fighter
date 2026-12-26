@@ -263,6 +263,12 @@ func set_place(index: int) -> void:
 	menu.show_setup()
 
 
+## 1 = the fist covers on screen the same distance as the finger.
+func set_sensitivity(value: float) -> void:
+	Tuning.set_param(&"arm_sensitivity", clampf(value, 0.5, 2.0))
+	_save()
+
+
 func set_gore(value: int) -> void:
 	gore = value
 	blood.level = value
@@ -633,6 +639,7 @@ func _save() -> void:
 	var cfg := ConfigFile.new()
 	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore"]:
 		cfg.set_value("game", key, get(key))
+	cfg.set_value("game", "sensitivity", Tuning.arm_sensitivity)
 	cfg.save(SAVE_PATH)
 
 
@@ -640,6 +647,7 @@ func _load() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE_PATH) != OK:
 		return
+	Tuning.arm_sensitivity = clampf(cfg.get_value("game", "sensitivity", 1.0), 0.5, 2.0)
 	for key: String in ["picks", "outfits", "place", "format", "difficulty", "gore"]:
 		if cfg.has_section_key("game", key):
 			set(key, cfg.get_value("game", key))

@@ -18,8 +18,7 @@ var body_mass := 1.0         ## Scales the mass of every segment (1 = BodyProfil
 var arm_strength := 1.0      ## Extra torque/stiffness scale for shoulder and elbow.
 var arm_speed := 14.0        ## Max speed (m/s) the hand target can travel at.
 var arm_sensitivity := 1.0   ## Hand metres per finger/mouse displacement.
-var arm_smoothing := 0.012   ## Low-pass time (s) on the drag. 0 = raw input.
-var arm_deadzone := 0.012    ## Metres of drag ignored right after the press.
+var arm_smoothing := 0.006   ## Low-pass time (s) on the drag. 0 = raw input.
 var arm_reach := 0.99        ## Fraction of the anatomical reach usable by the target.
 var depth_assist := 1.0      ## How strongly an extending hand aligns with the opponent in depth.
 var aim_assist := 0.92       ## How much a strike is drawn to the opponent's head or torso height.
@@ -47,7 +46,6 @@ const PARAMS: Array = [
 	[&"arm_speed", "Velocità braccia (m/s)", 1.0, 20.0, 0.5, "Braccia"],
 	[&"arm_sensitivity", "Sensibilità braccia", 0.3, 3.0, 0.05, "Braccia"],
 	[&"arm_smoothing", "Filtro input (s)", 0.0, 0.15, 0.002, "Braccia"],
-	[&"arm_deadzone", "Zona morta (m)", 0.0, 0.08, 0.002, "Braccia"],
 	[&"arm_reach", "Portata massima", 0.5, 1.0, 0.01, "Braccia"],
 	[&"depth_assist", "Assistenza profondità", 0.0, 1.0, 0.05, "Braccia"],
 	[&"aim_assist", "Assistenza mira", 0.0, 1.0, 0.05, "Braccia"],

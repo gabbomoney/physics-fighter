@@ -57,9 +57,9 @@ Semplificazioni dichiarate:
    contatto, attrito e suola), non come coppia muscolare giunto per giunto.
 2. **Rialzarsi.** È sorretto da una forza esterna limitata, isolata in `RecoveryController`.
 3. **Shock.** La perdita di tono dopo un colpo è un modello semplice proporzionale all'impulso ricevuto.
-4. **Mira e affondo.** Il pugno del giocatore segue il gesto: l'unico allineamento automatico è in
-   profondità. Il computer invece mira, ma vede chi schiva con 0,42 s di ritardo. Chi colpisce da lontano
-   accorcia la distanza da solo.
+4. **Mira e affondo.** La mano del giocatore ripete il dito uno a uno (`ArmController._guide`), misurata
+   dal bacino e non dalla spalla, che ruotando la trascinerebbe via. Unico allineamento: la profondità.
+   Solo il computer mira e accorcia la distanza, ma vede chi schiva con 0,42 s di ritardo.
 5. **Autocollisioni.** Le gambe dello stesso personaggio non si toccano, e nemmeno le sue due braccia;
    polpacci e piedi ignorano quelli dell'avversario, altrimenti a distanza di pugno si inciampa sempre.
 

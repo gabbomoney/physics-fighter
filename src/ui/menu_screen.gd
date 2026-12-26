@@ -150,7 +150,7 @@ func show_controls(back: Callable) -> void:
 	_text("COMANDI", 60, 0, 46, Style.CREAM, true)
 	var touch := Platform.show_touch_controls
 	var rows := [
-		["Pugno", "Tieni SX o DX e trascina: la mano segue il dito, alla velocità e all'altezza che vuoi" if touch else "Tieni il tasto sinistro o destro del mouse e muovi: la mano segue il gesto"],
+		["Pugno", "Tieni SX o DX e trascina: la mano ripete sullo schermo il movimento del dito" if touch else "Tieni il tasto sinistro o destro del mouse e muovi: la mano ripete il gesto"],
 		["Altezza", "In alto la testa, dritto il petto, in basso il fegato"],
 		["Gancio", "Tira prima indietro, poi lancia in avanti"],
 		["Schivata", "Scorri nella metà destra, lontano dai pulsanti: indietro, giù, di lato" if touch else "Spazio insieme ad A, D, S o W"],
@@ -160,6 +160,9 @@ func show_controls(back: Callable) -> void:
 	for i in rows.size():
 		_text(rows[i][0], 23, 0, 146 + i * 62, Style.GOLD, true)
 		_text(rows[i][1], 21, 170, 147 + i * 62, Style.CREAM, false, 640)
+	_stepper("Sensibilità", "%d%%" % roundi(Tuning.arm_sensitivity * 100.0), 584, func(d: int) -> void:
+		flow.set_sensitivity(Tuning.arm_sensitivity + d * 0.1)
+		show_controls(back))
 	_bottom([_button("Indietro", back)])
 
 
