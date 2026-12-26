@@ -150,14 +150,14 @@ func show_controls(back: Callable) -> void:
 	_text("COMANDI", 60, 0, 46, Style.CREAM, true)
 	var touch := Platform.show_touch_controls
 	var rows := [
-		["Pugno", "Tieni SX o DX e trascina: la mano ripete sullo schermo il movimento del dito" if touch else "Tieni il tasto sinistro o destro del mouse e muovi: la mano ripete il gesto"],
-		["Altezza", "In alto la testa, dritto il petto, in basso l'addome: i colpi al corpo tolgono il fiato"],
-		["Caricare", "Tira indietro e poi lancia: più carichi, più fa male. I colpetti a raffica valgono poco"],
-		["Montante", "Porta la mano in basso, poi strappa verso l'alto e avanti: le anche spingono il pugno sotto il mento"],
-		["Schivata", "Scorri nella metà destra, lontano dai pulsanti: indietro, giù, di lato" if touch else "Spazio insieme ad A, D, S o W"],
-		["Guardia", "Tieni fermo il dito nella metà destra" if touch else "Tieni Maiusc"],
-		["Contrattacco", "Schiva mentre l'altro carica: per un secondo colpisci molto più forte"],
-		["Fiato", "La barra chiara: se si svuota i pugni diventano lenti e deboli"]]
+		["Pugno", "Tieni SX o DX e trascina: la mano segue il dito" if touch else "Tieni un tasto del mouse e muovi: la mano segue"],
+		["Caricare", "Tira indietro, poi lancia: più carichi, più fa male"],
+		["Montante", "Mano in basso, poi strappa in alto e avanti"],
+		["Addome", "Colpisci in basso: toglie il fiato e passa la guardia"],
+		["Schivata", "Scorri a destra dello schermo: indietro, giù, di lato" if touch else "Spazio insieme ad A, D, S o W"],
+		["Guardia", "Tieni fermo il dito a destra, fuori dai pulsanti" if touch else "Tieni Maiusc"],
+		["Contrattacco", "Schiva il suo colpo e rispondi subito: fa più male"],
+		["Fiato", "Barra chiara: se è vuota i pugni sono deboli"]]
 	for i in rows.size():
 		_text(rows[i][0], 23, 0, 138 + i * 56, Style.GOLD, true)
 		_text(rows[i][1], 21, 170, 139 + i * 56, Style.CREAM, false, 640)
