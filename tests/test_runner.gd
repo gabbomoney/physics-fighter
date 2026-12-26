@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "gladiators", "gladiators_more",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "tempers", "training", "falls",
 ]
 
 var m: Match
@@ -376,7 +376,7 @@ func repeated_hits() -> void:
 			falls += 1)
 	for i in 40:
 		if a.state != Fighter.State.STABLE or absf(a.rig.com.x - b.rig.com.x) > 1.0 or b.state >= Fighter.State.FALLING:
-			await place(0.82)
+			await place(0.72)
 		_hits.clear()
 		await draw_path(a, i % 2, [Vector2(-rng.randf_range(0, 0.3), rng.randf_range(-0.2, 0.1)), Vector2(0.55, rng.randf_range(-0.3, 0.3))], [0.12, rng.randf_range(0.05, 0.14)])
 		await ticks(8)
@@ -780,10 +780,19 @@ func guided() -> void:
 ## Whole fights of the real game, computer against computer: every format must reach a
 ## result, last a sensible time, and get harder with the level.
 func ladder_more() -> void:
-	await ladder([[1, 6], [2, 6]])
+	await ladder([[1, 7]])
 
 
-func ladder(specs := [[0, 0], [0, 10], [0, 24]]) -> void:
+func ladder_last() -> void:
+	await ladder([[2, 7]])
+
+
+## One long fight each, so that they can run side by side. The margin is printed.
+func ladder_hard() -> void:
+	await ladder([[0, 26]])
+
+
+func ladder(specs := [[0, 2]]) -> void:
 	m.queue_free()
 	await get_tree().process_frame
 	a = null
@@ -818,12 +827,16 @@ func ladder(specs := [[0, 0], [0, 10], [0, 24]]) -> void:
 		if spec[0] == 0:
 			margin.append(g.rules.health[0] - g.rules.health[1])
 		check("the floor is stained", g.blood._stain_count > 10, str(g.blood._stain_count))
+		var won := g.result_won
 		get_tree().paused = false
 		Engine.time_scale = 1.0
 		g.queue_free()
 		await get_tree().process_frame
-	if margin.size() == 3:
-		check("the ladder gets harder", margin[0] > margin[2], str(margin))
+		# A decent player beats a beginner and does not beat a merciless man.
+		if spec == [0, 2]:
+			check("a beginner can be beaten", won, str(margin))
+		elif spec == [0, 26]:
+			check("a merciless man cannot, not like this", margin[0] < 0.0, str(margin))
 
 
 ## Whole fights in the Colosseum, computer against computer: edges cut, shields stop
@@ -994,7 +1007,24 @@ func career() -> void:
 	c.train(3)
 	check("weights build muscle", c.outfit["muscle"] > before and c.points == 1)
 	check("can only reach three places up", c.can_challenge(10) and c.can_challenge(8) and not c.can_challenge(7) and not c.can_challenge(11))
-	c.record_fight(8, true, true)
+	var fat: float = c.outfit["fat"]
+	c.points = 3
+	c.train(2, 2)
+	check("running burns fat", c.outfit["fat"] < fat)
+	var wind: int = c.stats[2]
+	c.train(2, 0)
+	check("a lazy session is only a part of a step", c.stats[2] == wind and c.xp[2] == 40)
+	c.train(2, 3)
+	check("a perfect one is more than a step", c.stats[2] == wind + 1 and c.xp[2] == 90)
+	var statue := Career.new()
+	statue.persist = false
+	statue.start(4, Roster.build(4))
+	var first := statue.physique()
+	statue.stats = [12, 12, 12, 12]
+	statue._shape()
+	check("from the street to a greek statue", first < 0.35 and statue.physique() > 0.95 and statue.physique_name() == "Statua greca", "%.2f -> %.2f" % [first, statue.physique()])
+	c.record_fight(8, true, true, 2)
+	check("he remembers what beat him", c.grudge(c._man(8).name) == 2 and c.grudge("nobody") == -1)
 	check("a win takes the place", c.rank == 8 and c.kos == 1)
 	c.record_fight(7, false, false)
 	check("a loss drops one place", c.rank == 9)
@@ -1002,6 +1032,10 @@ func career() -> void:
 		c.record_fight(c.rank - 1, true, false)
 	check("number one may fight for the title", c.can_challenge(0) and not c.can_move_up())
 	c.record_fight(0, true, true)
+	var challenger: String = c.opponent(-1).name
+	check("a champion has challengers", c.can_challenge(-1) and challenger != "")
+	c.record_fight(-1, true, true)
+	check("one goes, another comes", c.defences == 1 and c.rank == 0 and c.opponent(-1).name != challenger)
 	check("belt won, next class open", c.belts == [c.weight] and c.can_move_up())
 	c.move_up()
 	check("new class starts from the bottom", c.rank == 11 and c.weight == 2)
@@ -1014,6 +1048,160 @@ func career() -> void:
 			check_quiet(foe.stats.size() == 4 and foe.name != c.entry().name)
 	check("ladders are full of different people", names.size() >= 31, str(names.size()))
 	check("same ladder every time", Roster.contender(1, 5).name == Roster.contender(1, 5).name and Roster.contender(1, 5).stats == Roster.contender(1, 5).stats)
+
+
+## Ten different men, each complete, and a rival who remembers.
+func tempers() -> void:
+	for id: StringName in Temper.KINDS:
+		var t: Dictionary = Temper.KINDS[id]
+		check_quiet(t.love.size() == 9 and t.ways.size() == 3 and t.name != "" and Temper.WORDS.has(id))
+		for moment: String in ["hello", "hurt", "ahead", "risen", "won", "lost"]:
+			check_quiet(Temper.line(id, moment) != "")
+	check("every temper is complete", true)
+	var seen := {}
+	var c := Career.new()
+	c.persist = false
+	c.start(4, Roster.build(4))
+	for at in range(5, 11):
+		seen[c.opponent(at).temper] = true
+		check_quiet(c.opponent(at).temper != c.opponent(at - 1).temper)
+	check("the ladder is full of different characters", seen.size() >= 5, str(seen.keys()))
+	var brain := m.brain
+	brain.become(&"maestro", 2)
+	check("he waits for the blow that beat him", brain.known(2) > brain.known(0) + 0.15)
+	for i in 14:
+		brain._habits[3] += 1.0
+	check("and learns what keeps coming", brain.known(3) > 0.25, "%.2f" % brain.known(3))
+	brain.become(&"picchiatore")
+	check("a new man knows nothing", brain.known(3) < 0.05)
+	# Against a clear, loaded punch a good evader is hit much less than a brawler.
+	var hits := {}
+	for id: StringName in [&"fantasma", &"picchiatore"]:
+		hits[id] = 0
+		for i in 14:
+			await place(0.72)
+			brain.level = 12
+			brain.become(id)
+			brain._rng.seed = 40 + i
+			brain.mode = OpponentBrain.Mode.SKILLED
+			brain.calm()
+			brain._wait = 9.0
+			_hits.clear()
+			await draw_path(a, i % 2, [Vector2(-0.26, 0.0), Vector2(0.86, 0.13)], [0.12, 0.08])
+			await ticks(12)
+			release(a, i % 2)
+			await ticks(14)
+			brain.mode = OpponentBrain.Mode.PASSIVE
+			brain.calm()
+			hits[id] += int(_hits.any(func(h: HitEvent) -> bool: return h.attacker == a and h.target <= Seg.HEAD and h.approach_speed > 2.0))
+	check("the ghost is harder to hit than the brawler", hits[&"fantasma"] < hits[&"picchiatore"] and hits[&"fantasma"] <= 7, str(hits))
+
+
+## The four trainings, played well and then not played at all.
+func training() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+	g.persist = false
+	add_child(g)
+	await get_tree().physics_frame
+	g.career.start(11, Roster.build(11))
+	var got := [-1, -1]
+	g.gym.finished.connect(func(score: int, grade: int) -> void:
+		got[0] = score
+		got[1] = grade)
+	for lazy in 2:
+		for which in 4:
+			g.career.points = 1
+			g.career.xp = [0, 0, 0, 0]
+			got[1] = -1
+			g.train(which)
+			var gym := g.gym
+			var worst := 0
+			var phase := 0.0
+			var side := 0
+			for t in 7000:
+				await get_tree().physics_frame
+				if got[1] >= 0:
+					break
+				g.match_node.router.enabled = false
+				var me := g.match_node.player
+				worst = maxi(worst, me.state)
+				if lazy or gym._t < 0.1:
+					continue
+				match gym.id:
+					&"bag":
+						phase += 1.0 / Engine.physics_ticks_per_second
+						if phase > 0.55:
+							phase = 0.0
+							side = 1 - side
+						var to := Vector2(0.62, clampf(gym.SPOTS[gym._spot] - 1.50, -0.5, 0.2))
+						var from := Vector2(-0.25, minf(to.y, 0.0) * 0.6)
+						me.intent.arm_active = [false, false]
+						me.intent.arm_active[side] = phase < 0.30
+						me.intent.arm_offset[side] = from * minf(phase / 0.12, 1.0) if phase < 0.12 else from.lerp(to, minf((phase - 0.12) / 0.09, 1.0))
+						me.intent.move.x = clampf((-0.24 - me.rig.com.x) * 4.0, -1.0, 1.0)
+					&"mitts":
+						var brain := g.match_node.brain
+						me.intent.dodge = Vector2(-1, 0) if brain._time > brain._prepare - 0.05 else Vector2.ZERO
+						me.intent.move.x = 0.0 if me.rig.com.x > -0.9 else 0.5
+					&"rope":
+						if gym._until_feet() > 0.0 and gym._until_feet() < 0.08 and gym._t - gym._hop > 0.3:
+							gym._jump()
+					&"squat":
+						gym.held = gym._state == 0 or gym._state == 1 and gym._depth < gym._zone - 0.01
+			var id: StringName = Career.TRAININGS[which].id
+			if lazy:
+				check("%s: doing nothing is worth nothing" % id, got[1] <= 0 or id == &"squat" and got[1] < 0, str(got))
+			else:
+				check("%s: well done, well graded" % id, got[1] >= 2, str(got))
+				check("   on his feet all the time", worst < Fighter.State.FALLING)
+			gym.stop()
+			await secs(0.1)
+			g.open_career()
+			await ticks(2)
+	check("sessions are counted", g.career.done[0] == 2 and g.career.done[3] == 1, str(g.career.done))
+	g.queue_free()
+
+
+## However he goes down, the arms must end where arms can be.
+func falls() -> void:
+	var ugly := 0
+	var highest := 0.0
+	var slowest := 0.0
+	for k in 10:
+		seed(k)
+		await place(1.0)
+		b.intent.guard = k % 3 == 0
+		if k % 3 == 1:
+			b.intent.arm_active[1] = true
+			b.intent.arm_offset[1] = Vector2(0.45, 0.1)
+		await ticks(24)
+		b.auto_recover = false
+		b.shock = 1.0
+		b.drop(Vector3(1, 0, 0), k % 2 == 0)
+		b.rig.bodies[Seg.HEAD].apply_central_impulse(Vector3(14 + 2 * (k % 4), [3, 10, -2][k % 3], [2, -6, 7, 0][k % 4]))
+		var took := 0.0
+		for i in 260:
+			await get_tree().physics_frame
+			if b.rig.com.y > 0.40:
+				took = i / float(Engine.physics_ticks_per_second)
+		b.intent.clear()
+		slowest = maxf(slowest, took)
+		for side in 2:
+			var arm := Seg.UPPER_ARM_L + side * 3
+			var rel := b.rig.rot[Seg.CHEST].transposed() * b.rig.rot[arm]
+			var turn := (Basis(Quaternion(Vector3.DOWN, -rel.y)).transposed() * rel).get_rotation_quaternion()
+			var twist := absf(rad_to_deg(wrapf(2.0 * atan2(turn.y, turn.w), -PI, PI)))
+			var behind := rad_to_deg(asin(clampf(rel.y.x, -1.0, 1.0)))
+			ugly += int(twist > 95.0 or behind > 60.0)
+			highest = maxf(highest, b.rig.pos[arm + 2].y)
+	b.auto_recover = true
+	check("no arm is left twisted", ugly == 0, str(ugly))
+	check("no hand is left in the air", highest < 0.48, "%.2f m" % highest)
+	check("down in a moment, without floating", slowest < 1.6, "%.2f s" % slowest)
 
 
 ## Every look must build a clean mesh, quickly enough for a menu.

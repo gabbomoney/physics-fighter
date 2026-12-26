@@ -106,3 +106,12 @@ Semplificazioni dichiarate:
 - `src/game/gladiators.gd`: ranghi e 12 capitoli, tutti inventati. `src/game/story.gd`: progressi, premi, cosa indossa.
 - `src/game/blade_rules.gd`: cosa fa un filo di lama. Un arto si perde solo su un uomo sotto `WORN`, con una ferita oltre `DEEP` nello stesso segmento e un ultimo taglio oltre `CLEAN`.
 - Prove: `saves`, `gladiators`, `gladiators_more`.
+
+## Avversari, palestra, fisico, cadute (versione 24)
+
+- `Temper` descrive i caratteri: ritmo, colpi preferiti, schivate, punto debole, frasi. `OpponentBrain.become(id, colpo_che_lo_ha_battuto)` li usa; il cervello conta le abitudini del giocatore (`_habits`) e da dove schiva (`_escapes`).
+- `FightRules.toll` è il prezzo di pugni e calci: 0,55 per strada, 1 nel Colosseo. Più basso, incontri più lunghi. `softness` rende vero il punto debole. I colpi a vuoto costano fiato.
+- `Career._shape()` ricava muscoli, grasso e definizione dalle quattro qualità: il corpo non si salva, si ricalcola. `xp` sono i centesimi del prossimo punto.
+- `Gym` sono i quattro allenamenti giocati; il voto (0-3) decide quanto vale la seduta.
+- Cadute: `Fighter.drop()` per i KO (rigido o svuotato), `ArmController.let_go()` spegne la guida delle mani e `RagdollRig.hold_shoulders()` stringe le spalle ai limiti veri. Mai lasciare la guida accesa su un corpo a terra.
+- `tests/human_bot.gd` gioca come una persona con il telefono: serve a misurare la difficoltà.

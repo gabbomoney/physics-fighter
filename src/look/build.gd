@@ -26,11 +26,13 @@ const CLOTH_COLORS: Array[Color] = [
 @export var tattoo := 0             ## 0 none, 1 arm, 2 chest and arm, 3 the number on the arm.
 @export_range(0, 1) var muscle := 0.5
 @export_range(0, 1) var fat := 0.15
+@export_range(-1, 1) var tone := -1.0     ## 0..1 how carved the muscles are, -1 = as the body suggests.
 @export_range(-1, 1) var jaw := 0.0
 @export_range(-1, 1) var nose := 0.0
 @export_range(-1, 1) var brow := 0.0
 @export var top := 0
 @export var top_color := 0
+@export var shirt := 1              ## What goes back on after a bare chest.
 @export var bottom := 0
 @export var bottom_color := 2
 @export var hands := 1
@@ -53,6 +55,10 @@ func wardrobe() -> Array[int]:
 	for i in range(1 if dressed else 0, TOPS.size()):
 		out.append(i)
 	return out
+
+
+func carved() -> float:
+	return tone if tone >= 0.0 else clampf(muscle * (1.0 - 1.4 * fat), 0.0, 1.0)
 
 
 func long_sleeves() -> bool:
@@ -82,16 +88,16 @@ static func from_dict(d: Dictionary) -> Build:
 	return b
 
 
-const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "jaw", "nose", "brow",
+const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
-	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed"]
+	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt"]
 
 
 ## Only known keys, only values that exist: saves and codes come from outside.
 static func sanitize(d: Dictionary) -> Dictionary:
 	var cloth := CLOTH_COLORS.size() - 1
 	var top := {"skin": SKINS.size() - 1, "hair": HAIRS.size() - 1, "hair_color": HAIR_COLORS.size() - 1, "beard": BEARDS.size() - 1,
-		"tattoo": TATTOO_NAMES.size() - 1, "top": TOPS.size() - 1, "bottom": BOTTOMS.size() - 1, "hands": HANDS.size() - 1,
+		"tattoo": TATTOO_NAMES.size() - 1, "top": TOPS.size() - 1, "shirt": TOPS.size() - 1, "bottom": BOTTOMS.size() - 1, "hands": HANDS.size() - 1,
 		"top_color": cloth, "bottom_color": cloth, "glove_color": cloth, "shoes": cloth, "top_accent": cloth, "bottom_accent": cloth, "socks": cloth, "sash": cloth}
 	var low := {"top_accent": -1, "bottom_accent": -2, "socks": -1, "sash": -1}
 	var out := {}
@@ -102,7 +108,7 @@ static func sanitize(d: Dictionary) -> Dictionary:
 			out[key] = clampi(int(d[key]), low.get(key, 0), top[key])
 		elif key in ["muscle", "fat"]:
 			out[key] = clampf(float(d[key]), 0.0, 1.0)
-		elif key in ["jaw", "nose", "brow"]:
+		elif key in ["tone", "jaw", "nose", "brow"]:
 			out[key] = clampf(float(d[key]), -1.0, 1.0)
 		else:
 			out[key] = bool(d[key])

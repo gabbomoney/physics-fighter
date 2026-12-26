@@ -12,6 +12,8 @@ static func texture(b: Build) -> ImageTexture:
 	var size := SIZE * 2 if b.tattoo == 3 else SIZE
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var skin: Color = Build.SKINS[b.skin]
+	if b.top <= 1:
+		_carve(img, b)
 	if b.top == 0:
 		for s: float in [-1.0, 1.0]:
 			var at := BodyMesh._uv(BodyMesh.TORSO, BodyMesh.TORSO_Y, deg_to_rad(s * 33.0), 1.352) * size
@@ -27,6 +29,66 @@ static func texture(b: Build) -> ImageTexture:
 		_chain(img)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+## Shadows between the muscles, as deep as the training behind them.
+static func _carve(img: Image, b: Build) -> void:
+	var deep := b.carved()
+	if deep < 0.12:
+		return
+	var skin: Color = Build.SKINS[b.skin]
+	var dark := Color(skin.r * 0.50, skin.g * 0.34, skin.b * 0.30)
+	var body := func(points: Array, wide: float, power: float) -> void:
+		for s: float in [-1.0, 1.0]:
+			_stroke(img, BodyMesh.TORSO, BodyMesh.TORSO_Y, points.map(func(q: Vector2) -> Vector2: return Vector2(q.x * s, q.y)), wide, Color(dark, power * deep))
+	body.call([Vector2(0, 1.30), Vector2(0, 1.18), Vector2(0, 1.05)], 2.0, 0.50)
+	body.call([Vector2(0, 1.335), Vector2(0, 1.45)], 2.0, 0.34)
+	for row in 3:                                      # The bricks of the belly.
+		var y := 1.096 + row * 0.052
+		body.call([Vector2(2, y), Vector2(12, y + 0.003), Vector2(22, y - 0.002)], 1.8, 0.62)
+	body.call([Vector2(5, 1.262), Vector2(20, 1.272), Vector2(34, 1.256), Vector2(50, 1.215)], 2.0, 0.36)
+	body.call([Vector2(27, 1.250), Vector2(25, 1.16), Vector2(24, 1.09), Vector2(17, 1.02)], 2.3, 0.46)
+	body.call([Vector2(66, 1.075), Vector2(44, 1.040), Vector2(26, 0.995)], 2.6, 0.58)
+	body.call([Vector2(5, 1.340), Vector2(18, 1.326), Vector2(36, 1.324), Vector2(52, 1.340), Vector2(62, 1.375)], 2.6, 0.62)
+	for row in 4:                                      # Serratus, like fingers on the ribs.
+		var y := 1.196 + row * 0.034
+		body.call([Vector2(52 + row * 4, y - 0.006), Vector2(64 + row * 4.5, y + 0.010)], 1.7, 0.40)
+	body.call([Vector2(8, 1.455), Vector2(26, 1.452), Vector2(46, 1.462)], 1.8, 0.26)
+	body.call([Vector2(180, 1.46), Vector2(180, 1.25), Vector2(180, 1.03)], 3.4, 0.42)
+	body.call([Vector2(166, 1.43), Vector2(157, 1.40), Vector2(152, 1.365), Vector2(154, 1.33), Vector2(162, 1.30)], 4.6, 0.24)
+	body.call([Vector2(116, 1.23), Vector2(132, 1.175), Vector2(150, 1.13), Vector2(168, 1.10)], 4.6, 0.24)
+	body.call([Vector2(128, 1.41), Vector2(130, 1.37), Vector2(122, 1.33)], 4.2, 0.20)
+	for side in 2:
+		for line: Array in [
+				[Vector2(20, 1.405), Vector2(55, 1.372), Vector2(88, 1.352), Vector2(125, 1.375), Vector2(150, 1.41)],   # Under the shoulder.
+				[Vector2(78, 1.345), Vector2(82, 1.28), Vector2(70, 1.22)], [Vector2(-80, 1.37), Vector2(-82, 1.24)],
+				[Vector2(30, 1.165), Vector2(22, 1.10), Vector2(24, 1.03)]]:
+			_stroke(img, BodyMesh.ARM[side], BodyMesh.ARM_Y, line, 1.9, Color(dark, 0.42 * deep))
+
+
+## A soft brush along points given in degrees and metres.
+static func _stroke(img: Image, region: Rect2, range_y: Vector2, points: Array, wide: float, color: Color) -> void:
+	var size := img.get_width()
+	var r := wide * size / SIZE
+	for i in points.size() - 1:
+		var p := BodyMesh._uv(region, range_y, deg_to_rad(points[i].x), points[i].y) * size
+		var q := BodyMesh._uv(region, range_y, deg_to_rad(points[i + 1].x), points[i + 1].y) * size
+		var steps := maxi(ceili(p.distance_to(q) / r), 1)
+		for k in steps + 1:
+			_soft(img, p.lerp(q, float(k) / steps), r, color, region)
+
+
+static func _soft(img: Image, at: Vector2, r: float, color: Color, region: Rect2) -> void:
+	var size := img.get_width()
+	var left := int(region.position.x * size)
+	var wide := int(region.size.x * size)
+	for y in range(int(at.y - r * 2.0), int(at.y + r * 2.0) + 1):
+		for x in range(int(at.x - r * 2.0), int(at.x + r * 2.0) + 1):
+			var d := Vector2(x + 0.5, y + 0.5).distance_squared_to(at) / (r * r)
+			var a := color.a * exp(-1.1 * d)
+			var xx := left + posmod(x - left, wide)      # Around the back.
+			if a > img.get_pixel(xx, y).a:
+				img.set_pixel(xx, y, Color(color, a))
 
 
 static func _dot(img: Image, at: Vector2, radius: float, color: Color) -> void:

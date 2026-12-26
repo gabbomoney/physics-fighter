@@ -24,6 +24,7 @@ var p: BodyProfile
 var sc: Sculptor
 var m: float
 var f: float
+var c: float                         ## 0..1, how much the muscles show.
 var _skin: Color
 var _torso_table: Array
 var _torso_bumps: Array
@@ -58,44 +59,48 @@ static func create(profile: BodyProfile, build: Build, material: Material) -> Ar
 # --- Shapes -------------------------------------------------------------------------
 
 func _prepare() -> void:
-	var w := 1.035 + 0.10 * m + 0.10 * f
+	var w := 1.005 + 0.15 * m + 0.08 * f
+	c = b.carved()
+	var slim := 0.010 * c + 0.004 * m            # The waist goes in as the shoulders go out.
 	# y, front depth, back depth, half width
 	_torso_table = [
 		[0.86, 0.060, 0.070, 0.090],
-		[0.91, 0.098 + 0.02 * f, 0.108, 0.150 + 0.02 * f],
-		[0.97, 0.104 + 0.04 * f, 0.112, 0.160 + 0.03 * f],
-		[1.05, 0.098 + 0.07 * f, 0.094, 0.143 + 0.05 * f],
-		[1.13, 0.090 + 0.09 * f, 0.084, 0.128 + 0.05 * f - 0.006 * m],
-		[1.22, 0.100 + 0.06 * f, 0.094, 0.143 + 0.035 * f + 0.010 * m],
-		[1.31, 0.108 + 0.03 * f, 0.108, 0.160 * w],
-		[1.39, 0.108 + 0.02 * f, 0.112, 0.172 * w],
-		[1.45, 0.090, 0.106, 0.180 * w],
-		[1.495, 0.066, 0.090, 0.146 + 0.02 * m],
-		[1.53, 0.050, 0.070, 0.076 + 0.016 * m],
-		[1.57, 0.050, 0.062, 0.058 + 0.012 * m],
-		[1.64, 0.052, 0.058, 0.055 + 0.010 * m]]
-	var d := m * (1.0 - 0.75 * f)            # Definition: fat hides detail.
+		[0.91, 0.098 + 0.02 * f, 0.108, 0.150 + 0.03 * f],
+		[0.97, 0.102 + 0.05 * f, 0.112, 0.158 + 0.05 * f],
+		[1.05, 0.096 + 0.09 * f, 0.094 + 0.02 * f, 0.143 + 0.08 * f - slim * 0.7],
+		[1.13, 0.090 + 0.11 * f, 0.084 + 0.02 * f, 0.130 + 0.08 * f - slim],
+		[1.22, 0.099 + 0.08 * f, 0.094, 0.142 + 0.05 * f + 0.012 * m],
+		[1.31, 0.106 + 0.04 * f, 0.108 + 0.006 * m, 0.160 * w],
+		[1.39, 0.106 + 0.03 * f, 0.112 + 0.006 * m, 0.172 * w],
+		[1.45, 0.090, 0.106 + 0.004 * m, 0.178 * w],
+		[1.495, 0.066, 0.090 + 0.006 * m, 0.144 + 0.026 * m],
+		[1.53, 0.050, 0.070 + 0.006 * m, 0.074 + 0.026 * m],
+		[1.57, 0.050, 0.062, 0.058 + 0.015 * m],
+		[1.64, 0.052, 0.058, 0.055 + 0.011 * m]]
+	var d := c * 1.15                            # Definition: fat hides detail.
 	_torso_bumps = [
-		[30.0, 1.375, 21.0, 0.046, 0.010 + 0.020 * m + 0.012 * f, 1], [-30.0, 1.375, 21.0, 0.046, 0.010 + 0.020 * m + 0.012 * f, 1],
-		[0.0, 1.38, 6.0, 0.05, -0.004 * d],
-		[104.0, 1.33, 26.0, 0.070, 0.022 * m], [-104.0, 1.33, 26.0, 0.070, 0.022 * m],
-		[152.0, 1.42, 18.0, 0.050, 0.013 * m], [-152.0, 1.42, 18.0, 0.050, 0.013 * m],
+		[31.0, 1.378, 20.0, 0.043, 0.007 + 0.024 * m + 0.010 * f, 1], [-31.0, 1.378, 20.0, 0.043, 0.007 + 0.024 * m + 0.010 * f, 1],
+		[33.0, 1.345, 16.0, 0.022, 0.018 * f], [-33.0, 1.345, 16.0, 0.022, 0.018 * f],
+		[0.0, 1.38, 5.5, 0.055, -0.007 * d],
+		[104.0, 1.33, 26.0, 0.075, 0.026 * m], [-104.0, 1.33, 26.0, 0.075, 0.026 * m],
+		[150.0, 1.42, 17.0, 0.050, 0.017 * m], [-150.0, 1.42, 17.0, 0.050, 0.017 * m],
 		[180.0, 1.24, 6.5, 0.17, -0.011 * (0.4 + m)],
-		[166.0, 1.12, 8.0, 0.07, 0.009 * m], [-166.0, 1.12, 8.0, 0.07, 0.009 * m],
-		[120.0, 1.515, 34.0, 0.024, 0.016 * m], [-120.0, 1.515, 34.0, 0.024, 0.016 * m],
+		[166.0, 1.12, 8.0, 0.07, 0.011 * m], [-166.0, 1.12, 8.0, 0.07, 0.011 * m],
+		[120.0, 1.515, 34.0, 0.024, 0.021 * m], [-120.0, 1.515, 34.0, 0.024, 0.021 * m],
 		[150.0, 0.945, 24.0, 0.045, 0.026], [-150.0, 0.945, 24.0, 0.045, 0.026],
-		[0.0, 1.155, 4.0, 0.10, -0.0025 * d], [0.0, 1.085, 3.0, 0.009, -0.010],
-		[54.0, 1.10, 12.0, 0.035, 0.008 * d], [-54.0, 1.10, 12.0, 0.035, 0.008 * d],
-		[24.0, 1.06, 5.0, 0.03, -0.005 * d], [-24.0, 1.06, 5.0, 0.03, -0.005 * d],
+		[0.0, 1.17, 3.4, 0.11, -0.0065 * d], [0.0, 1.085, 3.0, 0.009, -0.010],
+		[56.0, 1.085, 14.0, 0.040, 0.011 * d], [-56.0, 1.085, 14.0, 0.040, 0.011 * d],
+		[34.0, 1.03, 6.0, 0.030, -0.008 * d], [-34.0, 1.03, 6.0, 0.030, -0.008 * d],
+		[25.0, 1.16, 4.0, 0.075, -0.006 * d], [-25.0, 1.16, 4.0, 0.075, -0.006 * d],
 		[17.0, 1.468, 13.0, 0.010, 0.006], [-17.0, 1.468, 13.0, 0.010, 0.006],
 		[22.0, 1.59, 9.0, 0.045, 0.006], [-22.0, 1.59, 9.0, 0.045, 0.006],
-		[0.0, 1.03, 48.0, 0.055, 0.030 * f]]
+		[0.0, 1.03, 48.0, 0.055, 0.055 * f], [92.0, 1.045, 26.0, 0.032, 0.034 * f], [-92.0, 1.045, 26.0, 0.032, 0.034 * f]]
 	for row in 4:
 		for s: float in [-1.0, 1.0]:
-			_torso_bumps.append([s * 11.0, 1.085 + row * 0.051, 7.0, 0.0175, 0.0135 * d])
-	for row in 3:
+			_torso_bumps.append([s * 12.0, 1.070 + row * 0.052, 6.6, 0.0165, 0.0165 * d])
+	for row in 4:
 		for s: float in [-1.0, 1.0]:
-			_torso_bumps.append([s * (63.0 + row * 4.0), 1.215 + row * 0.036, 7.0, 0.012, 0.006 * d])
+			_torso_bumps.append([s * (60.0 + row * 4.5), 1.205 + row * 0.034, 7.5, 0.010, 0.0095 * d])
 
 
 func _torso_point(y: float, angle: float, inflate := 0.0, drape := 0.0) -> Vector3:
@@ -146,22 +151,18 @@ func _folds(y: float, angle: float, amount: float, seed_offset: float) -> float:
 func _torso() -> void:
 	# Skin shrinks under the clothes, or it would show through when the body bends.
 	var covered := b.short_sleeves() or b.long_sleeves()
-	sc.tube(TORSO_Y.x, TORSO_Y.y, 46, 36, func(y: float, angle: float) -> Vector3:
-		return _torso_point(y, angle, -0.014 * smoothstep(1.500, 1.470, y) if covered else 0.0),
+	sc.tube(TORSO_Y.x, TORSO_Y.y, 46 if b.top > 1 else 66, 36 if b.top > 1 else 60, func(y: float, angle: float) -> Vector3:
+		return _torso_point(y, angle, (-0.014 * smoothstep(1.500, 1.470, y) if covered else 0.0) - 0.030 * smoothstep(0.985, 0.945, y)),
 		_torso_weights, _skin_tint, TORSO, TORSO_Y, false, true)
 	var top_color: Color = Build.CLOTH_COLORS[b.top_color]
 	match Build.TOPS[b.top]:
 		&"canotta":
-			# Cut low around the arms and neck.
-			sc.tube(1.00, 1.47, 22, 36, func(y: float, angle: float) -> Vector3:
-				var side := absf(sin(deg_to_rad(angle)))
-				var limit := lerpf(1.485, 1.30, smoothstep(0.55, 0.95, side))
-				var front := cos(deg_to_rad(angle))
-				if front > 0.0:
-					limit = minf(limit, lerpf(1.40, 1.49, smoothstep(0.15, 0.42, side)))
-				var yy := minf(y, limit)
-				return _torso_point(yy, angle, 0.0095 + _folds(yy, angle, 0.004, 1.0), 0.0),
-				_torso_weights, _cloth(top_color), TORSO, TORSO_Y)
+			# A loose athletic vest. Neck and armholes are cut by the shader (0.27 = vest).
+			sc.tube(0.945, 1.527, 28, 40, func(y: float, angle: float) -> Vector3:
+				var hang := 0.013 + 0.014 * f * smoothstep(1.15, 1.0, y) + 0.017 * smoothstep(1.32, 1.02, y) + _folds(y, angle, 0.012, 1.0) * smoothstep(1.46, 1.25, y)
+				return _torso_point(y, angle, hang, 0.55 * smoothstep(1.42, 1.25, y)),
+				_torso_weights, func(_y: float, _angle: float, hollow: float) -> Color:
+					return _shade(Color(top_color.r, top_color.g, top_color.b, 0.27), hollow, 0.17), TORSO, TORSO_Y)
 		&"nudo":
 			pass
 		_:
@@ -175,7 +176,7 @@ func _torso() -> void:
 	# Waistband.
 	var bottom: Color = Build.CLOTH_COLORS[b.bottom_color]
 	sc.tube(0.865, 1.035, 9, 36, func(y: float, angle: float) -> Vector3:
-		return _torso_point(y, angle, (0.013 if b.sash < 0 else 0.024 + 0.004 * sin(y * 210.0)) + _folds(y, angle, 0.004, 5.0) * smoothstep(1.02, 0.98, y), 0.0),
+		return _torso_point(y, angle, -0.007 * smoothstep(0.945, 0.905, y) + (0.013 if b.sash < 0 else 0.024 + 0.004 * sin(y * 210.0)) + _folds(y, angle, 0.004, 5.0) * smoothstep(1.02, 0.98, y), 0.0),
 		_torso_weights, func(y: float, _a: float, hollow: float) -> Color:
 			var c := bottom.darkened(0.45) if y > 1.0 else bottom
 			if b.sash >= 0:
@@ -186,16 +187,16 @@ func _torso() -> void:
 func _arm(side: int) -> void:
 	var sg := -1.0 if side == 0 else 1.0
 	var z0 := sg * 0.19
-	var k := 0.91 + 0.30 * m + 0.14 * f
+	var k := 0.86 + 0.36 * m + 0.16 * f
 	var table := [
 		[0.90, 0.026], [0.93, 0.0265], [1.00, 0.032 * (0.9 + 0.2 * m)], [1.09, 0.041 * k], [1.14, 0.041 * k], [1.18, 0.037 * (0.9 + 0.15 * m)],
 		[1.24, 0.041 * k], [1.32, 0.045 * k], [1.40, 0.047 * k], [1.445, 0.052 * k], [1.472, 0.047 * k], [1.490, 0.038 * k], [1.502, 0.026 * k], [1.508, 0.013], [1.510, 0.001]]
-	var d := m * (1.0 - 0.6 * f)
+	var d := c
 	# Angles here: 0 front, 90 = away from the body.
 	var bumps := [
-		[5.0, 1.315, 42.0, 0.046, 0.006 + 0.015 * m], [178.0, 1.345, 40.0, 0.052, 0.005 + 0.014 * m],
-		[150.0, 1.27, 20.0, 0.03, 0.005 * d], [80.0, 1.27, 9.0, 0.05, -0.005 * d], [-80.0, 1.30, 9.0, 0.05, -0.004 * d],
-		[85.0, 1.435, 48.0, 0.042, 0.006 + 0.018 * m], [85.0, 1.365, 26.0, 0.012, -0.006 * d],
+		[5.0, 1.312, 40.0, 0.042, 0.004 + 0.021 * m], [178.0, 1.345, 40.0, 0.050, 0.004 + 0.018 * m],
+		[150.0, 1.27, 20.0, 0.03, 0.005 * d], [80.0, 1.29, 9.0, 0.05, -0.008 * d], [-80.0, 1.30, 9.0, 0.05, -0.006 * d],
+		[85.0, 1.432, 50.0, 0.044, 0.004 + 0.022 * m], [85.0, 1.362, 30.0, 0.011, -0.010 * d], [40.0, 1.420, 6.0, 0.04, -0.004 * d], [130.0, 1.420, 6.0, 0.04, -0.004 * d],
 		[60.0, 1.115, 34.0, 0.040, 0.004 + 0.007 * m], [-50.0, 1.10, 30.0, 0.045, 0.004 + 0.005 * m],
 		[20.0, 1.06, 6.0, 0.05, -0.003 * d], [180.0, 1.175, 22.0, 0.014, 0.006]]
 	var point := func(y: float, angle: float) -> Vector3:
@@ -209,7 +210,7 @@ func _arm(side: int) -> void:
 		return [Seg.FOREARM_L + side * 3, Seg.UPPER_ARM_L + side * 3, smoothstep(1.135, 1.205, y)]
 	_flip(sg, func() -> void:
 		var from := 1.30 if b.short_sleeves() else (0.98 if b.long_sleeves() else 9.0)
-		sc.tube(ARM_Y.x, ARM_Y.y, 34, 18, func(y: float, angle: float) -> Vector3:
+		sc.tube(ARM_Y.x, ARM_Y.y, 40, 24, func(y: float, angle: float) -> Vector3:
 			var q: Vector3 = point.call(y, angle)
 			var tuck := smoothstep(from, from + 0.03, y)
 			return Vector3(q.x * (1.0 - 0.35 * tuck), q.y - 0.03 * tuck * smoothstep(1.40, 1.51, y), z0 + (q.z - z0) * (1.0 - 0.35 * tuck)),
@@ -250,11 +251,11 @@ func _flip(sg: float, build: Callable) -> void:
 func _leg(side: int) -> void:
 	var sg := -1.0 if side == 0 else 1.0
 	var z0 := sg * 0.095
-	var k := 0.92 + 0.18 * m + 0.20 * f
+	var k := 0.89 + 0.22 * m + 0.20 * f
 	var table := [
 		[0.05, 0.037], [0.10, 0.036], [0.16, 0.040 * (0.95 + 0.1 * m)], [0.27, 0.051 * k], [0.36, 0.053 * k], [0.45, 0.049],
 		[0.50, 0.052], [0.56, 0.056 * k], [0.68, 0.071 * k], [0.82, 0.083 * k], [0.92, 0.088 * k], [0.99, 0.070 * k]]
-	var d := m * (1.0 - 0.6 * f)
+	var d := c
 	var bumps := [
 		[175.0, 0.345, 44.0, 0.062, 0.010 + 0.012 * m], [140.0, 0.33, 16.0, 0.05, 0.006 * d], [-140.0, 0.31, 16.0, 0.05, 0.006 * d],
 		[0.0, 0.505, 28.0, 0.022, 0.009], [28.0, 0.575, 20.0, 0.035, 0.012 * m], [-32.0, 0.565, 18.0, 0.032, 0.015 * m],
@@ -293,7 +294,7 @@ func _leg(side: int) -> void:
 			var base: Vector3 = point.call(y, angle)
 			var axis := Vector3(0, y, z0)
 			var out := (base - axis).normalized()
-			var loose := 0.013 + _folds(y, angle, 0.014, 20.0 + side)
+			var loose := 0.013 + _folds(y, angle, 0.014, 20.0 + side) + 0.014 * smoothstep(0.80, 0.90, y) * smoothstep(0.985, 0.94, y)
 			loose += (0.034 * smoothstep(0.86, 0.60, y) if not long else 0.012 * smoothstep(0.50, 0.30, y) + 0.008 * smoothstep(0.14, 0.08, y)
 				+ wide * (0.022 * smoothstep(0.90, 0.55, y) + 0.014 * smoothstep(0.30, 0.12, y) + _folds(y * 1.7, angle, 0.012, 31.0)))
 			return base + out * loose,

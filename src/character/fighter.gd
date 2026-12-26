@@ -4,6 +4,7 @@ extends Node3D
 ## fixed order every physics tick. Holds the stability state machine and "shock".
 
 signal state_changed(state: State)
+signal landed(speed: float)            ## The body has met the floor.
 
 enum State { STABLE, STUMBLING, FALLING, DOWN, RISING }
 
@@ -21,6 +22,7 @@ const SHOCK_RECOVERY := 0.42          ## Muscle control regained per second.
 @export var auto_recover := true
 ## Knocked out: the legs stay gone until the next reset.
 var knocked_out := false
+var squat := 0.0                       ## Metres lower than usual (training).
 var gear: Gear                         ## Sword, shield and armour, or null.
 var grit := 1.0                        ## Shock taken from a blow: a fresh man has a hard chin (set by the rules).
 ## Breathing, bouncing on the toes, loose hands. Off in tests, which need stillness.
@@ -56,6 +58,10 @@ var _dodge := Vector2.ZERO             ## Current dodge, fighter axes (forward, 
 var _dash := 0.0                       ## Burst speed left from a dodge.
 var _was_dodging := false
 var _limp := 0.0
+var _plank := false                    ## Out on his feet: he goes down in one piece.
+var _struck := Vector3.ZERO            ## Where the last blow was sending him.
+var _on_floor := false
+var _down_speed := 0.0
 var _tilt := 0.0                       ## How long the body has been past the point of falling.
 var _walk := 0.0                       ## Walking speed after acceleration limits.
 
@@ -93,6 +99,7 @@ func reset() -> void:
 	var foe_x := opponent.spawn_x if opponent else spawn_x + (1.0 if team == 0 else -1.0)
 	facing_yaw = 0.0 if foe_x >= spawn_x else PI
 	knocked_out = false
+	squat = 0.0
 	grit = 1.0
 	arms.vigor = 1.0
 	shock = 0.0
@@ -102,6 +109,9 @@ func reset() -> void:
 	_dodge = Vector2.ZERO
 	_dash = 0.0
 	_limp = 0.0
+	_plank = false
+	_on_floor = false
+	rig.hold_shoulders(0.0)
 	_walk = 0.0
 	intent.clear()
 	rig.mend()
@@ -236,7 +246,7 @@ func _update_posture_inputs(dt: float) -> void:
 	_was_dodging = dodging
 	_dash = move_toward(_dash, 0.0, dt * 13.0)
 	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.49 + absf(_dodge.x) * 0.04
-	crouch_goal = minf(crouch_goal, 0.50)
+	crouch_goal = minf(crouch_goal, 0.50) + squat
 	var reach_lean := maxf(arms.extension[0] * 0.10, arms.extension[1] * 0.14) + arms.step_in * 0.35
 	# The torso leans away from a leg that goes up, and into one that is drawn back.
 	var kicking := maxf(legs.effort[0], legs.effort[1])
@@ -299,7 +309,13 @@ func limb_thrust(limb: int) -> float:
 
 func _update_arms(dt: float) -> void:
 	var foe := opponent.rig if opponent and opponent.state < State.FALLING else null
-	arms.update(dt, intent, facing_basis(), foe, opponent != null and opponent._dodge.length() > 0.2)
+	var falling := state == State.FALLING or state == State.DOWN
+	rig.hold_shoulders(smoothstep(0.0, 1.0, _limp) if falling else 0.0)
+	if falling:
+		var way := Vector3(rig.com_vel.x, 0.0, rig.com_vel.z).limit_length(1.0)
+		arms.let_go(facing_basis(), not knocked_out and state == State.FALLING, way, _plank and _limp < 0.5)
+	else:
+		arms.update(dt, intent, facing_basis(), foe, opponent != null and opponent._dodge.length() > 0.2)
 	if opponent:
 		rig.set_legs_catch(opponent.rig, gear != null or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
 		rig.set_arms_solid(gear != null or arms.guard_amount() > 0.4 or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
@@ -324,8 +340,10 @@ func _update_legs() -> void:
 	for side in 2:
 		var l := Seg.THIGH_L + side * 3
 		if state == State.FALLING or state == State.DOWN:
-			muscles.target[l] = Quaternion(Vector3.BACK, 0.35)
-			muscles.target[l + 1] = Quaternion(Vector3.BACK, -0.55)
+			# A plank keeps its knees; everybody else folds, one leg more than the other.
+			var fold := 0.0 if _plank and _limp < 0.5 else (1.0 if side == 0 else 0.55)
+			muscles.target[l] = Quaternion(Vector3.BACK, 0.55 * fold)
+			muscles.target[l + 1] = Quaternion(Vector3.BACK, -0.06 - 0.85 * fold)
 			muscles.target[l + 2] = Quaternion.IDENTITY
 			continue
 		if side == legs.side:
@@ -378,6 +396,8 @@ func _update_state() -> void:
 	# Measured against the posture the player asked for: ducking is not falling.
 	var height := rig.pos[Seg.PELVIS].y / (stand_height() - _crouch * profile.scale)
 	match state:
+		State.STABLE, State.STUMBLING when knocked_out:
+			_set_state(State.FALLING)          # The lights are out: nothing holds him up.
 		State.STABLE, State.STUMBLING:
 			# Beyond the longest stride no step can catch the body any more.
 			var lost := balance.runaway > 0.72 * profile.scale * Tuning.balance_strength * (1.0 + 4.0 * footing.strength)
@@ -393,6 +413,10 @@ func _update_state() -> void:
 			elif state == State.STUMBLING and balance.capture_offset < 0.02 and _state_time > 0.25:
 				_set_state(State.STABLE)
 		State.FALLING:
+			_down_speed = maxf(_down_speed, -rig.com_vel.y)
+			if not _on_floor and rig.com.y < stand_height() * 0.42:
+				_on_floor = true
+				landed.emit(_down_speed)
 			if _state_time > 0.5 and rig.com_vel.length() < 0.35:
 				_set_state(State.DOWN)
 		State.DOWN:
@@ -411,6 +435,9 @@ func _set_state(next: State) -> void:
 	rig.set_arm_self_collision(gear == null and (next == State.FALLING or next == State.DOWN))
 	state = next
 	_state_time = 0.0
+	if next == State.FALLING:
+		_on_floor = false
+		_down_speed = 0.0
 	if next == State.DOWN:
 		_breather = randf_range(0.55, 1.3) + shock * randf_range(0.4, 1.2)
 	state_changed.emit(state)
@@ -419,6 +446,7 @@ func _set_state(next: State) -> void:
 ## The legs give way halfway up.
 func collapse() -> void:
 	knocked_out = true
+	_plank = false
 	if state == State.RISING:
 		_set_state(State.FALLING)
 
@@ -429,15 +457,25 @@ func _buckle() -> float:
 
 
 func _update_tone(dt: float) -> void:
-	var limp_goal := 1.0 if state == State.FALLING or state == State.DOWN else 0.0
-	_limp = move_toward(_limp, limp_goal, dt / 0.25)
-	var body := lerpf(1.0, 0.10, _limp)
+	var falling := state == State.FALLING or state == State.DOWN
+	if _plank and falling and not _on_floor and _state_time < 0.95:
+		# Rigid for a moment, tipping over the heels.
+		for group in Group.COUNT:
+			muscles.tone[group] = 0.55
+		balance.activation = 0.0
+		var tip := clampf(1.0 - _state_time / 0.30, 0.0, 1.0)
+		rig.bodies[Seg.CHEST].apply_central_force(_struck * rig.total_mass * 5.5 * tip)
+		return
+	_limp = move_toward(_limp, 1.0 if falling else 0.0, dt / (0.16 if falling else 0.25))
+	var body := lerpf(1.0, 0.07 if knocked_out else 0.13, _limp)
 	# A stunned fighter hits weakly, but his hands still obey.
 	var control := 1.0 - 0.35 * shock
 	muscles.tone[Group.SPINE] = body * (1.0 - 0.6 * shock)
 	muscles.tone[Group.NECK] = body * (1.0 - 0.7 * shock)
-	muscles.tone[Group.ARM_L] = body * control
-	muscles.tone[Group.ARM_R] = body * control
+	# Hands out to meet the floor, if he still knows there is one.
+	var brace := 0.42 if falling and not knocked_out and state == State.FALLING else body
+	muscles.tone[Group.ARM_L] = brace * control
+	muscles.tone[Group.ARM_R] = brace * control
 	# A light shock only loosens the body. Past a threshold the legs give way: they
 	# stop carrying the weight and the fall is whatever gravity makes of it.
 	var buckle := _buckle()
@@ -446,6 +484,13 @@ func _update_tone(dt: float) -> void:
 	muscles.tone[Group.LEG_R] = legs
 	balance.activation = clampf((1.0 - _limp) * (1.0 - 0.9 * buckle) * (1.0 - 0.5 * leg_shock) \
 		* minf(Tuning.muscle_strength * 1.5, 1.0), 0.0, 1.0)
+
+
+## Knocked out by this blow. A clean one to the head may switch him off standing.
+func drop(way: Vector3, clean: bool) -> void:
+	knocked_out = true
+	_struck = Vector3(way.x, 0.0, way.z).normalized()
+	_plank = clean and state < State.FALLING
 
 
 ## Called by the combat system with the impulse (N·s) a segment really received.

@@ -98,6 +98,23 @@ func build(p_profile: BodyProfile, team: int) -> void:
 	refresh_mass()
 
 
+## How far the shoulders may go, 0 = anywhere a guided fist asks, 1 = only where a loose
+## arm really hangs: no turning around itself, no folding behind the back.
+var _shoulder_grip := 0.0
+
+func hold_shoulders(amount: float) -> void:
+	if is_equal_approx(amount, _shoulder_grip):
+		return
+	_shoulder_grip = amount
+	for side in 2:
+		var i := Seg.UPPER_ARM_L + side * 3
+		var d := joint_defs[i]
+		for axis in 3:
+			var most: float = lerpf(d.upper[axis], [0.85, 1.25, 1.45][axis], amount)
+			PhysicsServer3D.generic_6dof_joint_set_param(joints[i], axis, PhysicsServer3D.G6DOF_JOINT_ANGULAR_LOWER_LIMIT, -most)
+			PhysicsServer3D.generic_6dof_joint_set_param(joints[i], axis, PhysicsServer3D.G6DOF_JOINT_ANGULAR_UPPER_LIMIT, most)
+
+
 var _self_collision := true
 
 

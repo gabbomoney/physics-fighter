@@ -107,7 +107,7 @@ func _sculpt() -> ArrayMesh:
 
 
 func _paint() -> ImageTexture:
-	var key := "%d|%d|%s" % [build.skin, build.tattoo, [build.top == 0, build.short_sleeves(), build.chain]]
+	var key := "%d|%d|%d|%s" % [build.skin, build.tattoo, roundi(build.carved() * 20.0) if build.top <= 1 else 0, [build.top, build.short_sleeves(), build.chain]]
 	if not _paints.has(key):
 		_paints[key] = BodyPaint.texture(build)
 	return _paints[key]

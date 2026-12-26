@@ -3,9 +3,9 @@ extends Node
 ## Computer fighter. It plays through the same FighterIntent as a human: strikes are
 ## hand paths with a visible wind-up, and it reacts with a human-like delay.
 
-enum Mode { PASSIVE, GUARD, ACTIVE, SKILLED }
+enum Mode { PASSIVE, GUARD, ACTIVE, SKILLED, DRILL }
 
-const MODE_NAMES: Array[String] = ["Passivo", "In guardia", "Attivo", "Bravo"]
+const MODE_NAMES: Array[String] = ["Passivo", "In guardia", "Attivo", "Bravo", "Maestro"]
 
 var fighter: Fighter
 var mode := Mode.PASSIVE
@@ -60,6 +60,21 @@ const PUNCHES: Array[Array] = [
 var outside := 1.32            ## Pelvis distance where nobody can touch anybody.
 var inside := 0.96             ## Where his blows land.
 
+## Who he is (see Temper), and what the fight has done to him so far.
+var temper: Dictionary = Temper.of(&"neutro")
+var hurt := 0.0                ## 0..1 health lost (set by the game).
+var ahead := 0.0               ## Damage given minus taken, in tens (set by the game).
+var _habits: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0]   ## What the player throws, by Temper.habit.
+var _escapes: Array[float] = [0.5, 0.5, 0.5]            ## Where the player dodges: back, down, aside.
+var _grudge := -1              ## The blow that beat him last time.
+var _legs := 0.0               ## Kicks taken low: he moves worse and worse.
+var _saw: Array[bool] = [false, false, false, false]
+var _thrown: Array[bool] = [false, false, false, false]
+var _saw_escape := false
+var _incoming := 0             ## Kind of the blow he is reacting to.
+var _song: Array = []          ## Blows left of the series he is playing.
+var _taken := 0.0              ## Blows suffered in the last second.
+
 var phase := Phase.STALK
 var _phase_time := 0.0
 var _crowded := 0.0            ## Seconds the player has been standing in his face.
@@ -69,7 +84,6 @@ var _dodge_left := 0.0
 var _dodge_dir := Vector2.ZERO
 var _reaction := -1.0
 var _pressure := 0.0           ## How much it has been hit lately.
-var _saw_strike := false
 var _saw_flying := false
 var _punish := -1.0            ## Delay before answering a missed punch.
 var _drift := 0.0
@@ -79,6 +93,17 @@ var _drift_left := 0.0
 func _ready() -> void:
 	process_physics_priority = -9
 	_rng.randomize()
+
+
+## A new man in front of the player, with what he remembers of him.
+func become(id: Variant, remembers := -1) -> void:
+	temper = Temper.of(id)
+	_habits = [1.0, 1.0, 1.0, 1.0, 1.0]
+	_escapes = [0.5, 0.5, 0.5]
+	_grudge = remembers
+	hurt = 0.0
+	_legs = 0.0
+	ahead = 0.0
 
 
 ## A sword reaches further than a fist.
@@ -106,6 +131,9 @@ func calm() -> void:
 	_pressure = 0.0
 	_mash = 0.0
 	_crowded = 0.0
+	_taken = 0.0
+	_song = []
+	_saw.fill(false)
 	_enter(Phase.STALK)
 
 
@@ -127,6 +155,33 @@ func _physics_process(dt: float) -> void:
 			_fight(dt, intent)
 		Mode.SKILLED:
 			_think(dt, intent)
+		Mode.DRILL:
+			_teach(dt, intent)
+
+
+## The trainer: one clear blow when asked, otherwise he just keeps his distance.
+func drill(kind: int) -> void:
+	_combo_left = 0
+	_feint = false
+	_throw(kind)
+
+
+func drilling() -> bool:
+	return _time >= 0.0
+
+
+func ready_to_drill() -> bool:
+	return fighter.state == Fighter.State.STABLE and fighter.opponent.state == Fighter.State.STABLE and absf(fighter.opponent.rig.com.x - fighter.rig.com.x) < 1.04
+
+
+func _teach(dt: float, intent: FighterIntent) -> void:
+	var to_foe := fighter.opponent.rig.com.x - fighter.rig.com.x
+	var toward := signf(to_foe)
+	if _time >= 0.0:
+		if _advance_strike(dt, intent, toward):
+			intent.arm_active = [false, false]
+	var error := absf(to_foe) - 0.95
+	intent.move = Vector2(toward * clampf(error * 4.0, -1.0, 1.0) * 0.8 if absf(error) > 0.05 else 0.0, 0.0)
 
 
 ## Simple sparring partner used by the playground and the tests.
@@ -185,10 +240,32 @@ func _advance_strike(dt: float, intent: FighterIntent, toward: float) -> bool:
 
 # --- SKILLED -----------------------------------------------------------------------
 
-func on_was_hit() -> void:
+func on_was_hit(low := false) -> void:
 	_pressure = minf(_pressure + 0.34, 1.0)
-	if _time < 0.0 and _rng.randf() < lerpf(0.30, 0.85, skill()):
+	_taken += 1.0
+	if low:
+		_legs = minf(_legs + 0.12, 0.8)
+	if _time >= 0.0:
+		return
+	var s := skill()
+	# Two in a row are enough: he covers up or gets out of there.
+	if _taken >= 2.0 and _dodge_left <= 0.0 and _rng.randf() < lerpf(0.25, 0.80, s) * lerpf(1.0, 0.45, clampf(_fire(), 0.0, 1.0)):
+		_taken = 0.0
+		_guard_left = 0.0
+		_dodge_to(Vector2(signf(fighter.rig.com.x - fighter.opponent.rig.com.x), 0.0), 0.40)
+		_enter(Phase.STALK)
+	elif _rng.randf() < lerpf(0.35, 0.85, s):
 		_guard_left = _rng.randf_range(0.35, 0.8)
+
+
+## Hurt men change: some catch fire, some think twice. -1..+1.6
+func _fire() -> float:
+	return float(temper.heart) * smoothstep(0.25, 0.85, hurt)
+
+
+func _dodge_to(way: Vector2, seconds := 0.40) -> void:
+	_dodge_dir = way
+	_dodge_left = seconds
 
 
 func _enter(next: Phase) -> void:
@@ -197,10 +274,11 @@ func _enter(next: Phase) -> void:
 	var s := skill()
 	match next:
 		Phase.STALK:
-			_wait = _rng.randf_range(1.1, 2.6) * lerpf(1.35, 0.60, s) + _pressure * 0.6
+			_wait = _rng.randf_range(0.7, 2.0) * lerpf(1.35, 0.55, s) * lerpf(1.0, float(temper.wait), lerpf(0.4, 1.0, s)) * clampf(1.0 - 0.40 * _fire(), 0.35, 1.5) + _pressure * 0.35
+			_song = []
 		Phase.OPEN:
 			# The price of attacking: hands down, feet still. This is the player's moment.
-			_wait = _rng.randf_range(0.8, 1.2) * lerpf(0.75, 0.38, s)
+			_wait = _rng.randf_range(0.8, 1.2) * lerpf(0.72, 0.34, s) * float(temper.open)
 
 
 func _throw(kind: int, hurry := 1.0) -> void:
@@ -220,7 +298,7 @@ func _throw(kind: int, hurry := 1.0) -> void:
 		_side = 0
 	_time = 0.0
 	# The wind-up is the player's cue: shorter with skill, never gone.
-	_prepare = float(spec[2]) * lerpf(1.35, 0.80, s) * hurry
+	_prepare = float(spec[2]) * lerpf(1.25, 0.74, s) * hurry * _rng.randf_range(0.88, 1.15)
 	_duration = lerpf(0.17, 0.12, s)
 	_windup = spec[0] + Vector2(_rng.randf_range(-0.04, 0.04), _rng.randf_range(-0.03, 0.03))
 	_reach = spec[1] + Vector2(0.0, _rng.randf_range(-0.05, 0.05))
@@ -236,20 +314,33 @@ func _with_blade(kind: int) -> int:
 	return CUT_DOWN if r < 0.40 else (THRUST if r < 0.65 else (CUT_UP if r < 0.85 else CUT_LEG))
 
 
+## What he loves, bent by what he sees in front of him.
 func _pick() -> int:
+	if _song.size():
+		return _song.pop_front()
 	var foe := fighter.opponent
-	if foe.arms.guard_amount() > 0.5 and _rng.randf() < lerpf(0.25, 0.75, skill()):
-		return BODY                       # A high guard leaves the ribs open.
-	# Legs come with experience, and mostly from further away.
-	if _rng.randf() < lerpf(0.16, 0.36, skill()):
-		var k := _rng.randf()
-		return LOW_KICK if k < 0.36 else (PUSH if k < 0.62 else (MID_KICK if k < 0.86 else HIGH_KICK))
-	var r := _rng.randf()
-	if r < 0.34: return JAB
-	if r < 0.60: return CROSS
-	if r < 0.75: return HOOK
-	if r < 0.87: return UPPERCUT
-	return BODY
+	var s := skill()
+	if foe.arms.guard_amount() > 0.5 and _rng.randf() < lerpf(0.25, 0.75, s):
+		return BODY if _rng.randf() < 0.7 else PUSH      # A high guard leaves the ribs open.
+	var love: Array = temper.love.duplicate()
+	var smart := s * (0.4 + float(temper.learns))
+	var all := _escapes[0] + _escapes[1] + _escapes[2]
+	if all > 3.0:
+		# He ducks? From below. He leans back? Longer blows. He slips? Round the side.
+		love[UPPERCUT] += 60.0 * smart * _escapes[1] / all
+		love[LOW_KICK] += 20.0 * smart * _escapes[1] / all
+		love[CROSS] += 45.0 * smart * _escapes[0] / all
+		love[PUSH] += 25.0 * smart * _escapes[0] / all
+		love[HOOK] += 60.0 * smart * _escapes[2] / all
+	var sum := 0.0
+	for v: float in love:
+		sum += v
+	var r := _rng.randf() * sum
+	for k in love.size():
+		r -= love[k]
+		if r <= 0.0:
+			return k
+	return JAB
 
 
 func _think(dt: float, intent: FighterIntent) -> void:
@@ -259,8 +350,11 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	var to_foe := foe.rig.com.x - fighter.rig.com.x
 	var toward := signf(to_foe)
 	var distance := absf(to_foe)
+	var fire := _fire()
 	_pressure = move_toward(_pressure, 0.0, dt * 0.35)
 	_mash = move_toward(_mash, 0.0, dt * 0.9)
+	_taken = move_toward(_taken, 0.0, dt * 1.6)
+	_legs = move_toward(_legs, 0.0, dt * 0.02)
 	_phase_time += dt
 	_guard_left -= dt
 	_dodge_left -= dt
@@ -279,38 +373,51 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	_crowded = _crowded + dt if distance < inside + 0.04 and phase == Phase.STALK else 0.0
 	_drift_left -= dt
 	if _drift_left <= 0.0:
-		_drift_left = _rng.randf_range(0.5, 1.3)
-		_drift = _rng.randf_range(-0.12, 0.10)
+		_drift_left = _rng.randf_range(0.35, 1.1)
+		_drift = _rng.randf_range(-0.13, 0.11) * float(temper.drift) * (1.0 - _legs)
 
-	var wanted := outside + _drift + _pressure * 0.15
-	var pace := lerpf(0.55, 0.85, s)
-	if foe.shock > 0.4:
-		wanted = outside + 0.25           # Lets a stunned man breathe.
+	# Unarmed men keep the distance they like; with a sword the blade decides.
+	var liked := 0.0 if fighter.gear else float(temper.near)
+	var wanted := outside + liked + _drift + _pressure * 0.12 * (1.0 - clampf(fire, 0.0, 1.0)) - 0.10 * clampf(fire, 0.0, 1.0)
+	var pace := lerpf(0.60, 0.95, s) * (1.0 - 0.5 * _legs)
+	var tired := fighter.arms.vigor < 0.55
+	if foe.shock > 0.4 and fire < 0.5 and s < 0.5:
+		wanted = outside + 0.25           # Lets a stunned man breathe. The good ones do not.
+	elif tired:
+		wanted += 0.22                    # Out of breath: he buys time.
 	match phase:
 		Phase.STALK:
-			_wait -= dt
-			if _crowded > lerpf(1.1, 0.5, s):
+			_wait -= dt * (1.8 if foe.shock > 0.4 and s > 0.5 else 1.0)
+			if _crowded > lerpf(0.8, 0.30, s):
 				_crowded = 0.0
-				_begin(1, JAB if _rng.randf() < 0.6 else UPPERCUT)
-			elif _wait <= 0.0 and foe.shock < 0.4 and fighter.arms.vigor > 0.6 and _dodge_left <= 0.0:
+				if _rng.randf() < 0.30 + 0.4 * s * float(temper.dodge) and fire < 0.4:
+					_dodge_to(Vector2(-toward, 0), 0.36)      # Too close: out, and start again.
+				else:
+					_begin(1 + int(_rng.randf() < s), JAB if _rng.randf() < 0.45 else UPPERCUT)
+			elif _wait <= 0.0 and not tired and _dodge_left <= 0.0:
 				_guard_left = 0.0
 				_enter(Phase.ENTER)
 		Phase.ENTER:
 			wanted = inside - 0.06
-			pace = lerpf(0.75, 1.0, s)
-			if distance < inside + 0.05:
-				_begin(1 + int(_rng.randf() * lerpf(1.2, 2.8, s)), _pick())
+			pace = lerpf(0.80, 1.0, s)
+			if distance < inside + 0.05 + maxf(liked, 0.0) * 0.5:
+				var count := 1 + int(_rng.randf() * (lerpf(0.8, 2.4, s) + float(temper.combo) * lerpf(0.3, 1.0, s) + 0.8 * maxf(fire, 0.0)))
+				if temper.song.size() and _rng.randf() < 0.20 + 0.30 * s and fighter.gear == null:
+					_song = temper.song.duplicate()
+					count = _song.size()
+				_begin(count, _pick())
 			elif _phase_time > 1.3:
 				_enter(Phase.STALK)       # The player will not have it: start over.
 		Phase.STRIKE:
 			wanted = inside - 0.10
+			pace = 1.0
 			if _time < 0.0:
 				_enter(Phase.OPEN)
 			elif _advance_strike(dt, intent, toward):
 				_combo_left -= 1
 				_feint = false
-				if _combo_left > 0 and distance < inside + 0.19 and foe.shock < 0.55:
-					_throw(_pick(), 0.72)
+				if _combo_left > 0 and distance < inside + 0.19 and fighter.arms.vigor > 0.30:
+					_throw(_pick(), 0.70)
 				else:
 					_combo_left = 0
 					_enter(Phase.OPEN)
@@ -319,57 +426,128 @@ func _think(dt: float, intent: FighterIntent) -> void:
 			_wait -= dt
 			if _wait <= 0.0:
 				_enter(Phase.STALK)
+				if _rng.randf() < 0.55 * float(temper.dodge) and fighter.gear == null and distance < inside + 0.12:
+					_dodge_to(Vector2(-toward, 0), 0.30)      # In, out.
 	if phase != Phase.STRIKE:
 		intent.arm_active = [false, false]
 		intent.leg_active = [false, false]
-	intent.dodge = _dodge_dir if _dodge_left > 0.0 else Vector2.ZERO
-	intent.guard = _guard_left > 0.0 and phase != Phase.STRIKE and phase != Phase.OPEN and _dodge_left <= 0.0
+	intent.dodge = _dodge_dir if _dodge_left > 0.0 and phase != Phase.STRIKE else Vector2.ZERO
+	var shell := float(temper.cover) * (1.0 if hurt < 0.5 or fire > 0.4 else 1.5)
+	var behind_gloves := phase == Phase.STALK and distance < outside + 0.10 and fposmod(_phase_time * 0.37 + 0.13, 1.0) < shell
+	intent.guard = (_guard_left > 0.0 or behind_gloves) and phase != Phase.STRIKE and phase != Phase.OPEN and _dodge_left <= 0.0
 	var error := distance - wanted
 	var step := clampf(error * 4.0, -1.0, 1.0) * pace if absf(error) > 0.04 else 0.0
+	if _dodge_left > 0.0 and _dodge_dir.x != 0.0:
+		step = -1.0                       # Backwards with the feet too, not only with the head.
 	intent.move = Vector2(toward * step, 0.0)
 
 
 func _begin(count: int, kind: int) -> void:
 	_enter(Phase.STRIKE)
 	_combo_left = 0
-	_feint = count > 1 and _rng.randf() < skill() * 0.25
+	_dodge_left = 0.0
+	_feint = count > 1 and _rng.randf() < skill() * float(temper.feint)
 	_throw(kind)
 	_combo_left = count
 
 
-## Sees the player's strike after a human delay, then guards, dodges or misses it.
-## Mashing the same thing over and over makes it easier to read.
+## How well he knows this kind of blow: seen many times tonight, or paid for last time.
+func known(kind: int) -> float:
+	var sum := 0.0
+	for v in _habits:
+		sum += v
+	var share := _habits[kind] / sum
+	return clampf((share - 0.24) * float(temper.learns) * smoothstep(8.0, 20.0, sum), 0.0, 0.45) + (0.22 if kind == _grudge else 0.0)
+
+
+## Sees the player's strike after a human delay, then dodges, guards or misses it.
+## The same thing over and over is easier to read.
 func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -> void:
 	var flying := foe.arms.thrust[0] > 0.1 or foe.arms.thrust[1] > 0.1 or foe.legs.thrust[0] > 0.1 or foe.legs.thrust[1] > 0.1
-	var cocked := foe.arms.offset[0].x < -0.15 or foe.arms.offset[1].x < -0.15 or foe.legs.side >= 0
-	var threatened := distance < outside + 0.23 and (flying or cocked)
 	if flying and not _saw_flying:
 		_mash = minf(_mash + 1.0, 5.0)
 		# A punch thrown from out of range gets an answer.
-		if distance > inside + 0.06 and distance < outside + 0.08 and phase == Phase.STALK and _rng.randf() < lerpf(0.10, 0.65, s):
-			_punish = lerpf(0.34, 0.16, s)
+		if distance > inside + 0.06 and distance < outside + 0.12 and phase == Phase.STALK and _rng.randf() < lerpf(0.15, 0.80, s) * float(temper.counter):
+			_punish = lerpf(0.32, 0.12, s)
 	_saw_flying = flying
-	if threatened and not _saw_strike:
-		_reaction = _rng.randf_range(0.8, 1.25) * lerpf(0.30, 0.12, s)
-	_saw_strike = threatened
+	var slipping := foe.intent.dodge != Vector2.ZERO
+	if slipping and not _saw_escape:
+		_escapes[0 if absf(foe.intent.dodge.x) > 0.5 else (1 if foe.intent.dodge.y < 0.0 else 2)] += 1.0
+	_saw_escape = slipping
+	# Each limb is watched by itself: the second hand of a one-two is news too.
+	for limb in 4:
+		var leg := limb >= 2
+		var at: Vector2 = foe.legs.offset[limb - 2] if leg else foe.arms.offset[limb]
+		var alive := (foe.legs.side == limb - 2) if leg else foe.arms.effort[limb] > 0.4
+		var cocked := alive and (leg or at.x < -0.05 or at.y < -0.10)
+		var leaving := alive and at.x > 0.05 or foe.limb_thrust(limb) > 0.1
+		var threat := distance < outside + 0.20 and (cocked or leaving)
+		if threat and not _saw[limb]:
+			_incoming = Temper.habit(limb, 0.0 if leg else foe.arms.dip(limb), foe.limb_load(limb), not leg and at.y < -0.12 and at.x > 0.0)
+			var quick := lerpf(0.20, 0.035, s) * _rng.randf_range(0.6, 1.4)
+			if _reaction < 0.0:
+				_reaction = quick
+		if foe.limb_thrust(limb) > 0.1 and not _thrown[limb]:
+			_habits[Temper.habit(limb, 0.0 if leg else foe.arms.dip(limb), foe.limb_load(limb), not leg and at.y < -0.12)] += 1.0
+		_thrown[limb] = foe.limb_thrust(limb) > 0.1
+		_saw[limb] = threat
 	if _punish >= 0.0:
 		_punish -= dt
-		if _punish < 0.0 and phase == Phase.STALK and _dodge_left <= 0.0:
+		if _punish < 0.0 and phase == Phase.STALK and distance < outside + 0.16:
+			_dodge_left = 0.0
 			_guard_left = 0.0
-			_begin(1, CROSS)
+			_song = []
+			_begin(1 + int(_rng.randf() < s * 0.6), CROSS if _rng.randf() < 0.6 else HOOK)
 	if _reaction < 0.0:
 		return
 	_reaction -= dt
-	if _reaction >= 0.0 or phase == Phase.STRIKE or phase == Phase.OPEN:
+	if _reaction >= 0.0 or _dodge_left > 0.06:
 		return
-	var read := lerpf(0.22, 0.72, s) + _pressure * 0.15 + maxf(_mash - 1.5, 0.0) * 0.16
+	# A blow of his own that has not left yet can still be called off.
+	var early := phase == Phase.STRIKE and _time >= 0.0 and _time < _prepare * 0.85
+	if phase == Phase.STRIKE and not early:
+		return
+	var read := lerpf(0.34, 0.80, s) + float(temper.read) + known(_incoming) + maxf(_mash - 1.5, 0.0) * 0.12
+	read *= 1.0 - 0.5 * fighter.shock
+	if phase == Phase.OPEN:
+		read *= lerpf(0.10, 0.50, s)      # He has just attacked: this is when he can be caught.
+	elif early:
+		read *= lerpf(0.25, 0.80, s) * (0.4 if _fire() > 0.4 else 1.0)
 	if _rng.randf() > read:
 		return
-	if _rng.randf() < lerpf(0.15, 0.45, s) + maxf(_mash - 2.0, 0.0) * 0.12:
-		_dodge_left = 0.36
-		var options: Array[Vector2] = [Vector2(-toward, 0), Vector2(0, -1), Vector2(0, 1), Vector2(0, -1)]
-		_dodge_dir = options[_rng.randi() % options.size()]
-		if phase == Phase.STALK:
-			_wait = minf(_wait, 0.34)     # Dodge, then counter.
-	else:
+	if early:
+		_time = -1.0
+		_combo_left = 0
+		_feint = false
+		fighter.intent.arm_active = [false, false]
+		fighter.intent.leg_active = [false, false]
+		_enter(Phase.STALK)
+		_wait = minf(_wait, 0.45)
+	var agile := float(temper.dodge) * lerpf(0.75, 1.15, s) * (1.0 - _legs) * lerpf(0.4, 1.0, fighter.arms.vigor)
+	if fighter.gear:
+		agile = minf(agile, 0.40)
+	if _rng.randf() < agile:
+		_dodge_to(_way_out(toward, s))
+		if phase == Phase.STALK and _rng.randf() < float(temper.counter) * lerpf(0.55, 1.0, s):
+			_punish = _dodge_left + lerpf(0.10, 0.0, s)      # Dodge, then answer.
+		elif phase == Phase.OPEN:
+			_enter(Phase.STALK)
+	elif phase != Phase.OPEN:
 		_guard_left = _rng.randf_range(0.35, 0.75)
+
+
+## Good fighters go where that blow does not reach; the others go where they always go.
+func _way_out(toward: float, s: float) -> Vector2:
+	var ways: Array = temper.ways.duplicate()
+	if _rng.randf() < 0.25 + 0.6 * s:
+		match _incoming:
+			0, 1: ways = [1, 1 + ways[1] * 2, 1 + ways[2] * 2]
+			2: ways = [2, 0, 3]
+			3, 4: ways = [4, 0, 0]
+	for limb in 4:
+		if fighter.opponent.limb_thrust(limb) > 0.05 or limb < 2 and fighter.opponent.arms.offset[limb].x > 0.10:
+			ways = [6, 1, 1]              # Already on its way: only distance helps now.
+	var r := _rng.randf() * (float(ways[0]) + float(ways[1]) + float(ways[2]))
+	if r < ways[0]:
+		return Vector2(-toward, 0)
+	return Vector2(0, -1) if r < float(ways[0]) + float(ways[1]) else Vector2(0, 1)

@@ -17,6 +17,7 @@ const Seg := BodyProfile.Seg
 const PUNCH_COST := 0.125
 const KICK_COST := 0.19
 const DODGE_COST := 0.07
+const WHIFF_COST := 0.055         ## Hitting the air tires more than hitting a man.
 const MIN_STRIKE_SPEED := 1.6     ## An arm leaning or brushing is not a punch.
 const MAX_DOWNS := 3              ## The fourth time is the last, count or no count.
 const REGEN := 0.24               ## Per second while not attacking.
@@ -40,11 +41,17 @@ var round_damage: Array[float] = [0.0, 0.0]
 ## What each fighter wears on the hands: damage, shock, how easily it cuts.
 const HAND_EFFECT := {&"guantoni": [0.94, 1.15, 0.55], &"mma": [1.0, 1.0, 1.0], &"nude": [1.05, 0.92, 1.7], &"fasce": [1.02, 0.97, 1.35]}
 var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficulty).
+var breath: Array[float] = [1.0, 1.0]         ## Recovery of the wind in this round (the corner).
+var counter_time := COUNTER_TIME
+var toll := 1.0                               ## What every fist and kick costs: lower = longer fights.
+var softness: Array[Dictionary] = [{}, {}]    ## Per victim: part of the body -> how much more it hurts.
 
 var thrown: Array[int] = [0, 0]
 var dealt: Array[float] = [0.0, 0.0]          ## Damage over the whole fight.
 var downs: Array[int] = [0, 0]                ## Counts suffered in the whole fight.
 var round_downs: Array[int] = [0, 0]
+var falls: Array[int] = [0, 0]                ## Times on the canvas, for any reason.
+var blows: Array[Array] = [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]   ## Damage by kind (Temper.habit).
 var _last_blow: Array[float] = [0.0, 0.0]
 
 var _combo_left: Array[float] = [0.0, 0.0]
@@ -57,6 +64,7 @@ var _weight: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   ## Wind-u
 ## Rushed punches are worth less: 1 = thrown with rhythm, 0.5 = mashed and out of breath.
 var _fresh: Array[float] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 var _dip: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]      ## Cocked low: an uppercut.
+var _flight: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   ## Time since it was thrown.
 var _cocked: Array[bool] = [true, true, true, true, true, true, true, true]
 var _was_dodging: Array[bool] = [false, false]
 var _threat: Array[float] = [9.0, 9.0]        ## Time since each fighter last threw.
@@ -79,6 +87,7 @@ func _watch_fighters() -> void:
 	for who in 2:
 		fighter(who).state_changed.connect(func(s: Fighter.State) -> void:
 			if s == Fighter.State.FALLING and active:
+				falls[who] += 1
 				knocked_down.emit(who))
 
 
@@ -112,6 +121,13 @@ func reset_stats() -> void:
 	thrown = [0, 0]
 	dealt = [0.0, 0.0]
 	downs = [0, 0]
+	falls = [0, 0]
+	blows = [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]
+
+
+## The kind of blow that did most of the work.
+func best_blow(who: int) -> int:
+	return blows[who].find(blows[who].max())
 
 
 ## 0..1, how well somebody is fighting: precise, evasive, giving more than he takes.
@@ -129,7 +145,7 @@ func can_rise(who: int) -> bool:
 ## 0..1+, how badly the last blow left him: how hard it was and where, how often he has
 ## been down, how much work he has done. A man who is fighting well has more to give.
 func damage_done(who: int) -> float:
-	var hard := clampf(_last_blow[who] / 13.0, 0.0, 1.25)
+	var hard := clampf(_last_blow[who] / (13.0 * toll), 0.0, 1.25)
 	return clampf(0.10 + 0.52 * hard + 0.24 * (downs[who] - 1) + 0.10 * (1.0 - stamina[who]) - 0.26 * form(who) - 0.22 * (fighter(who).profile.toughness - 1.0), 0.0, 1.3)
 
 
@@ -185,6 +201,7 @@ func _physics_process(dt: float) -> void:
 			if forward and not _was_thrust[arm] and _cocked[arm]:
 				_cocked[arm] = false
 				_loaded[arm] = true
+				_flight[arm] = 0.0
 				_weight[arm] = f.limb_load(side)
 				_dip[arm] = 0.0 if leg else f.arms.dip(side)
 				var rhythm := smoothstep(0.12, 0.50, _threat[who])
@@ -195,6 +212,13 @@ func _physics_process(dt: float) -> void:
 				thrown[who] += 1
 				strike_thrown.emit(who)
 			_was_thrust[arm] = forward
+			if _loaded[arm]:
+				_flight[arm] += dt
+				if _flight[arm] > (0.60 if leg else 0.32) and not forward:
+					_loaded[arm] = false
+					stamina[who] = maxf(stamina[who] - WHIFF_COST, 0.0)
+			else:
+				_flight[arm] = 0.0
 		var dodging := f.intent.dodge != Vector2.ZERO
 		if dodging and not _was_dodging[who]:
 			_rest[who] = 0.0
@@ -206,7 +230,7 @@ func _physics_process(dt: float) -> void:
 		_was_dodging[who] = dodging
 		if _rest[who] > 0.30:
 			var slow := 0.55 if f.intent.guard else 1.0
-			stamina[who] = minf(stamina[who] + REGEN * f.profile.wind * slow * dt, 1.0)
+			stamina[who] = minf(stamina[who] + REGEN * f.profile.wind * breath[who] * slow * dt, 1.0)
 		f.arms.vigor = smoothstep(0.0, 0.45, stamina[who])
 		if _combo_left[who] > 0.0:
 			_combo_left[who] -= dt
@@ -221,7 +245,7 @@ func _physics_process(dt: float) -> void:
 			if passed and _gap() < 1.6:
 				_dodge_test[who] = -1.0
 				perfects[who] += 1
-				counter_left[who] = COUNTER_TIME
+				counter_left[who] = counter_time
 				stamina[who] = minf(stamina[who] + 0.22, 1.0)
 				perfect_dodge.emit(who)
 
@@ -233,6 +257,13 @@ func _hands(who: int) -> Array:
 
 func _gap() -> float:
 	return absf(match_node.player.rig.com.x - match_node.opponent.rig.com.x)
+
+
+## The name a part of the body goes by in Temper.
+static func _part(target: int, dip: float) -> String:
+	if target in [Seg.HEAD, Seg.NECK]:
+		return "chin" if dip > 0.4 else "head"
+	return "legs" if target >= Seg.THIGH_L else "body"
 
 
 func _on_hit(hit: HitEvent) -> void:
@@ -274,7 +305,8 @@ func _on_hit(hit: HitEvent) -> void:
 	var amount: float = hit.impulse * 0.135 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * (0.78 if kick else _hands(attacker)[0]) * hit.attacker.profile.power / hit.defender.profile.toughness
 	if hit.target in [Seg.HEAD, Seg.NECK]:
 		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
-	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
+	amount *= softness[victim].get(_part(hit.target, _dip[arm]), 1.0)
+	amount *= toll * damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
 		# A high guard covers the head. The belly is the way around it.
 		amount *= 0.40 if hit.target in [Seg.HEAD, Seg.NECK] else 0.90
@@ -288,20 +320,21 @@ func _on_hit(hit: HitEvent) -> void:
 	var kind := arm * 6 + (3 if hit.target in [Seg.HEAD, Seg.NECK] else 0) + (2 if _dip[arm] > 0.4 else (1 if _weight[arm] > 0.4 else 0))
 	var repeats := _repeats[attacker] + 1 if kind == _habit[attacker] else 0
 	amount *= maxf(1.0 - 0.16 * repeats, 0.52)
-	if amount < 0.25:
+	if amount < 0.25 * toll:
 		return
 	_habit[attacker] = kind
 	_repeats[attacker] = repeats
-	if amount > 1.3:   # A graze does not spoil a dodge.
+	if amount > 1.3 * toll:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
-	amount = minf(amount, 24.0)
+	amount = minf(amount, 24.0 * lerpf(toll, 1.0, 0.15))
+	blows[attacker][Temper.habit(limb, _dip[arm], _weight[arm], hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS])] += amount
 	hit.weight = _weight[arm]
 	_loaded[arm] = false
 	if _weight[arm] > 0.2:
 		hit.defender.receive_shock(hit.target, hit.impulse * 0.8 * _weight[arm])
 	if hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS]:
 		# Body shots empty the lungs, the belly most of all.
-		stamina[victim] = maxf(stamina[victim] - amount * (0.022 if hit.target == Seg.ABDOMEN else 0.012), 0.0)
+		stamina[victim] = maxf(stamina[victim] - amount / toll * (0.022 if hit.target == Seg.ABDOMEN else 0.012), 0.0)
 	landed[attacker] += 1
 	combo[attacker] += 1
 	best_combo[attacker] = maxi(best_combo[attacker], combo[attacker])
@@ -316,11 +349,13 @@ func _on_hit(hit: HitEvent) -> void:
 	round_damage[attacker] += amount
 	dealt[attacker] += amount
 	if hit.target < Seg.THIGH_L:
-		drew_blood.emit(hit, victim, clampf(amount / 8.0, 0.0, 1.0), 0.7 if kick else _hands(attacker)[2])
+		drew_blood.emit(hit, victim, clampf(amount / (8.0 * toll), 0.0, 1.0), 0.7 if kick else _hands(attacker)[2])
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
-		hit.defender.knocked_out = true
+		var head := hit.target in [Seg.HEAD, Seg.NECK]
+		hit.defender.drop(hit.normal, head and (_weight[arm] > 0.45 or counter) and _dip[arm] < 0.4)
 		downs[victim] += 1
+		falls[victim] += 1
 		round_downs[victim] += 1
 		if can_rise(victim):
 			active = false

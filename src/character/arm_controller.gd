@@ -100,6 +100,45 @@ func reset() -> void:
 	_fresh = true
 
 
+## Falling or lying: nobody steers these arms any more. A conscious man puts his hands
+## where he is about to land, one who is out lets them follow the body.
+func let_go(facing: Basis, awake: bool, toward: Vector3, stiff := false) -> void:
+	var outward := -1.0
+	for side in 2:
+		offset[side] = Vector2.ZERO
+		extension[side] = 0.0
+		retraction[side] = 0.0
+		effort[side] = 0.0
+		thrust[side] = 0.0
+		load[side] = 0.0
+		_low[side] = 0.0
+		_commit[side] = 0.0
+		_over[side] = 0.0
+		_finish[side] = 0.0
+		_was_active[side] = false
+		if side == 1:
+			outward = 1.0
+		if rig.severed[side]:
+			continue
+		var a := Seg.UPPER_ARM_L + side * 3
+		rig.pull_hand(side, rig.pos[a + 2], 0.0, 0.0, 0.0)
+		_muscles.arm_boost[side] = 1.0
+		_muscles.arm_damping[side] = 1.6
+		_muscles.target[a + 2] = Quaternion.IDENTITY
+		if awake:
+			var reach := (toward * 0.8 + Vector3.DOWN + facing.z * outward * 0.35).normalized()
+			var x := reach.cross(facing.z).normalized()
+			_muscles.aim_world(a, Basis(-x, -reach, x.cross(reach)).orthonormalized())
+			_muscles.target[a + 1] = Quaternion(Vector3.BACK, 0.45)
+		else:
+			# Loose at the sides, a little open; stiff in front when the lights go out at once.
+			_muscles.target[a] = Quaternion(Vector3.BACK, 0.75 if stiff else 0.18) * Quaternion(Vector3.RIGHT, -outward * (0.25 if stiff else 0.42))
+			_muscles.target[a + 1] = Quaternion(Vector3.BACK, 0.9 if stiff else 0.5)
+	step_in = 0.0
+	_guard = 0.0
+	_fresh = true
+
+
 func update(dt: float, intent: FighterIntent, facing: Basis, foe: RagdollRig, foe_evading: bool) -> void:
 	var to_local := facing.transposed()
 	var root := rig.pos[Seg.PELVIS]

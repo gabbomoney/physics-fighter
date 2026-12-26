@@ -3,7 +3,7 @@ extends Camera3D
 ## Side-view camera that frames both fighters. Can also focus one of them (selection
 ## screen) or pull back (location screen), and shakes on heavy hits.
 
-enum Shot { FIGHT, PORTRAIT, WIDE, DRESS }
+enum Shot { FIGHT, PORTRAIT, WIDE, DRESS, GYM }
 
 @export var min_distance := 4.75
 @export var max_distance := 9.0
@@ -101,6 +101,10 @@ func _update(blend: float) -> void:
 				focus = Vector3(p.x, frame.x, 0.0)
 				eye = Vector3(p.x, frame.x + 0.09 * frame.y, frame.y)
 				side_shift = panel * 0.5 * Platform.metres_per_pixel
+		Shot.GYM:
+			var p := fighters[0].rig.bodies[BodyProfile.Seg.PELVIS].get_global_transform_interpolated().origin
+			focus = Vector3(p.x, 0.98, 0.0)
+			eye = Vector3(p.x + 2.8, 1.38, 4.0)
 		Shot.WIDE:
 			focus = Vector3(sin(_t * 0.25) * 0.35, 1.25, -0.8)
 			eye = Vector3(sin(_t * 0.25) * 1.7, 1.75, 8.0)

@@ -643,35 +643,52 @@ func _gym(c: Career, room: Vector2) -> void:
 		card.title = (foe.name as String).to_upper()
 		card.title_size = 34.0
 		card.title_at = Vector2(46, 48)
-		card.put(_style_of(foe.stats), 20, Vector2(40, 98), Style.CREAM, false, 400)
-		card.put(_weakness_of(foe.stats), 20, Vector2(34, 128), Style.GOLD, false, 400)
+		var who := Temper.of(foe.temper)
+		card.put(who.name, 21, Vector2(42, 92), Style.GOLD, true)
+		card.put(who.text, 19, Vector2(38, 122), Style.CREAM, false, 400)
 		var past := c.history(foe.name)
 		if past[0] + past[1] > 0:
-			card.put("Rivale: contro di lui %s e %s." % [_count(past[0], "vinto", "vinti"), _count(past[1], "perso", "persi")], 20, Vector2(28, 158), Color("e0857c"), false, 400)
+			card.put("Rivale: contro di lui %s e %s." % [_count(past[0], "vinto", "vinti"), _count(past[1], "perso", "persi")], 20, Vector2(24, 188), Color("e0857c"), false, 400)
 		var go := _slab(Vector2(440, 92), func() -> void: flow.career_fight(next), -22, 392)
 		go.fill = Style.RED
 		go.title = "COMBATTI"
 		go.title_size = 42.0
-	_saved_note(0, 508)
+	else:
+		var foe := c.opponent(-1)
+		var card := _slab(Vector2(470, 232), Callable(), -10, 136)
+		card.lean = 30.0
+		card.put("DIFENDI LA CINTURA" + (" (%d)" % c.defences if c.defences else ""), 18, Vector2(50, 16), Style.DIM, true)
+		card.title = (foe.name as String).to_upper()
+		card.title_size = 34.0
+		card.title_at = Vector2(46, 48)
+		card.put(Temper.of(foe.temper).name, 21, Vector2(42, 92), Style.GOLD, true)
+		card.put(Temper.of(foe.temper).text, 19, Vector2(38, 122), Style.CREAM, false, 400)
+		var go := _slab(Vector2(440, 92), func() -> void: flow.career_fight(-1), -22, 392)
+		go.fill = Style.RED
+		go.title = "COMBATTI"
+		go.title_size = 42.0
+	# The body, in one line, and the shirt.
+	_text(c.physique_name(), 21, 0, 500, Style.CREAM, true)
+	_text("Grasso %d%%" % c.body_fat(), 18, 172, 528, Style.DIM)
+	_bar(0, 538, 155, c.physique())
+	if not c.build().dressed:
+		_put(_small("Maglia su" if c.outfit.get("top", 0) == 0 else "Maglia via", flow.toggle_shirt, false, 150), 290, 500)
 	var x := room.x - 440.0
 	_text("%d allenament%s" % [c.points, "o" if c.points == 1 else "i"] if c.points else "Allenamenti finiti: combatti", 23, x + 30, 40, Style.GOLD if c.points else Style.DIM, true)
 	for i in 4:
 		var t: Dictionary = Career.TRAININGS[i]
-		var b := _slab(Vector2(410, 96), func() -> void: flow.train(i), x - i * 6.0, 84 + i * 114.0)
-		b.disabled = c.points <= 0 or c.stats[i] >= 12
+		var full: bool = c.stats[i] >= Career.TOP_STAT
+		var y := 84 + i * 114.0
+		var b := _slab(Vector2(318, 96), func() -> void: flow.train(i), x - i * 6.0, y)
+		b.disabled = c.points <= 0 or full
 		b.icon = ICONS[i]
-		b.put(t.name, 23, Vector2(104, 12), Color(Style.CREAM, 0.5 if b.disabled else 1.0), true)
-		b.put("%s %d" % [t.text, c.stats[i]], 18, Vector2(101, 42), Style.DIM)
-		_bar(x - i * 6.0 + 100, 84 + i * 114.0 + 74, 250, c.stats[i] / 12.0, Color(Style.GOLD, 0.5 if b.disabled else 1.0))
-
-
-## What he does best and worst, read from the numbers the fight will really use.
-static func _style_of(stats: Array) -> String:
-	return ["Un colpo suo ne vale due dei tuoi.", "Mani veloci: ti arriva prima.", "Non si stanca mai, ti viene addosso.", "Lo colpisci e resta in piedi."][stats.find(stats.max())]
-
-
-static func _weakness_of(stats: Array) -> String:
-	return ["Punto debole: colpisce piano.", "Punto debole: è lento, anticipalo.", "Punto debole: resta senza fiato.", "Punto debole: non regge i colpi pesanti."][stats.find(stats.min())]
+		b.put(t.name, 22, Vector2(98, 10), Color(Style.CREAM, 0.5 if b.disabled else 1.0), true)
+		b.put("%s %d%s" % [t.text, c.stats[i], "" if c.best[i] == 0 else ", record %d" % c.best[i]], 17, Vector2(95, 40), Style.DIM)
+		_bar(x - i * 6.0 + 96, y + 72, 190, 1.0 if full else c.xp[i] / 100.0, Color(Style.GOLD, 0.5 if b.disabled else 1.0))
+		var fast := _slab(Vector2(92, 96), func() -> void: flow.train_quickly(i), x - i * 6.0 + 318, y)
+		fast.disabled = b.disabled
+		fast.pen = 2.0
+		fast.put("Alla\nsvelta", 17, Vector2(4, 22), Color(Style.DIM, 0.5 if b.disabled else 1.0), false, 80, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _ladder(c: Career, room: Vector2) -> void:
@@ -857,11 +874,13 @@ func show_story_restart() -> void:
 	_bottom([_button("No, resta", flow.open_colosseum, true), _button("Codice", func() -> void: show_code("story")), _button("Ricomincia", flow.restart_story)])
 
 
-func show_result(won: bool, how: String, detail: String, rules: FightRules, buttons: Array, prizes: Array = []) -> void:
+func show_result(won: bool, how: String, detail: String, rules: FightRules, buttons: Array, prizes: Array = [], words := "") -> void:
 	_new_page(780)
 	_text("VITTORIA" if won else "SCONFITTA", 92, 0, 50, Style.GOLD if won else Style.RED.lightened(0.15), true)
 	_text(how, 29, 2, 170, Style.CREAM, true)
 	_text(detail, 20, 2, 212, Style.DIM, false, 620)
+	if words != "":
+		_text("«%s»" % words, 25, 2, 482, Style.CREAM, true, 600)
 	var rows := [["Colpi a segno", rules.landed], ["Serie più lunga", rules.best_combo], ["Schivate perfette", rules.perfects]]
 	for i in rows.size():
 		var y := 336.0 + i * 44.0
@@ -878,6 +897,66 @@ func show_result(won: bool, how: String, detail: String, rules: FightRules, butt
 		b.icon = StringName(it.slot)
 		b.put("Hai vinto", 16, Vector2(100, 12), Style.DIM)
 		b.put(it.name, 21, Vector2(98, 36), Style.GOLD, true)
+	_bottom(buttons)
+
+
+## Before the first bell.
+func show_versus(who: String, temper: Dictionary, words: String, task: String) -> void:
+	_new_page(760)
+	var all := Button.new()
+	all.flat = true
+	all.focus_mode = Control.FOCUS_NONE
+	for state: StringName in [&"normal", &"hover", &"pressed"]:
+		all.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	_page.add_child(all)
+	all.size = get_viewport_rect().size
+	all.pressed.connect(func() -> void: flow.choose(0))
+	_text((temper.name as String).to_upper(), 23, 2, 62, Style.GOLD, true)
+	_title(who, 62, 0, 100, Style.CREAM, 640)
+	_text("«%s»" % words, 31, 2, 196, Style.CREAM, true, 600)
+	_text(temper.text, 23, 2, 318, Style.CREAM, false, 580)
+	_text(temper.weak, 23, 2, 388, Style.GOLD, false, 580)
+	if task != "":
+		var b := _slab(Vector2(560, 74), Callable(), -8, 478)
+		b.line = Style.GOLD
+		b.put("Il maestro ti chiede", 16, Vector2(40, 8), Style.DIM)
+		b.put(task, 23, Vector2(38, 30), Style.CREAM, true)
+	_text("Tocca per cominciare", 20, 2, 590, Style.DIM)
+
+
+## On the stool between two rounds.
+func show_corner(done: int, scores: Array[int], rules: FightRules, temper: Dictionary, advice: String) -> void:
+	_new_page(800)
+	_title("ALL'ANGOLO", 54, 0, 44)
+	_text("Dopo %s: %d a %d per %s" % ["un round" if done == 1 else "%d round" % done, maxi(scores[0], scores[1]), mini(scores[0], scores[1]), "te" if scores[0] > scores[1] else "lui"] if scores[0] != scores[1] else "Siete pari", 21, 2, 112, Style.GOLD, true)
+	_text("«%s»" % advice, 26, 2, 156, Style.CREAM, true, 620)
+	var offers := [["Respira", "Il fiato torna più in fretta per tutto il round"], ["Ghiaccio", "Recuperi un po' di energia"], ["Ascolta i tempi", "Dopo una schivata hai più tempo per rispondere"]]
+	for i in 3:
+		var b := _slab(Vector2(600, 96), func() -> void: flow.choose(i), -6.0 - i * 6.0, 270 + i * 112.0)
+		b.put(offers[i][0], 27, Vector2(48, 12), Style.CREAM, true)
+		b.put(offers[i][1], 19, Vector2(43, 52), Style.DIM)
+
+
+## After a session: what it was worth, and what it did to the body.
+func show_trained(which: int, score: int, grade: int, record: bool, before: int, c: Career, shape: String) -> void:
+	_new_page(780)
+	var t: Dictionary = Career.TRAININGS[which]
+	_text(t.name, 23, 2, 46, Style.GOLD, true)
+	_title(Career.GRADES[grade], 70, 0, 84, Style.GOLD if grade >= 2 else Style.CREAM)
+	_text("%d punti" % score + ("   Nuovo record!" if record else "   Record %d" % c.best[which]), 27, 2, 184, Style.CREAM, true)
+	_text("%s: più %d" % [t.text, Career.GAIN[grade]], 23, 2, 262, Style.CREAM, true)
+	_bar(0, 302, 420, 1.0 if c.stats[which] >= Career.TOP_STAT else c.xp[which] / 100.0)
+	if c.stats[which] > before:
+		_text("%s sale da %d a %d" % [t.text, before, c.stats[which]], 25, 2, 326, Style.GOLD, true)
+	_text("Sul corpo: %s." % (t.body as String).to_lower(), 21, 2, 384, Style.DIM)
+	var now := c.physique_name()
+	_text("Il tuo fisico: %s, grasso %d%%" % [now.to_lower(), c.body_fat()], 23, 2, 420, Style.CREAM, true)
+	_bar(0, 460, 420, c.physique())
+	if now != shape:
+		_text("Prima eri: %s" % shape.to_lower(), 20, 2, 480, Style.GOLD)
+	var buttons := [_button("Palestra", flow.open_career, c.points <= 0, 28)]
+	if c.points > 0 and c.stats[which] < Career.TOP_STAT:
+		buttons.insert(0, _button("Ancora (%d)" % c.points, func() -> void: flow.train(which), true, 28))
 	_bottom(buttons)
 
 

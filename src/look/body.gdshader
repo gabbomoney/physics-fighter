@@ -15,6 +15,18 @@ uniform float flush : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 rim_color = vec3(0.55, 0.68, 1.0);
 uniform float rim_power = 0.55;
 
+// The vest: how far (metres) a point of the torso is inside the cloth. UV gives angle and height.
+float vest(vec2 uv) {
+	float a = (uv.x - 0.75) * 12.56637;
+	float y = 0.86 + uv.y * 1.56;
+	float wide = y < 1.45 ? 0.187 : (y < 1.495 ? mix(0.187, 0.152, (y - 1.45) / 0.045) : mix(0.152, 0.082, (y - 1.495) / 0.035));
+	float z = pow(abs(sin(a)), 0.86) * wide;
+	float arm = mix(0.215, 0.132, smoothstep(1.335, 1.435, y)) - z;
+	float low = cos(a) > 0.0 ? 1.418 : 1.462;
+	float neck = max(low + 0.085 * pow(z / 0.076, 2.6) - y, z - 0.076);
+	return min(arm, neck);
+}
+
 varying float is_skin;
 varying float gloss;
 
@@ -24,6 +36,11 @@ vec3 tone(vec3 c, bool srgb) { return srgb ? c : pow(c, vec3(2.2)); }
 vec3 ink(vec3 c, bool srgb) { return srgb ? pow(c, vec3(0.4545)) : c; }
 
 void fragment() {
+	float inside = 1.0;
+	if (COLOR.a > 0.255 && COLOR.a < 0.285) {
+		inside = vest(UV);
+		if (inside < 0.0) discard;
+	}
 	float skin = smoothstep(0.85, 0.95, COLOR.a);
 	float leather = smoothstep(0.45, 0.55, COLOR.a) * (1.0 - skin);
 	float hair = 1.0 - smoothstep(0.12, 0.2, COLOR.a);
@@ -43,6 +60,7 @@ void fragment() {
 	float cloth = smoothstep(0.20, 0.26, COLOR.a) * (1.0 - smoothstep(0.34, 0.42, COLOR.a));
 	vec4 print = texture(cloth_map, UV);
 	base = mix(base, print.rgb * mix(0.88, 1.06, fine), print.a * cloth);
+	base *= mix(0.62, 1.0, smoothstep(0.0055, 0.0070, inside));      // Bound edges of the vest.
 	float bruise = marks.g * skin * smoothstep(0.1, 0.7, marks.g + g * 0.25);
 	base = mix(base, base * vec3(0.58, 0.30, 0.42), bruise * 0.85);
 

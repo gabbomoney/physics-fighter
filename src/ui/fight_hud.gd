@@ -19,6 +19,8 @@ var _jolt: Array[float] = [0.0, 0.0]
 var _combo_pop: Array[float] = [0.0, 0.0]
 var _font: Font
 var _t := 0.0
+var _words := ""                 ## What the other man is saying.
+var _words_age := 99.0
 
 
 func _ready() -> void:
@@ -32,6 +34,11 @@ func flash(who: int) -> void:
 	_jolt[who] = 1.0
 
 
+func speak(words: String) -> void:
+	_words = words
+	_words_age = 0.0
+
+
 func pop_combo(who: int) -> void:
 	_combo_pop[who] = 1.0
 
@@ -41,6 +48,7 @@ func _process(dt: float) -> void:
 		return
 	var real := dt / maxf(Engine.time_scale, 0.05)
 	_t += real
+	_words_age += real
 	for who in 2:
 		_trail[who] = maxf(move_toward(_trail[who], rules.health[who], real * 34.0), rules.health[who])
 		_flash[who] = move_toward(_flash[who], 0.0, real * 4.0)
@@ -85,6 +93,15 @@ func _draw() -> void:
 			Lettering.draw(self, text, Vector2(r.position.x + 34.0 if who == 0 else r.end.x - 34.0 - w, top + 104.0), tall, Style.GOLD, 5.0)
 		if rules.counter_left[who] > 0.0 and who == 0:
 			Lettering.draw(self, "ORA!", Vector2(r.position.x + 34.0, top + 104.0 + (92.0 if rules.combo[0] >= 2 else 0.0)), 46.0, Style.CREAM, 5.0)
+	if _words_age < 3.2:
+		# A slanted strip under his name, as if he said it through the gumshield.
+		var a := smoothstep(0.0, 0.14, _words_age) * smoothstep(3.2, 2.8, _words_age)
+		var said := "«%s»" % _words
+		var wide := _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 52.0
+		var x := mid + CLOCK_ROOM + width - wide + 30.0 * (1.0 - a)
+		var y := top + HEIGHT + 50.0
+		draw_colored_polygon(PackedVector2Array([Vector2(x + 14, y), Vector2(x + wide + 14, y), Vector2(x + wide, y + 42), Vector2(x, y + 42)]), Color(Style.CREAM, a))
+		draw_string(_font, Vector2(x + 28, y + 30), said, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(Style.INK, a))
 	var left := ceili(clock)
 	if endless:
 		Lettering.draw(self, badge, Vector2(mid - Lettering.width_of(badge) * 2.2, top - 2.0), 44.0, Style.CREAM, 4.5)
