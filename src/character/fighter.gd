@@ -45,6 +45,7 @@ var leg_shock := 0.0
 var control_usec := 0.0               ## Smoothed cost of this controller per tick.
 
 var _state_time := 0.0
+var _breather := 0.9                  ## Time spent on the canvas before trying to get up (s).
 var _crouch := 0.0
 var _lean := 0.0
 var _carry_lean := 0.0
@@ -373,7 +374,7 @@ func _update_state() -> void:
 			if _state_time > 0.5 and rig.com_vel.length() < 0.35:
 				_set_state(State.DOWN)
 		State.DOWN:
-			if auto_recover and not knocked_out and _state_time > 0.9 and shock < 0.45 and Tuning.balance_strength > 0.05:
+			if auto_recover and not knocked_out and _state_time > _breather and shock < 0.45 and Tuning.balance_strength > 0.05:
 				recovery.begin()
 				_set_state(State.RISING)
 		State.RISING:
@@ -388,7 +389,16 @@ func _set_state(next: State) -> void:
 	rig.set_arm_self_collision(next == State.FALLING or next == State.DOWN)
 	state = next
 	_state_time = 0.0
+	if next == State.DOWN:
+		_breather = randf_range(0.55, 1.3) + shock * randf_range(0.4, 1.2)
 	state_changed.emit(state)
+
+
+## The legs give way halfway up.
+func collapse() -> void:
+	knocked_out = true
+	if state == State.RISING:
+		_set_state(State.FALLING)
 
 
 ## 0 = legs hold, 1 = legs gone. Only a badly stunned fighter gets here.

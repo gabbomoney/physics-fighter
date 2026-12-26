@@ -17,7 +17,7 @@ const Seg := BodyProfile.Seg
 const PUNCH_COST := 0.125
 const DODGE_COST := 0.07
 const MIN_STRIKE_SPEED := 1.6     ## An arm leaning or brushing is not a punch.
-const COUNTS := 1                 ## Times anybody may get up again; one more if he fought well.
+const MAX_DOWNS := 3              ## The fourth time is the last, count or no count.
 const REGEN := 0.24               ## Per second while not attacking.
 const COMBO_TIME := 1.1
 const COUNTER_TIME := 1.1
@@ -43,6 +43,7 @@ var thrown: Array[int] = [0, 0]
 var dealt: Array[float] = [0.0, 0.0]          ## Damage over the whole fight.
 var downs: Array[int] = [0, 0]                ## Counts suffered in the whole fight.
 var round_downs: Array[int] = [0, 0]
+var _last_blow: Array[float] = [0.0, 0.0]
 
 var _combo_left: Array[float] = [0.0, 0.0]
 var _habit: Array[int] = [-1, -1]             ## Last kind of punch landed by each...
@@ -118,14 +119,23 @@ func form(who: int) -> float:
 	return clampf(0.40 * smoothstep(0.10, 0.60, accuracy) + 0.40 * smoothstep(0.15, 0.65, share) + 0.20 * minf(perfects[who] / 3.0, 1.0), 0.0, 1.0)
 
 
+## After this many times on the canvas nobody lets him go on.
 func can_rise(who: int) -> bool:
-	return downs[who] <= COUNTS + (1 if form(who) > 0.5 else 0)
+	return downs[who] <= MAX_DOWNS
 
 
-## Back on his feet, with as much left as his fight has earned him.
+## 0..1+, how badly the last blow left him: how hard it was and where, how often he has
+## been down, how much work he has done. A man who is fighting well has more to give.
+func damage_done(who: int) -> float:
+	var hard := clampf(_last_blow[who] / 13.0, 0.0, 1.25)
+	return clampf(0.10 + 0.52 * hard + 0.24 * (downs[who] - 1) + 0.10 * (1.0 - stamina[who]) - 0.26 * form(who) - 0.22 * (fighter(who).profile.toughness - 1.0), 0.0, 1.3)
+
+
+## Back on his feet, with as much left as his fight has earned him. Never twice the same.
 func rise(who: int) -> void:
-	health[who] = lerpf(16.0, 40.0, form(who))
-	stamina = [maxf(stamina[0], 0.7), maxf(stamina[1], 0.7)]
+	health[who] = clampf(lerpf(14.0, 38.0, form(who)) + randfn(0.0, 4.0) - 8.0 * damage_done(who), 7.0, 45.0)
+	stamina[who] = randf_range(0.45, 0.80)
+	stamina[1 - who] = maxf(stamina[1 - who], 0.8)
 
 
 func _physics_process(dt: float) -> void:
@@ -255,6 +265,7 @@ func _on_hit(hit: HitEvent) -> void:
 	if counter:
 		counter_left[attacker] = 0.0
 		hit.defender.receive_shock(Seg.HEAD, 6.0)
+	_last_blow[victim] = amount * (1.0 if hit.target in [Seg.HEAD, Seg.NECK] else 0.85)
 	health[victim] = maxf(health[victim] - amount, 0.0)
 	round_damage[attacker] += amount
 	dealt[attacker] += amount

@@ -1,6 +1,11 @@
 class_name FightHud
 extends Control
-## Health, breath, rounds and clock, drawn directly: one control, no textures.
+## Health, breath, rounds and clock. Two slanted bars with the clock wedged between them,
+## as drawn by the author, in the lettering of the game.
+
+const HEIGHT := 40.0
+const SLANT := 30.0
+const CLOCK_ROOM := 104.0       ## Half of the gap between the bars.
 
 var rules: FightRules
 var names: Array[String] = ["", ""]
@@ -9,8 +14,10 @@ var endless := false
 var clock := 60.0
 var _trail: Array[float] = [100.0, 100.0]
 var _flash: Array[float] = [0.0, 0.0]
+var _jolt: Array[float] = [0.0, 0.0]
 var _combo_pop: Array[float] = [0.0, 0.0]
 var _font: Font
+var _t := 0.0
 
 
 func _ready() -> void:
@@ -21,6 +28,7 @@ func _ready() -> void:
 
 func flash(who: int) -> void:
 	_flash[who] = 1.0
+	_jolt[who] = 1.0
 
 
 func pop_combo(who: int) -> void:
@@ -31,9 +39,11 @@ func _process(dt: float) -> void:
 	if not visible or rules == null:
 		return
 	var real := dt / maxf(Engine.time_scale, 0.05)
+	_t += real
 	for who in 2:
 		_trail[who] = maxf(move_toward(_trail[who], rules.health[who], real * 34.0), rules.health[who])
 		_flash[who] = move_toward(_flash[who], 0.0, real * 4.0)
+		_jolt[who] = move_toward(_jolt[who], 0.0, real * 5.0)
 		_combo_pop[who] = move_toward(_combo_pop[who], 0.0, real * 5.0)
 	queue_redraw()
 
@@ -44,46 +54,82 @@ func _draw() -> void:
 	var r := Platform.safe_rect()
 	var mid := r.get_center().x
 	var top := r.position.y + 20.0
-	var width := minf(r.size.x * 0.5 - 86.0, 520.0)
+	var width := minf(r.size.x * 0.5 - CLOCK_ROOM - 34.0, 560.0)
 	for who in 2:
-		var dir := -1.0 if who == 0 else 1.0
-		var inner := mid + dir * 66.0
+		var y := top + 4.0 * _jolt[who] * sin(_t * 90.0)
 		var color := Style.BLUE if who == 0 else Style.RED
-		_bar(inner, top, dir, width, 26.0, 1.0, Color(0.05, 0.045, 0.04, 0.80))
-		_bar(inner, top, dir, width, 26.0, _trail[who] / 100.0, Style.CREAM)
-		_bar(inner, top, dir, width, 26.0, rules.health[who] / 100.0, color.lerp(Color.WHITE, _flash[who] * 0.7))
-		_bar(inner, top + 32.0, dir, width * 0.62, 9.0, 1.0, Color(0.05, 0.045, 0.04, 0.70))
+		var low := rules.health[who] < 26.0
+		if low:
+			color = color.lerp(Style.CREAM, 0.35 + 0.35 * sin(_t * 9.0))
+		_frame(who, mid, y, width, HEIGHT, 7.0)
+		_fill(who, mid, y, width, HEIGHT, 1.0, Color(0.09, 0.085, 0.08, 0.92))
+		_fill(who, mid, y, width, HEIGHT, _trail[who] / 100.0, Style.CREAM)
+		var full := color.lerp(Color.WHITE, _flash[who] * 0.7)
+		_fill(who, mid, y, width, HEIGHT, rules.health[who] / 100.0, full.darkened(0.18))
+		_fill(who, mid, y, width, HEIGHT, rules.health[who] / 100.0, full, 0.56)
+		# Breath: the thin one underneath.
+		var under := y + HEIGHT + 11.0
 		var tired := rules.stamina[who] < 0.22
-		_bar(inner, top + 32.0, dir, width * 0.62, 9.0, rules.stamina[who], Style.RED if tired and fmod(Time.get_ticks_msec() / 160.0, 2.0) > 1.0 else Style.GOLD)
+		_frame(who, mid, under, width * 0.60, 9.0, 4.0)
+		_fill(who, mid, under, width * 0.60, 9.0, 1.0, Color(0.09, 0.085, 0.08, 0.92))
+		_fill(who, mid, under, width * 0.60, 9.0, rules.stamina[who], Style.RED if tired and fmod(_t * 6.0, 2.0) > 1.0 else Style.GOLD)
 		var label := names[who].to_upper()
-		var text_width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-		var x := inner + dir * width - (0.0 if who == 0 else text_width)
-		_text(label, Vector2(x, top + 58.0), 24, Style.CREAM)
+		var text_width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x
+		var outer := mid + (-1.0 if who == 0 else 1.0) * (CLOCK_ROOM + width)
+		_text(label, Vector2(outer if who == 0 else outer - text_width, top + HEIGHT + 30.0), 23, Style.CREAM)
 		if rules.combo[who] >= 2:
-			var size := int(58.0 + 26.0 * _combo_pop[who])
-			var text := "×%d" % rules.combo[who]
-			var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-			_text(text, Vector2(r.position.x + 34.0 if who == 0 else r.end.x - 34.0 - w, top + 150.0), size, Style.GOLD)
+			var tall := 56.0 + 26.0 * _combo_pop[who]
+			var text := "X%d" % rules.combo[who]
+			var w := Lettering.width_of(text) * tall / Lettering.TALL
+			Lettering.draw(self, text, Vector2(r.position.x + 34.0 if who == 0 else r.end.x - 34.0 - w, top + 104.0), tall, Style.GOLD, 5.0)
 		if rules.counter_left[who] > 0.0 and who == 0:
-			_text("CONTRATTACCO", Vector2(r.position.x + 34.0, top + 96.0), 26, Style.GOLD)
+			Lettering.draw(self, "ORA!", Vector2(r.position.x + 34.0, top + 104.0 + (92.0 if rules.combo[0] >= 2 else 0.0)), 46.0, Style.CREAM, 5.0)
 	var left := ceili(clock)
-	var seconds := "%d:%02d" % [left / 60, left % 60] if not endless else "—"
-	var sw := _font.get_string_size(seconds, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
-	_text(seconds, Vector2(mid - sw * 0.5, top + 26.0), 40, Style.RED if clock < 10.0 and not endless else Style.CREAM)
-	var rw := _font.get_string_size(round_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x
-	_text(round_text, Vector2(mid - rw * 0.5, top + 52.0), 19, Style.DIM)
+	if endless:
+		Lettering.draw(self, "KO", Vector2(mid - Lettering.width_of("KO") * 2.2, top - 2.0), 44.0, Style.CREAM, 4.5)
+	else:
+		var seconds := "%d:%02d" % [left / 60, left % 60]
+		var urgent := clock < 10.0
+		var tall := 44.0 + (5.0 * (1.0 - fposmod(clock, 1.0)) if urgent else 0.0)
+		var w := Lettering.width_of(seconds) * tall / Lettering.TALL
+		Lettering.draw(self, seconds, Vector2(mid - w * 0.5, top + HEIGHT * 0.5 - tall * 0.5), tall, Style.RED.lightened(0.12) if urgent else Style.CREAM, 4.5)
+	var rw := _font.get_string_size(round_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	_text(round_text, Vector2(mid - rw * 0.5, top + HEIGHT + 24.0), 18, Style.DIM)
 
 
-func _bar(inner: float, y: float, dir: float, width: float, height: float, amount: float, color: Color) -> void:
-	if amount <= 0.0:
+## Corners of a bar. Both inner ends lean the same way, like the strokes of a "/".
+func _shape(who: int, mid: float, y: float, width: float, height: float, amount: float) -> PackedVector2Array:
+	var lean := SLANT * height / HEIGHT
+	var shift := (SLANT * (y - (Platform.safe_rect().position.y + 20.0)) / HEIGHT) if height < 20.0 else 0.0
+	if who == 0:
+		var inner := mid - CLOCK_ROOM - shift
+		var outer := inner - width * amount
+		var cut := lean if amount < 0.999 else 0.0
+		return PackedVector2Array([Vector2(outer + cut, y), Vector2(inner + lean, y), Vector2(inner, y + height), Vector2(outer, y + height)])
+	var inner := mid + CLOCK_ROOM - shift
+	var outer := inner + width * amount
+	var cut := 0.0 if amount < 0.999 else lean
+	return PackedVector2Array([Vector2(inner, y), Vector2(outer, y), Vector2(outer - (lean if amount < 0.999 else 0.0), y + height), Vector2(inner - lean, y + height)])
+
+
+func _fill(who: int, mid: float, y: float, width: float, height: float, amount: float, color: Color, part := 1.0) -> void:
+	if amount * width < SLANT * 0.6:
 		return
-	var skew := 0.0
-	var a := inner
-	var b := inner + dir * width * clampf(amount, 0.0, 1.0)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(a + skew * 0.5, y), Vector2(b + skew * 0.5, y), Vector2(b - skew * 0.5, y + height), Vector2(a - skew * 0.5, y + height)]), color)
+	var p := _shape(who, mid, y, width, height, clampf(amount, 0.0, 1.0))
+	if part < 1.0:                       # Only the upper, brighter band.
+		p[2] = p[1].lerp(p[2], part)
+		p[3] = p[0].lerp(p[3], part)
+	draw_colored_polygon(p, color)
 
 
-func _text(text: String, at: Vector2, size: int, color: Color) -> void:
-	draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, maxi(size / 5, 6), Style.INK)
-	draw_string(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+## Thick pen outline: dark outside, a cream line inside.
+func _frame(who: int, mid: float, y: float, width: float, height: float, pen: float) -> void:
+	var p := _shape(who, mid, y, width, height, 1.0)
+	for ring: Array in [[pen, Style.INK], [pen * 0.55, Style.CREAM]]:
+		for q in Geometry2D.offset_polygon(p, ring[0], Geometry2D.JOIN_MITER):
+			draw_colored_polygon(q, ring[1])
+
+
+func _text(text: String, at: Vector2, font_size: int, color: Color) -> void:
+	draw_string_outline(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, maxi(font_size / 5, 6), Style.INK)
+	draw_string(_font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)

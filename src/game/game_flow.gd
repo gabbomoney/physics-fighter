@@ -41,7 +41,7 @@ var clock := 90.0
 var scores: Array[int] = [0, 0]
 var result_won := false
 
-var _message: Label
+var _message: Banner
 var _pause: Button
 var _busy := false                ## Between rounds: rules and clock are stopped.
 var _slow_token := 0
@@ -122,13 +122,7 @@ func _build_interface() -> void:
 	hud = FightHud.new()
 	hud.rules = rules
 	layer.add_child(hud)
-	_message = Style.text("", 104, Style.CREAM, true)
-	_message.add_theme_constant_override(&"outline_size", 18)
-	_message.add_theme_color_override(&"font_outline_color", Style.INK)
-	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_message.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_message.offset_bottom = -250.0
+	_message = Banner.new()
 	layer.add_child(_message)
 	_pause = Style.button("II", toggle_pause, false, 20)
 	layer.add_child(_pause)
@@ -193,7 +187,7 @@ func _enter(next: Page) -> void:
 	hud.visible = fighting
 	touch_hud.visible = fighting and Platform.show_touch_controls
 	_pause.visible = fighting
-	_message.text = ""
+	_message.wipe()
 	match_node.player.visible = next != Page.FOE
 	match_node.opponent.visible = not next in [Page.PLAYER, Page.OUTFIT, Page.CAREER]
 	for who in 2:
@@ -470,7 +464,7 @@ func _next_round() -> void:
 	rules.start_round(round_number == 1)
 	clock = f.time
 	hud.clock = clock
-	hud.round_text = "ROUND %d DI %d" % [round_number, f.rounds] if not hud.endless else "ULTIMO SANGUE"
+	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else "ULTIMO SANGUE"
 	say("ROUND %d" % round_number if not hud.endless else "FINO ALLA FINE", 1.0)
 	await _pause_for(1.3)
 	if run != _run:
@@ -500,30 +494,52 @@ func _count(who: int) -> void:
 	var standing := rules.fighter(1 - who)
 	fallen.intent.clear()
 	standing.intent.clear()
-	await _pause_for(1.1)
-	var beats := roundi(lerpf(9.0, 5.0, rules.form(who)))
-	for i in beats:
+	await _pause_for(randf_range(0.8, 1.4))
+	# Nobody knows beforehand when, or if, he will be up. A light blow: soon. A terrible one:
+	# perhaps never. Some try too early and their legs fold again.
+	var hurt := rules.damage_done(who)
+	var tries_at := maxf(lerpf(1.2, 9.6, hurt) + randfn(0.0, 1.35), 0.6)
+	var falters := randf() < clampf(hurt * 0.62 - 0.10, 0.0, 0.6)
+	var trying := 0.0
+	var number := 0
+	var elapsed := 0.0
+	var next_number := 0.0
+	fallen.shock = 0.0
+	while true:
 		if run != _run:
 			return
 		standing.intent.move.x = -standing.facing_basis().x.x * 0.5 if absf(standing.rig.com.x - fallen.rig.com.x) < 1.5 and absf(standing.rig.com.x) < 2.0 else 0.0
-		say(str(i + 1), 0.30, Style.CREAM if i < 7 else Style.RED.lightened(0.15))
-		sound.play(&"tick", 0.8, 0.8)
-		await _pause_for(0.62)
-	if run != _run:
-		return
-	standing.intent.clear()
-	fallen.knocked_out = false
-	fallen.shock = 0.0
-	match_node.camera.drama = 0.0
-	for i in 80:
+		if elapsed >= next_number:
+			number += 1
+			if number > 10:
+				break
+			say(str(number), 0.34, Style.CREAM if number < 8 else Style.RED.lightened(0.15), 140.0)
+			sound.play(&"tick", 0.8, 0.8)
+			next_number = elapsed + randf_range(0.70, 0.92)      # A man counting, not a clock.
+		if fallen.knocked_out and elapsed >= tries_at * 0.80:
+			fallen.knocked_out = false
+			trying = 0.0
+		if not fallen.knocked_out:
+			trying += 0.1
+			if falters and fallen.state == Fighter.State.RISING and trying > 0.45:
+				falters = false
+				fallen.collapse()
+				tries_at = elapsed / 0.80 + randf_range(1.6, 3.6)
+			elif fallen.state == Fighter.State.STABLE and trying > 0.4:
+				break
+		elapsed += 0.1
 		await _pause_for(0.1)
-		if run != _run:
-			return
-		if fallen.state == Fighter.State.STABLE:
-			break
+	standing.intent.clear()
+	if fallen.state != Fighter.State.STABLE:
+		fallen.collapse()
+		_busy = false
+		_end_round(1 - who, true)
+		return
+	match_node.camera.drama = 0.0
 	rules.rise(who)
+	fallen.shock = clampf(hurt * 0.45, 0.0, 0.42)          # Up, but the legs still remember.
 	touch_hud.visible = Platform.show_touch_controls
-	say("IN PIEDI!", 0.7, Style.GOLD)
+	say("SI RIALZA!" if hurt > 0.6 else "IN PIEDI!", 0.8, Style.GOLD)
 	sound.play(&"cheer", 0.5)
 	await _pause_for(0.5)
 	if run != _run:
@@ -552,7 +568,7 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	scores[1 - better] += 9 - mini(rules.round_downs[1 - better], 2)
 	if by_ko:
 		match_node.camera.drama = 1.0
-		say("K.O.", 1.9, Style.RED.lightened(0.15))
+		say("KO", 2.3, Style.RED.lightened(0.12), 330.0)
 	else:
 		sound.play(&"bell", 0.8)
 		say("FINE ROUND", 1.2)
@@ -686,14 +702,8 @@ func _notification(what: int) -> void:
 
 # --- Feedback --------------------------------------------------------------------------------------------
 
-func say(text: String, seconds: float, color := Style.CREAM) -> void:
-	_message.text = text
-	_message.add_theme_color_override(&"font_color", color)
-	_message.modulate.a = 0.0
-	var tw := create_tween().set_ignore_time_scale(true)
-	tw.tween_property(_message, "modulate:a", 1.0, 0.10)
-	tw.tween_interval(seconds)
-	tw.tween_property(_message, "modulate:a", 0.0, 0.25)
+func say(text: String, seconds: float, color := Style.CREAM, tall := 118.0) -> void:
+	_message.put(text, seconds, color, tall)
 
 
 func _pause_for(seconds: float) -> void:

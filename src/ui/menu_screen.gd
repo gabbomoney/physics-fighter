@@ -195,7 +195,7 @@ func show_controls(back: Callable) -> void:
 		["Addome", "Colpisci in basso: toglie il fiato e passa la guardia"],
 		["Schivata", "Scorri a destra dello schermo: indietro, giù, di lato" if touch else "%s insieme a una direzione" % DesktopInput.label_of(&"dodge")],
 		["Guardia", "Tieni fermo il dito a destra, fuori dai pulsanti" if touch else "Tieni %s" % DesktopInput.label_of(&"guard")],
-		["Contrattacco", "Schiva il suo colpo e rispondi subito: fa più male"],
+		["Contrattacco", "Schiva: quando leggi ORA! colpisci, fa più male"],
 		["Fiato", "Barra chiara: se è vuota i pugni sono deboli"]]
 	for i in rows.size():
 		_text(rows[i][0], 23, 0, 138 + i * 56, Style.GOLD, true)
