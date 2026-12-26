@@ -1232,3 +1232,20 @@ func crosstalk() -> void:
 		await ticks(12)
 		check("missing the button at %s is still a punch" % (spot - right), (a.intent.arm_active[0] or a.intent.arm_active[1]) and not a.intent.guard and a.intent.dodge == Vector2.ZERO)
 		_finger(8, spot, false)
+	# Browsers report nonsense as "relative" when two fingers move together.
+	await secs(0.8)
+	_finger(1, stick, true)
+	_finger(2, right, true)
+	for i in 10:
+		for id in [1, 2]:
+			var e := InputEventScreenDrag.new()
+			e.index = id
+			e.position = stick + Vector2(6.0 * i, 0) if id == 1 else right - Vector2(16.0 * i, 0)
+			e.relative = Vector2(700, 90) * (1.0 if id == 1 else -1.0)
+			get_viewport().push_input(e, true)
+		await ticks(1)
+	await ticks(2)
+	var pulled := Platform.canvas_to_hand_metres(Vector2(-144, 0)).x
+	check("walking does not disturb the punch", absf(a.intent.arm_offset[1].x - pulled) < 0.02 and a.intent.move.x > 0.3, "%.2f wanted %.2f" % [a.intent.arm_offset[1].x, pulled])
+	_finger(1, stick, false)
+	_finger(2, right, false)

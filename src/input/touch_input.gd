@@ -59,7 +59,7 @@ func _input(event: InputEvent) -> void:
 		else:
 			_release(event.index)
 	elif event is InputEventScreenDrag:
-		_drag(event.index, event.position, event.relative)
+		_drag(event.index, event.position)
 
 
 func _press(index: int, at: Vector2) -> void:
@@ -112,9 +112,12 @@ func _free_role(role: Role) -> void:
 			_release(i)
 
 
-func _drag(index: int, at: Vector2, relative: Vector2) -> void:
+## The event's own "relative" is not used: in browsers, with several fingers down, it is
+## measured from where ANOTHER finger was, and arms would jump while walking.
+func _drag(index: int, at: Vector2) -> void:
 	if not fingers.has(index):
 		return
+	var relative: Vector2 = at - fingers[index].pos
 	fingers[index].pos = at
 	match fingers[index].role:
 		Role.STICK:
