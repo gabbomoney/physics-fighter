@@ -12,15 +12,15 @@ var bronze: StandardMaterial3D
 var leather: Material
 
 
-static func arm(f: Fighter, crest: Color, helmet := true, shield := true) -> Gear:
+static func arm(f: Fighter, crest: Color, helmet := true, shield := true, sleeve := true) -> Gear:
 	var g := Gear.new()
 	g.fighter = f
 	f.add_child(g)
-	g._build(crest, helmet, shield)
+	g._build(crest, helmet, shield, sleeve)
 	return g
 
 
-func _build(crest: Color, helmet: bool, shield: bool) -> void:
+func _build(crest: Color, helmet: bool, shield: bool, sleeve: bool) -> void:
 	top_level = true
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	steel = StandardMaterial3D.new()
@@ -43,7 +43,7 @@ func _build(crest: Color, helmet: bool, shield: bool) -> void:
 	MeshKit.add(blade, MeshKit.cylinder(0.016, 0.016, 0.13, 8), leather, Vector3(0, -0.02, 0))
 	MeshKit.add(blade, MeshKit.blob(0.028, 0.028, 0.028, 10, 6), bronze, Vector3(0, 0.065, 0))
 	# Segmented sleeve on the sword arm, greaves, belt.
-	for i in 7:
+	for i in (7 if sleeve else 0):
 		var on := Seg.UPPER_ARM_R if i < 4 else Seg.FOREARM_R
 		var y := (0.12 - i * 0.055) if i < 4 else (0.10 - (i - 4) * 0.060)
 		MeshKit.add(_piece(on), MeshKit.cylinder(0.066 - i * 0.0020, 0.071 - i * 0.0020, 0.050, 14), steel if i % 2 else bronze, Vector3(0, y, 0))

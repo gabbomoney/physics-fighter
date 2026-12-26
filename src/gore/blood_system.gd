@@ -4,8 +4,8 @@ extends Node3D
 ## floor and stay there; wounds open with damage, drip, run down skin and soak clothes.
 
 const Seg := BodyProfile.Seg
-const MAX_DROPS := 150
-const MAX_STAINS := 260
+const MAX_DROPS := 760
+const MAX_STAINS := 420
 const FLOOR_Y := 0.006
 
 ## 0 off, 1 reduced, 2 full.
@@ -24,6 +24,7 @@ var _stain_shape := PackedFloat32Array()
 var _stain_grow: Array[Dictionary] = []
 var _fighters: Array[Fighter] = []
 var _wounds: Array = [[], []]          ## { seg, at (bind space), flow, next }
+var _stumps: Array[Dictionary] = []    ## { who, side, t }: arteries still pumping.
 var _runs: Array[Dictionary] = []      ## Trickles moving down the atlas.
 var _splats: Array[Image] = []
 var _dry_clock := 0.0
@@ -40,7 +41,7 @@ func _ready() -> void:
 	drop.radial_segments = 6
 	drop.rings = 4
 	var wet := StandardMaterial3D.new()
-	wet.albedo_color = Color(0.34, 0.012, 0.012)
+	wet.albedo_color = Color(0.46, 0.016, 0.014)
 	wet.roughness = 0.12
 	drop.material = wet
 	_drops_mesh = _multi(drop, MAX_DROPS, false)
@@ -62,7 +63,7 @@ func _ready() -> void:
 		var speck := _multi(source.mesh, 1, source.use_custom_data)
 		speck.visible_instance_count = 1
 		speck.set_instance_transform(0, Transform3D(Basis().scaled(Vector3.ONE * 0.0004), Vector3(0, 0.004, 0)))
-	for size: int in [5, 9, 15, 23, 34]:
+	for size: int in [9, 17, 29, 45, 67]:
 		_splats.append(_make_splat(size))
 
 
@@ -100,6 +101,7 @@ func clear() -> void:
 	_stain_grow.clear()
 	_wounds = [[], []]
 	_runs.clear()
+	_stumps.clear()
 	for f in _fighters:
 		if is_instance_valid(f) and f.visual:
 			f.visual.clean()
@@ -145,6 +147,97 @@ func _open_wound(victim: int) -> void:
 	_blood(_fighters[victim].visual, BodyMesh.bind_to_uv(Seg.HEAD, spots[i]), 1, 1.0)
 
 
+## An arm is gone. cut: direction the blade was travelling.
+func sever(who: int, side: int, cut: Vector3) -> void:
+	var f := _fighters[who]
+	_stumps.append({who = who, side = side, t = 0.0, pool = 0.0, drip = 0.0})
+	var at := _stump_at(f, side)
+	spray(at, cut.normalized() * 3.4 + Vector3.UP * 1.4, 95, who)
+	spray(at, cut.normalized() * 1.6 + Vector3.UP * 2.6, 60, who)
+	spray(at, Vector3(-cut.x, 1.0, 0.6) * 1.5, 40, who)
+	# Around the cut the skin disappears under it; chest, belly and thigh get the first wave.
+	var region := BodyMesh.ARM[side]
+	for i in 46:
+		var angle := _rng.randf_range(-PI, PI)
+		_blood(f.visual, BodyMesh._uv(region, BodyMesh.ARM_Y, angle, 1.195 + _rng.randfn(0.0, 0.022)), _rng.randi_range(1, 2), 1.0)
+		if i % 3 == 0:
+			_stream(f.visual, BodyMesh._uv(region, BodyMesh.ARM_Y, angle, 1.17), _rng.randf_range(0.03, 0.15), 0)
+			_stream(f.visual, BodyMesh._uv(region, BodyMesh.ARM_Y, angle, 1.22 + _rng.randf_range(0.02, 0.10)), 0.06, 0)
+	var flank := 0.68 if side == 1 else 0.32
+	for i in 5:
+		_blood(f.visual, _torso_uv(flank + _rng.randfn(0, 0.05), _rng.randf_range(0.35, 0.85)), _rng.randi_range(2, 3), 1.0)
+	for i in 13:
+		_stream(f.visual, _torso_uv(flank + _rng.randfn(0, 0.07), _rng.randf_range(0.45, 0.88)), _rng.randf_range(0.08, 0.26), 0)
+	for i in 26:
+		_blood(f.visual, _torso_uv(0.5 + _rng.randfn(0, 0.13), _rng.randf_range(0.2, 0.92)), 0, _rng.randf_range(0.6, 1.0))
+	for i in 9:
+		_blood(f.visual, BodyMesh.HEAD.position + BodyMesh.HEAD.size * Vector2(0.58 + _rng.randfn(0, 0.07), _rng.randf_range(0.15, 0.6)), 0, 0.95)
+	# And the man who did it.
+	var foe := _fighters[1 - who]
+	if foe.visual:
+		for i in 34:
+			_blood(foe.visual, _torso_uv(0.5 + _rng.randfn(0, 0.12), _rng.randf_range(0.25, 0.95)), 0 if _rng.randf() < 0.8 else 1, _rng.randf_range(0.6, 1.0))
+		for i in 12:
+			_blood(foe.visual, BodyMesh._uv(BodyMesh.ARM[1], BodyMesh.ARM_Y, _rng.randf_range(-PI, PI), _rng.randf_range(0.92, 1.2)), _rng.randi_range(0, 1), 1.0)
+
+
+static func _torso_uv(u: float, v: float) -> Vector2:
+	return BodyMesh.TORSO.position + BodyMesh.TORSO.size * Vector2(u, v)
+
+
+## A trickle already run: thick where it starts, a bead at the end. length in atlas units.
+func _stream(v: BodyVisual, from: Vector2, length: float, size: int) -> void:
+	var steps := maxi(int(length * BodyVisual.MAP / 2.6), 2)
+	var bend := _rng.randf() * TAU
+	for i in steps:
+		var u := float(i) / steps
+		var at := from + Vector2(sin(bend + u * 5.0) * 0.0035, -length * u)
+		_blood(v, at, size, lerpf(1.0, 0.62, u))
+	_blood(v, from + Vector2(sin(bend + 5.0) * 0.0035, -length), size, 1.0)
+
+
+func _stump_at(f: Fighter, side: int) -> Vector3:
+	var seg := Seg.UPPER_ARM_L + side * 3
+	return f.rig.pos[seg] + f.rig.rot[seg] * (Vector3(0, 1.195, (-1.0 if side == 0 else 1.0) * 0.19) * f.profile.scale - f.rig.segments[seg].center)
+
+
+## The heart keeps pushing: a jet at every beat, weaker and weaker, and a pool below.
+func _pump(dt: float) -> void:
+	for s in _stumps:
+		var f := _fighters[s.who]
+		if not is_instance_valid(f):
+			continue
+		s.t += dt
+		var flow := exp(-float(s.t) / 11.0)
+		var beat := pow(maxf(sin(float(s.t) * TAU * 1.9), 0.0), 2.0)
+		var seg := Seg.UPPER_ARM_L + int(s.side) * 3
+		var at := _stump_at(f, s.side)
+		var way: Vector3 = -f.rig.rot[seg].y
+		s.drip += dt * flow * (110.0 + 1500.0 * beat)
+		while s.drip >= 1.0:
+			s.drip -= 1.0
+			if _drops_pos.size() >= MAX_DROPS:
+				break
+			var wild := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn())
+			_drops_pos.append(at + wild * 0.007)
+			_drops_vel.append(f.rig.vel[seg] * 0.7 + way * (0.5 + 3.3 * beat * flow) * _rng.randf_range(0.75, 1.15) + Vector3.UP * 0.7 * beat + wild * (0.10 + 0.20 * beat))
+			_drops_size.append(0.0022 + 0.0085 * pow(_rng.randf(), 2.4))
+			_drops_owner.append(s.who)
+		# Down the side, and onto the ground.
+		if _rng.randf() < dt * 9.0 * flow:
+			_stream(f.visual, _torso_uv((0.72 if s.side == 1 else 0.28) + _rng.randfn(0, 0.05), _rng.randf_range(0.15, 0.6)), _rng.randf_range(0.03, 0.10), 0)
+			_blood(f.visual, BodyMesh._uv(BodyMesh.LEG[s.side], BodyMesh.LEG_Y, _rng.randf_range(0.2, 2.4), _rng.randf_range(0.2, 0.95)), 0, 0.9)
+		s.pool -= dt
+		if s.pool <= 0.0:
+			s.pool = _rng.randf_range(0.25, 0.6)
+			_add_stain(Vector3(at.x + _rng.randfn(0, 0.10), 0, at.z + _rng.randfn(0, 0.08)), 0.08, 0.08, _rng.randf() * TAU, 0, _rng.randf_range(0.20, 0.46) * (0.5 + 0.5 * flow))
+			# The lost limb empties where it lies.
+			var limb := Seg.FOREARM_L + int(s.side) * 3
+			if f.rig.pos[limb].y < 0.16 and s.t < 5.0:
+				var end := f.rig.joint_position(limb)
+				_add_stain(Vector3(end.x, 0, end.z), 0.05, 0.05, _rng.randf() * TAU, 1, _rng.randf_range(0.10, 0.24))
+
+
 func spray(at: Vector3, push: Vector3, count: int, owner_id := -1) -> void:
 	for i in count:
 		if _drops_pos.size() >= MAX_DROPS:
@@ -164,6 +257,7 @@ func _physics_process(dt: float) -> void:
 	_move_drops(dt)
 	_bleed(dt)
 	_trickle(dt)
+	_pump(dt)
 	_grow_pools(dt)
 	_dry_clock += dt
 	if _dry_clock > 0.5:
@@ -207,7 +301,7 @@ func _move_drops(dt: float) -> void:
 		var y := dir / speed if speed > 0.01 else Vector3.DOWN
 		var x := y.cross(Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.UP).normalized()
 		var r := _drops_size[k]
-		var long := r * (1.0 + speed * 0.55)
+		var long := r * (1.0 + speed * 1.15)
 		_drops_mesh.set_instance_transform(k, Transform3D(Basis(x * r, y * long, x.cross(y) * r), _drops_pos[k]))
 
 
@@ -365,17 +459,25 @@ func _stamp(v: BodyVisual, uv: Vector2, splat: Image, channel: int, strength: fl
 	v.mark_dirty()
 
 
+## A drop that burst: a wet heart, fingers around it, a few satellites.
 static func _make_splat(size: int) -> Image:
 	var img := Image.create(size, size, false, Image.FORMAT_R8)
-	var n := FastNoiseLite.new()
-	n.seed = size
-	n.frequency = 0.16
+	var rng := RandomNumberGenerator.new()
+	rng.seed = size
 	var c := (size - 1) * 0.5
+	var blobs: Array = [[Vector2.ZERO, 0.30]]
+	for i in 11:
+		var way := Vector2.from_angle(rng.randf() * TAU)
+		var far := rng.randf_range(0.18, 0.78)
+		blobs.append([way * far, rng.randf_range(0.05, 0.17) * (1.15 - far * 0.8)])
 	for y in size:
 		for x in size:
-			var d := Vector2(x - c, y - c)
-			var r := c * (0.80 + 0.45 * n.get_noise_2d(d.angle() * 7.0, size))
-			img.set_pixel(x, y, Color(clampf((r - d.length()) / maxf(c * 0.45, 0.8) + 0.25, 0.0, 1.0), 0, 0))
+			var p := Vector2(x - c, y - c) / c
+			var sum := 0.0
+			for b: Array in blobs:
+				var q: float = b[1] / maxf(p.distance_to(b[0]), 0.01)
+				sum += q * q
+			img.set_pixel(x, y, Color(clampf(sum * 0.75 - 0.18, 0.0, 1.0) * smoothstep(1.0, 0.82, p.length()), 0, 0))
 	return img
 
 

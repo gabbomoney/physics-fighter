@@ -119,9 +119,12 @@ func set_arm_self_collision(on: bool) -> void:
 func _build_joints() -> void:
 	joints.resize(Seg.COUNT)
 	for i in Seg.COUNT:
+		if joint_defs[i]:
+			_build_joint(i)
+
+
+func _build_joint(i: int) -> void:
 		var d := joint_defs[i]
-		if d == null:
-			continue
 		var j := PhysicsServer3D.joint_create()
 		PhysicsServer3D.joint_make_generic_6dof(j,
 			bodies[d.parent].get_rid(), Transform3D(d.frame_a, d.anchor - segments[d.parent].center),
@@ -135,6 +138,35 @@ func _build_joints() -> void:
 			PhysicsServer3D.generic_6dof_joint_set_param(j, axis, PhysicsServer3D.G6DOF_JOINT_ANGULAR_UPPER_LIMIT, -d.lower[axis])
 			PhysicsServer3D.generic_6dof_joint_set_flag(j, axis, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING, true)
 		joints[i] = j
+
+
+## Arms cut off at the elbow, [left, right].
+var severed: Array[bool] = [false, false]
+
+
+## The forearm and what it holds become a thing among things.
+func sever_arm(side: int) -> void:
+	if severed[side]:
+		return
+	var fore := Seg.FOREARM_L + side * 3
+	_drive(side, Seg.CHEST, pos[fore + 1], 0.0, 0.0, 0.0)
+	severed[side] = true
+	PhysicsServer3D.free_rid(joints[fore])
+	joints[fore] = RID()
+	refresh_mass()
+
+
+func mend() -> void:
+	for side in 2:
+		if severed[side]:
+			severed[side] = false
+			_build_joint(Seg.FOREARM_L + side * 3)
+	refresh_mass()
+
+
+## True for a segment that no longer belongs to the body.
+func is_lost(seg: int) -> bool:
+	return severed[0] and (seg == Seg.FOREARM_L or seg == Seg.HAND_L) or severed[1] and (seg == Seg.FOREARM_R or seg == Seg.HAND_R)
 
 
 ## Linear drive between chest and fist. Unlike angular springs it has no awkward poses.
@@ -164,6 +196,8 @@ func pull_foot(side: int, point: Vector3, stiffness: float, damping: float, forc
 
 
 func _drive(index: int, anchor: int, point: Vector3, stiffness: float, damping: float, force: float) -> void:
+	if index < 2 and severed[index]:
+		return
 	var server := PhysicsServer3D
 	var j := hand_drives[index]
 	var wanted := Vector3(stiffness, damping, force)
@@ -239,7 +273,8 @@ func refresh_mass() -> void:
 		bodies[i].inertia = segments[i].inertia * Tuning.body_mass
 		masses[i] = bodies[i].mass
 		_spin[i] = (bodies[i].inertia.x + bodies[i].inertia.y + bodies[i].inertia.z) / 3.0
-		total_mass += masses[i]
+		if not is_lost(i):
+			total_mass += masses[i]
 
 
 ## Reads the simulated state once per tick; everything else uses this cache.
@@ -255,8 +290,9 @@ func sense() -> void:
 		rot[i] = t.basis
 		vel[i] = b.linear_velocity
 		ang[i] = b.angular_velocity
-		com += t.origin * masses[i]
-		com_vel += vel[i] * masses[i]
+		if not is_lost(i):
+			com += t.origin * masses[i]
+			com_vel += vel[i] * masses[i]
 	com /= total_mass
 	com_vel /= total_mass
 	for side in 2:

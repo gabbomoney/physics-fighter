@@ -100,6 +100,15 @@ func impact(at: Vector3, normal: Vector3, power: float, weight: float) -> void:
 		_drop.append([at + around * 0.04, (normal * randf_range(0.6, 2.4) + around) * lerpf(0.9, 2.1, force) * randf_range(0.5, 1.3), 0.0, randf_range(0.35, 0.95), randf_range(0.0035, 0.0105)])
 
 
+## Fine red spray that hangs in the air for an instant.
+func mist(at: Vector3, way: Vector3) -> void:
+	for i in 14:
+		if _puff.size() >= MAX_PUFFS:
+			_puff.pop_front()
+		var wild := Vector3(randfn(0, 0.5), randfn(0.2, 0.5), randfn(0, 0.4))
+		_puff.append([at + wild * 0.05, way.normalized() * randf_range(0.3, 1.8) + wild, 0.0, randf_range(0.25, 0.75), randf_range(0.10, 0.26), randf_range(0.16, 0.34), Color(0.50, 0.03, 0.025)])
+
+
 func dust(at: Vector3, amount: float) -> void:
 	for i in int(lerpf(1.0, 9.0, clampf(amount, 0.0, 1.0))):
 		if _puff.size() >= MAX_PUFFS:
@@ -212,6 +221,7 @@ func _move_puffs(dt: float, cam: Camera3D) -> void:
 		var u: float = d[2] / d[3]
 		var size: float = d[4] * lerpf(0.5, 2.1, sqrt(u))
 		_puffs.set_instance_transform(i, Transform3D(cam.global_basis.scaled(Vector3(size, size * 0.7, size)), d[0]))
-		_puffs.set_instance_color(i, Color(0.80, 0.80, 0.90, d[5] * (1.0 - u) * minf(u * 8.0, 1.0)))
+		var tone: Color = d[6] if d.size() > 6 else Color(0.80, 0.80, 0.90)
+		_puffs.set_instance_color(i, Color(tone, d[5] * (1.0 - u) * minf(u * 8.0, 1.0)))
 		i += 1
 	_puffs.visible_instance_count = _puff.size()

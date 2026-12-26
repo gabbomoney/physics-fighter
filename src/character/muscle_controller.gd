@@ -57,6 +57,8 @@ func aim_relative(seg: int, parent_orientation: Basis, orientation: Basis) -> vo
 func apply() -> void:
 	var server := PhysicsServer3D
 	for i in range(1, Seg.COUNT):
+		if not rig.joints[i].is_valid():
+			continue
 		var d := rig.joint_defs[i]
 		var group := GROUP_OF[i]
 		var t := tone[group]

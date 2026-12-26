@@ -3,7 +3,7 @@ extends Node3D
 ## The skinned body of a fighter: follows the ragdoll, breathes sweat, collects blood.
 
 const Seg := BodyProfile.Seg
-const MAP := 256
+const MAP := 512
 
 static var _shader: Shader
 static var _grain: ImageTexture
@@ -17,6 +17,7 @@ var _dirty := false
 var _upload := 0.0
 var turn := 0.0                      ## Menu preview: extra rotation around the pelvis.
 var _skeleton: Skeleton3D
+var _body: MeshInstance3D
 
 
 static func dress(f: Fighter, b: Build) -> BodyVisual:
@@ -48,6 +49,7 @@ func _ready() -> void:
 		_skeleton.add_bone(Seg.keys()[i])
 		_skeleton.set_bone_rest(i, Transform3D(Basis(), fighter.rig.segments[i].center))
 	var mi := MeshInstance3D.new()
+	_body = mi
 	mi.mesh = _sculpt()
 	mi.material_override = material
 	_skeleton.add_child(mi)
@@ -158,6 +160,10 @@ func _follow() -> void:
 		var t := fighter.rig.bodies[i].get_global_transform_interpolated()
 		_skeleton.set_bone_pose_position(i, t.origin)
 		_skeleton.set_bone_pose_rotation(i, t.basis.get_rotation_quaternion())
+
+
+func sever_arm(side: int) -> void:
+	_body.mesh = Severing.arm(_body.mesh, side, fighter.profile.scale)
 
 
 func set_condition(sweat: float, flush: float) -> void:

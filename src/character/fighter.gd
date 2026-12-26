@@ -103,6 +103,7 @@ func reset() -> void:
 	_limp = 0.0
 	_walk = 0.0
 	intent.clear()
+	rig.mend()
 	_place_in_stance()
 	_advance = 0.0
 	arms.reset()
