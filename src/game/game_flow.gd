@@ -44,6 +44,7 @@ var _message: Label
 var _pause: Button
 var _busy := false                ## Between rounds: rules and clock are stopped.
 var _slow_token := 0
+var _feet: Array[bool] = [true, true, true, true]
 var _last_impact: Array[float] = [0.0, 0.0]
 var _show_off := 0.0
 var _run := 0                     ## Cancels pending sequences when leaving.
@@ -88,8 +89,8 @@ func _ready() -> void:
 	rules.drew_blood.connect(func(hit: HitEvent, victim: int, power: float, cut: float) -> void:
 		blood.on_hit(hit, power, victim, 100.0 - rules.health[victim], cut))
 	rules.perfect_dodge.connect(_on_perfect_dodge)
-	rules.strike_thrown.connect(func(_who: int) -> void: sound.play(&"whoosh", 0.5))
-	rules.dodge_started.connect(func(_who: int) -> void: sound.play(&"dodge", 0.45))
+	rules.strike_thrown.connect(_on_thrown)
+	rules.dodge_started.connect(func(_who: int) -> void: sound.play(&"slip", 0.40))
 	rules.knocked_down.connect(_on_knocked_down)
 	rules.knocked_out.connect(func(who: int) -> void:
 		_slow(0.22, 1.0)
@@ -433,7 +434,8 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	else:
 		sound.play(&"bell", 0.8)
 		say("FINE ROUND", 1.2)
-	sound.play(&"roar", 0.7)
+	sound.play(&"cheer", 0.8)
+	sound.excite(1.0)
 	match_node.arena.cheer(1.0)
 	await _pause_for(3.4 if by_ko else 2.4)
 	if run != _run:
@@ -512,7 +514,9 @@ func give_up() -> void:
 func _process(dt: float) -> void:
 	if get_tree().paused:
 		return
+	sound.set_room(page == Page.FIGHT)
 	if page == Page.FIGHT:
+		_footsteps()
 		if not _busy:
 			_heat = minf(_heat + dt / 110.0, 1.0)
 			if not hud.endless:
@@ -602,9 +606,15 @@ func _on_impact(hit: HitEvent) -> void:
 	var power := clampf((speed - 2.0) / 8.0, 0.0, 1.0)
 	var head := hit.target in [BodyProfile.Seg.HEAD, BodyProfile.Seg.NECK]
 	if hit.blocked:
-		sound.play(&"block", volume * lerpf(0.4, 0.9, power))
+		sound.play(&"block", volume * lerpf(0.35, 0.85, power))
 		return
-	sound.play(&"heavy" if head and speed > 6.0 else (&"hit" if head else &"body"), volume * lerpf(0.5, 1.1, power))
+	var side := 0 if hit.striker <= BodyProfile.Seg.HAND_L else 1
+	var weight := hit.attacker.arms.load[side]
+	var look := hit.attacker.visual
+	var target := hit.target
+	if target == BodyProfile.Seg.CHEST and hit.point.y < hit.defender.rig.pos[target].y - 0.03:
+		target = BodyProfile.Seg.ABDOMEN
+	sound.blow(target, power, weight, look != null and Build.HANDS[look.build.hands] == &"guantoni", volume)
 	if page == Page.FIGHT and rules.active:
 		match_node.camera.shake(0.008 + power * 0.028)
 		if head and speed > 5.5:
@@ -612,7 +622,31 @@ func _on_impact(hit: HitEvent) -> void:
 			match_node.arena.cheer(power * 0.5)
 
 
+## Air and effort: a jab hisses, a loaded swing is heard coming.
+func _on_thrown(who: int) -> void:
+	var weight := maxf(rules.fighter(who).arms.load[0], rules.fighter(who).arms.load[1])
+	sound.play(&"swing_heavy" if weight > 0.45 else &"swing", lerpf(0.22, 0.55, weight))
+	if randf() < lerpf(0.25, 0.9, weight):
+		sound.play(&"exhale", lerpf(0.18, 0.40, weight), 1.06 if who == 0 else 0.92)
+
+
+func _footsteps() -> void:
+	for who in 2:
+		var f := rules.fighter(who)
+		for side in 2:
+			var down := f.steps.is_planted(side)
+			var k := who * 2 + side
+			if down and not _feet[k] and f.state < Fighter.State.FALLING:
+				sound.play(&"step", clampf(0.10 + absf(f.rig.com_vel.x) * 0.10, 0.10, 0.30))
+			_feet[k] = down
+
+
 func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> void:
+	if amount > 4.0:
+		sound.play(&"grunt", clampf(amount / 16.0, 0.25, 0.6), 1.05 if victim == 0 else 0.90)
+		sound.excite(clampf(amount / 9.0, 0.3, 1.0))
+	if amount > 7.5:
+		sound.play(&"ooh", clampf(amount / 17.0, 0.4, 0.8))
 	if victim == 1:
 		match_node.brain.on_was_hit()
 	if amount > 0.0:
@@ -621,12 +655,14 @@ func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> 
 
 func _on_perfect_dodge(who: int) -> void:
 	if who == 0:
-		sound.play(&"perfect", 0.35, 0.6)
+		sound.excite(0.5)
 		_slow(0.35, 0.28)
 
 
 func _on_knocked_down(_who: int) -> void:
 	sound.play(&"fall", 0.9)
+	sound.play(&"cheer", 0.6)
+	sound.excite(1.0)
 	match_node.camera.shake(0.035)
 	match_node.arena.cheer(0.8)
 

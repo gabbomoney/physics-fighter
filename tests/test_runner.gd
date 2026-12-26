@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "ladder",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "ladder",
 ]
 
 var m: Match
@@ -107,7 +107,7 @@ func momentum() -> void:
 	await place(3.0)
 	for f: Fighter in [a, b]:
 		for body in f.rig.bodies:
-			body.global_position.y += 1.0
+			body.global_position.y += 4.0      # High enough never to touch the floor.
 	await ticks(50)   # The footing lets go shortly after leaving the ground.
 	var p0 := a.rig.com_vel * a.rig.total_mass
 	for i in 360:
@@ -245,22 +245,22 @@ func _strike(distance: float, side: int, windup: Vector2, end: Vector2, t: float
 
 
 func strikes() -> void:
-	var straight: Dictionary = await _strike(0.76, 1, Vector2(0, 0), Vector2(0.45, 0.17), 0.09)
+	var straight: Dictionary = await _strike(0.76, 1, Vector2(0, 0), Vector2(0.55, 0.17), 0.09)
 	print("  straight ", straight)
 	check("straight reaches the head", straight.head > 3.0)
-	var soft: Dictionary = await _strike(0.76, 1, Vector2(0, 0), Vector2(0.45, 0.17), 0.7)
+	var soft: Dictionary = await _strike(0.76, 1, Vector2(0, 0), Vector2(0.55, 0.17), 0.7)
 	print("  slow     ", soft)
 	check("slow push is much weaker", soft.head < straight.head * 0.6)
-	var body: Dictionary = await _strike(0.76, 1, Vector2(-0.12, -0.1), Vector2(0.45, -0.28), 0.09)
+	var body: Dictionary = await _strike(0.76, 1, Vector2(-0.12, -0.1), Vector2(0.55, -0.28), 0.09)
 	print("  body     ", body)
 	check("body shot lands on the torso", body.body > 3.0 and body.head < 1.0)
-	var hook: Dictionary = await _strike(0.70, 1, Vector2(-0.32, 0.05), Vector2(0.36, 0.17), 0.10)
+	var hook: Dictionary = await _strike(0.70, 1, Vector2(-0.32, 0.05), Vector2(0.46, 0.17), 0.10)
 	print("  hook     ", hook)
 	check("wound-up strike still lands on the head", hook.head > 3.0, "%.1f N·s" % hook.head)
-	var upper: Dictionary = await _strike(0.76, 1, Vector2(-0.05, -0.40), Vector2(0.24, 0.40), 0.10)
+	var upper: Dictionary = await _strike(0.76, 1, Vector2(-0.05, -0.40), Vector2(0.32, 0.45), 0.10)
 	print("  uppercut ", upper)
 	check("rising strike lands solidly", upper.head + upper.body > 5.0, "head %.1f body %.1f N·s" % [upper.head, upper.body])
-	var jab: Dictionary = await _strike(0.76, 0, Vector2(0, 0), Vector2(0.36, 0.17), 0.07)
+	var jab: Dictionary = await _strike(0.76, 0, Vector2(0, 0), Vector2(0.46, 0.17), 0.07)
 	print("  jab      ", jab)
 	check("lead hand reaches the head", jab.head > 2.0)
 	check("joints tight", max_separation < 0.04, "%.4f m %s" % [max_separation, worst_joint])
@@ -273,7 +273,7 @@ func strikes() -> void:
 		b.intent.arm_offset = [Vector2(0.20, -0.55), Vector2(0.20, -0.55)]
 		var gap := b.rig.com.x - a.rig.com.x
 		a.intent.move.x = clampf((gap - 0.72) * 4.0, -1.0, 1.0)
-		await draw_path(a, i % 2, [Vector2(-0.12, 0), Vector2(0.45, 0.17)], [0.14, 0.08])
+		await draw_path(a, i % 2, [Vector2(-0.35, 0), Vector2(0.55, 0.17)], [0.18, 0.09])
 		for k in 26:
 			await get_tree().physics_frame
 			worst = maxi(worst, b.state)
@@ -288,8 +288,8 @@ func guard_block() -> void:
 	var guarded := 0.0
 	var on_arms := 0.0
 	for y: float in [0.10, 0.14, 0.18]:
-		var o: Dictionary = await _strike(0.76, 1, Vector2(-0.12, 0), Vector2(0.45, y), 0.09)
-		var g: Dictionary = await _strike(0.76, 1, Vector2(-0.12, 0), Vector2(0.45, y), 0.09, true)
+		var o: Dictionary = await _strike(0.76, 1, Vector2(-0.12, 0), Vector2(0.55, y), 0.09)
+		var g: Dictionary = await _strike(0.76, 1, Vector2(-0.12, 0), Vector2(0.55, y), 0.09, true)
 		opened += o.head
 		guarded += g.head
 		on_arms += g.arms
@@ -301,20 +301,27 @@ func guard_block() -> void:
 ## Throws up to `count` head shots; returns how many it took to drop the opponent (0 = none).
 func _flurry(first_side: int, guarded: bool, count: int) -> int:
 	await place(0.76)
+	var rules := FightRules.new()     # As in a real fight: loaded punches stun more.
+	add_child(rules)
+	rules.bind(m)
 	for hit in count:
+		rules.start_round()             # Fresh health: this is about balance, not points.
+		rules.active = true
 		b.intent.guard = guarded
 		if not guarded:
 			b.intent.arm_active = [true, true]
 			b.intent.arm_offset = [Vector2(0.2, -0.55), Vector2(0.2, -0.55)]
 		var side := (hit + first_side) % 2
 		a.intent.move.x = clampf((b.rig.com.x - a.rig.com.x - 0.70) * 5.0, -1.0, 1.0)
-		await draw_path(a, side, [Vector2(-0.1, 0), Vector2(0.45, 0.17)], [0.12, 0.08])
+		await draw_path(a, side, [Vector2(-0.38, 0), Vector2(0.55, 0.17)], [0.18, 0.10])
 		for k in 22:
 			await get_tree().physics_frame
 			if b.state >= Fighter.State.FALLING:
 				release(a, side)
+				rules.queue_free()
 				return hit + 1
 		release(a, side)
+	rules.queue_free()
 	return 0
 
 
@@ -368,7 +375,7 @@ func repeated_hits() -> void:
 		if a.state != Fighter.State.STABLE or absf(a.rig.com.x - b.rig.com.x) > 1.0 or b.state >= Fighter.State.FALLING:
 			await place(0.82)
 		_hits.clear()
-		await draw_path(a, i % 2, [Vector2(-rng.randf_range(0, 0.3), rng.randf_range(-0.2, 0.1)), Vector2(0.45, rng.randf_range(-0.3, 0.3))], [0.12, rng.randf_range(0.05, 0.14)])
+		await draw_path(a, i % 2, [Vector2(-rng.randf_range(0, 0.3), rng.randf_range(-0.2, 0.1)), Vector2(0.55, rng.randf_range(-0.3, 0.3))], [0.12, rng.randf_range(0.05, 0.14)])
 		await ticks(8)
 		release(a, i % 2)
 		await ticks(20)
@@ -435,7 +442,7 @@ func quality() -> void:
 		shove(a, Vector3(-1.2, 0, 0))
 		await secs(2.5)
 		check("%d Hz recovers" % hz, a.state == Fighter.State.STABLE, Fighter.STATE_NAMES[a.state])
-		var s: Dictionary = await _strike(0.76, 1, Vector2(-0.12, 0), Vector2(0.45, 0.17), 0.09)
+		var s: Dictionary = await _strike(0.76, 1, Vector2(-0.12, 0), Vector2(0.55, 0.17), 0.09)
 		check("%d Hz strike" % hz, s.head > 3.0, s.text)
 
 
@@ -639,7 +646,7 @@ func reach() -> void:
 		var landed := 0
 		var total := 0
 		var speeds := ""
-		for gap: float in [0.65, 0.72, 0.80, 0.88, 0.96]:
+		for gap: float in ([0.58, 0.62, 0.66, 0.70] if kind == "flick" else [0.72, 0.80, 0.88, 0.96, 1.02]):
 			for side in 2:
 				await place(gap)
 				a.intent.arm_active[side] = true
@@ -647,7 +654,7 @@ func reach() -> void:
 				if true:
 					var n := 7 if kind == "flick" else 14
 					for i in n:
-						a.intent.arm_offset[side] = Vector2(0.26, 0.09) * (1.0 if kind == "flick" else 1.7) * (i + 1.0) / n
+						a.intent.arm_offset[side] = Vector2(0.34, 0.09) * (1.0 if kind == "flick" else 1.75) * (i + 1.0) / n
 						await get_tree().physics_frame
 				if kind == "drag":
 					await ticks(24)
@@ -666,7 +673,6 @@ func reach() -> void:
 
 ## The same straight punch, dodged in every direction versus not dodged at all.
 func dodge() -> void:
-	a.arms.assisted = true        # Dodges are measured against the computer's aim.
 	var base := 0.0
 	for d: Vector2 in [Vector2.ZERO, Vector2(1, 0), Vector2(0, -1), Vector2(0, 1), Vector2(0.7, -0.7)]:
 		var got := 0.0
@@ -680,8 +686,8 @@ func dodge() -> void:
 			b.intent.dodge = d
 			await ticks(12)
 			a.intent.arm_active[side] = true
-			for i in 7:
-				a.intent.arm_offset[side] = Vector2(0.27, 0.10) * (i + 1.0) / 7.0
+			for i in 11:
+				a.intent.arm_offset[side] = Vector2(0.50, 0.12) * (i + 1.0) / 11.0
 				await get_tree().physics_frame
 			a.intent.arm_active[side] = false
 			await ticks(34)
@@ -745,7 +751,7 @@ func guided() -> void:
 		_hits.clear()
 		var side := i % 2
 		var windup := Vector2(-rng.randf_range(0.0, 0.3), rng.randf_range(-0.15, 0.1))
-		var end := Vector2(rng.randf_range(0.30, 0.46), rng.randf_range(0.10, 0.28))
+		var end := Vector2(rng.randf_range(0.42, 0.62), rng.randf_range(0.08, 0.24))
 		await draw_path(a, side, [windup, end], [0.16, rng.randf_range(0.06, 0.2)])
 		await ticks(26)
 		release(a, side)
@@ -974,7 +980,7 @@ func free_aim() -> void:
 			await draw_path(a, side, [Vector2(0.24, y)], [0.10])
 			await ticks(20)
 			var shoulder := a.rig.joint_position(Seg.UPPER_ARM_L + side * 3)
-			var wanted := shoulder.y + ArmController.NEUTRAL[side].y + y
+			var wanted := a.rig.pos[Seg.PELVIS].y + ArmController.REST[side].y + y
 			var got := a.rig.pos[hand].y
 			check("arm %d goes to height %+.2f" % [side, y], absf(got - wanted) < 0.07, "off by %.3f m" % (got - wanted))
 	# Same gesture, three heights, opponent in range: different things get hit.
@@ -985,7 +991,7 @@ func free_aim() -> void:
 		b.intent.arm_offset = [Vector2(0.2, -0.55), Vector2(0.2, -0.55)]
 		await secs(0.4)
 		_hits.clear()
-		await draw_path(a, 1, [Vector2(0.44, y)], [0.10])
+		await draw_path(a, 1, [Vector2(0.54, y)], [0.10])
 		await ticks(24)
 		var first := -1
 		for h in _hits:
@@ -1098,7 +1104,7 @@ func loading() -> void:
 				await secs(0.3)
 				rules.start_round()
 				rules.active = true
-				await draw_path(a, side, [Vector2(back, height[1] * 0.4), Vector2(0.45, height[1])], [0.22, 0.12 if back < 0.0 else 0.07])
+				await draw_path(a, side, [Vector2(back, height[1] * 0.4), Vector2(0.55, height[1])], [0.22, 0.12 if back < 0.0 else 0.07])
 				await ticks(30)
 				release(a, side)
 				rules.active = false
@@ -1120,3 +1126,46 @@ func loading() -> void:
 		await get_tree().physics_frame
 	check("a wide pull stays pulled", far < -0.5 and a.intent.arm_offset[1].x > far + 0.2, "%.2f then %.2f" % [far, a.intent.arm_offset[1].x])
 	_finger(0, at, false)
+
+
+## What a real thumb does: wide, imprecise gestures on the real buttons. Each kind of
+## punch must be possible, and the loaded ones must be worth the time they take.
+func gestures() -> void:
+	m.router.player = a
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var t := m.router.touch
+	var worth := {}
+	for g: Array in [["straight", Vector2(-30, 0), Vector2(230, -50), 5], ["loaded", Vector2(-240, -10), Vector2(230, -60), 5],
+			["hook", Vector2(-220, -80), Vector2(220, -70), 5], ["uppercut", Vector2(-40, 130), Vector2(130, -200), 4], ["belly", Vector2(-150, 20), Vector2(230, 100), 5]]:
+		var rules := FightRules.new()
+		add_child(rules)
+		rules.bind(m)
+		var got := [0, 0.0]
+		rules.damaged.connect(func(victim: int, amount: float, _h: HitEvent, _c: bool) -> void:
+			if victim == 1 and amount > 0.0:
+				got[0] += 1
+				got[1] += amount)
+		for rep in 6:
+			await place(0.95)
+			rules.start_round()
+			rules.active = true
+			var at: Vector2 = t.centers[TouchInput.Role.ARM_R if rep % 2 else TouchInput.Role.ARM_L]
+			var p := at
+			var back: Vector2 = at + g[1] + Vector2(rng.randf_range(-25, 25), rng.randf_range(-25, 25))
+			var to: Vector2 = at + g[2] + Vector2(rng.randf_range(-35, 35), rng.randf_range(-30, 30))
+			_finger(0, at, true)
+			for leg: Array in [[at, back, 0.18], [back, back, 0.07], [back, to, 0.11]]:
+				var n := int(leg[2] * Engine.physics_ticks_per_second)
+				for i in n:
+					var q: Vector2 = (leg[0] as Vector2).lerp(leg[1], (i + 1.0) / n)
+					_slide(0, p, q)
+					p = q
+					await get_tree().physics_frame
+			_finger(0, p, false)
+			await secs(0.35)
+		rules.active = false
+		rules.queue_free()
+		worth[g[0]] = got[1] / maxi(got[0], 1)
+		check("a thumb can throw a %s" % g[0], got[0] >= g[3], "%d/6, %.1f damage each" % [got[0], worth[g[0]]])
+	check("loading is worth it", worth["loaded"] > worth["straight"] * 2.0)

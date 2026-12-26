@@ -6,7 +6,7 @@
       1. RagdollRig.sense()          legge lo stato simulato, una volta sola
       2. BalanceController.sense()   appoggi, punto di cattura
       3. StepController              quale piede muovere e dove
-      4. ArmController               trascinamento -> bersaglio mano -> IK -> bersagli dei giunti
+      4. ArmController               trascinamento -> bersaglio mano -> molla mano-petto (il gomito segue)
       5. BalanceController.update()  forza a terra possibile -> busto (+) e piedi (-)
       6. MuscleController.apply()    molle con coppia massima, risolte dentro Jolt
     ImpactTracker (dopo)             legge i contatti veri -> HitEvent, shock
@@ -25,7 +25,7 @@ scrivono la stessa struttura.
 | `src/game` | il gioco: pagine e round (`GameFlow`), salute, fiato e giudici (`FightRules`), carriera (`Career`) |
 | `src/look` | corpi scolpiti (`Sculptor`, `BodyMesh`), shader della pelle, vestiti (`Build`), elenco (`Roster`) |
 | `src/gore` | sangue: gocce, macchie a terra, ferite, colate dipinte sul corpo |
-| `src/audio` | suoni sintetizzati all'avvio, nessun file |
+| `src/audio` | suoni di `assets/sound`, costruiti da `tools/make_sounds.py` |
 | `src/camera`, `src/world`, `src/ui`, `src/debug` | camera, arena e assemblaggio, interfaccia, strumenti |
 | `tests` | suite headless |
 
@@ -57,9 +57,13 @@ Semplificazioni dichiarate:
    contatto, attrito e suola), non come coppia muscolare giunto per giunto.
 2. **Rialzarsi.** È sorretto da una forza esterna limitata, isolata in `RecoveryController`.
 3. **Shock.** La perdita di tono dopo un colpo è un modello semplice proporzionale all'impulso ricevuto.
-4. **Mira e affondo.** La mano del giocatore ripete il dito uno a uno (`ArmController._guide`), misurata
-   dal bacino e non dalla spalla, che ruotando la trascinerebbe via. Unico allineamento: la profondità.
-   Solo il computer mira e accorcia la distanza, ma vede chi schiva con 0,42 s di ritardo.
+4. **Mano guidata.** Il pugno è tirato verso il punto comandato da una molla lineare a forza limitata fra
+   mano e petto, risolta dal motore (`RagdollRig.pull_hand`): spalla e gomito seguono. Nessuna mira: il
+   comando è uno spostamento dal riposo, uguale per dito, mouse e computer. Tre aiuti dichiarati: la
+   profondità si allinea all'avversario; oltre la lunghezza del braccio e nei colpi caricati il corpo entra
+   (`ArmController.step_in`); un pugno che sale dal basso avanza su un arco (montante).
+   Fra i due, le braccia si toccano solo quando qualcuno è in guardia: grovigli di avambracci
+   rubavano la mano a chi la guidava.
 5. **Autocollisioni.** Le gambe dello stesso personaggio non si toccano, e nemmeno le sue due braccia;
    polpacci e piedi ignorano quelli dell'avversario, altrimenti a distanza di pugno si inciampa sempre.
 

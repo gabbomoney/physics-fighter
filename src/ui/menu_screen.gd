@@ -153,13 +153,14 @@ func show_controls(back: Callable) -> void:
 		["Pugno", "Tieni SX o DX e trascina: la mano ripete sullo schermo il movimento del dito" if touch else "Tieni il tasto sinistro o destro del mouse e muovi: la mano ripete il gesto"],
 		["Altezza", "In alto la testa, dritto il petto, in basso l'addome: i colpi al corpo tolgono il fiato"],
 		["Caricare", "Tira indietro e poi lancia: più carichi, più fa male. I colpetti a raffica valgono poco"],
+		["Montante", "Porta la mano in basso, poi strappa verso l'alto e avanti: le anche spingono il pugno sotto il mento"],
 		["Schivata", "Scorri nella metà destra, lontano dai pulsanti: indietro, giù, di lato" if touch else "Spazio insieme ad A, D, S o W"],
 		["Guardia", "Tieni fermo il dito nella metà destra" if touch else "Tieni Maiusc"],
 		["Contrattacco", "Schiva mentre l'altro carica: per un secondo colpisci molto più forte"],
 		["Fiato", "La barra chiara: se si svuota i pugni diventano lenti e deboli"]]
 	for i in rows.size():
-		_text(rows[i][0], 23, 0, 146 + i * 62, Style.GOLD, true)
-		_text(rows[i][1], 21, 170, 147 + i * 62, Style.CREAM, false, 640)
+		_text(rows[i][0], 23, 0, 138 + i * 56, Style.GOLD, true)
+		_text(rows[i][1], 21, 170, 139 + i * 56, Style.CREAM, false, 640)
 	_stepper("Sensibilità", "%d%%" % roundi(Tuning.arm_sensitivity * 100.0), 584, func(d: int) -> void:
 		flow.set_sensitivity(Tuning.arm_sensitivity + d * 0.1)
 		show_controls(back))

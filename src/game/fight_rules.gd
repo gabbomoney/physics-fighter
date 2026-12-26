@@ -42,6 +42,9 @@ var _was_thrust: Array[bool] = [false, false, false, false]
 ## Per arm: a thrown punch that has not landed yet, and whether the hand came back.
 var _loaded: Array[bool] = [false, false, false, false]
 var _weight: Array[float] = [0.0, 0.0, 0.0, 0.0]   ## Wind-up behind the punch, 0..1.
+## Rushed punches are worth less: 1 = thrown with rhythm, 0.5 = mashed and out of breath.
+var _fresh: Array[float] = [1.0, 1.0, 1.0, 1.0]
+var _dip: Array[float] = [0.0, 0.0, 0.0, 0.0]      ## Cocked low: an uppercut.
 var _cocked: Array[bool] = [true, true, true, true]
 var _was_dodging: Array[bool] = [false, false]
 var _threat: Array[float] = [9.0, 9.0]        ## Time since each fighter last threw.
@@ -111,6 +114,9 @@ func _physics_process(dt: float) -> void:
 				_cocked[arm] = false
 				_loaded[arm] = true
 				_weight[arm] = f.arms.load[side]
+				_dip[arm] = f.arms.dip(side)
+				var rhythm := smoothstep(0.12, 0.50, _threat[who])
+				_fresh[arm] = lerpf(0.55, 1.0, maxf(rhythm, _weight[arm])) * lerpf(0.55, 1.0, f.arms.vigor)
 				_threat[who] = 0.0
 				_rest[who] = 0.0
 				stamina[who] = maxf(stamina[who] - PUNCH_COST, 0.0)
@@ -173,21 +179,27 @@ func _on_hit(hit: HitEvent) -> void:
 	if not _loaded[arm]:
 		return
 	var zone := 0.35
+	if hit.target == Seg.CHEST and hit.point.y < hit.defender.rig.pos[Seg.CHEST].y - 0.03:
+		hit.target = Seg.ABDOMEN         # Short ribs and solar plexus are belly too.
 	match hit.target:
 		Seg.HEAD, Seg.NECK: zone = 1.0
 		Seg.ABDOMEN: zone = 0.80
 		Seg.CHEST: zone = 0.60
 		Seg.PELVIS: zone = 0.50
 	var counter := counter_left[attacker] > 0.0
-	var amount: float = hit.impulse * 0.26 * lerpf(0.75, 2.30, _weight[arm]) * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
+	var amount: float = hit.impulse * 0.15 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * _hands(attacker)[0] * hit.attacker.profile.power / hit.defender.profile.toughness
+	if hit.target in [Seg.HEAD, Seg.NECK]:
+		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
 	amount *= damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
-		amount *= 0.45
+		# A high guard covers the head. The belly is the way around it.
+		amount *= 0.40 if hit.target in [Seg.HEAD, Seg.NECK] else 0.90
 	if amount < 0.25:
 		return
 	if amount > 1.3:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
-	amount = minf(amount, 21.0)
+	amount = minf(amount, 24.0)
+	hit.weight = _weight[arm]
 	_loaded[arm] = false
 	if _weight[arm] > 0.2:
 		hit.defender.receive_shock(hit.target, hit.impulse * 0.8 * _weight[arm])
@@ -205,7 +217,7 @@ func _on_hit(hit: HitEvent) -> void:
 		hit.defender.receive_shock(Seg.HEAD, 6.0)
 	health[victim] = maxf(health[victim] - amount, 0.0)
 	round_damage[attacker] += amount
-	drew_blood.emit(hit, victim, clampf(amount / 9.0, 0.0, 1.0), _hands(attacker)[2])
+	drew_blood.emit(hit, victim, clampf(amount / 8.0, 0.0, 1.0), _hands(attacker)[2])
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
 		hit.defender.knocked_out = true

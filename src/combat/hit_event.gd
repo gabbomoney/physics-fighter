@@ -13,6 +13,7 @@ var slip_speed := 0.0          ## Tangential speed: high = grazing hit.
 var impulse := 0.0             ## Total impulse exchanged (N·s).
 var peak_force := 0.0          ## Largest per-tick force (N).
 var blocked := false           ## Stopped by the defender's arms.
+var weight := 0.0              ## Wind-up behind the punch, 0..1 (set by the rules).
 var age := 0.0
 
 

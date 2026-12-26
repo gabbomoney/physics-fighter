@@ -1,339 +1,281 @@
 class_name ArmController
 extends RefCounted
-## Real-time free arm control. Turns the player's continuous drag into a moving
-## hand target; IK converts it to joint targets that the arm muscles chase.
-## There are no punches here: speed, path and power are whatever the player draws.
+## Hands that go where they are told.
+##
+## A command is a displacement of the fist from its resting place, in metres on the
+## fighting plane: that is all a finger, a mouse or the computer ever sends. The fist is
+## pulled to that point by a real, limited force acting between it and the chest (a
+## linear drive solved inside the physics engine). Shoulder and elbow only follow, so no
+## position is harder to reach than another, and the reaction moves the body for free.
 
 const Seg := BodyProfile.Seg
-## Neutral hand position relative to its shoulder, fighter axes (forward, up, inward).
-const NEUTRAL: Array[Vector3] = [Vector3(0.33, 0.07, 0.05), Vector3(0.25, 0.08, 0.02)]
-const GUARD: Array[Vector3] = [Vector3(0.27, 0.24, 0.12), Vector3(0.23, 0.25, 0.16)]
-const FOLLOW_TIME := 0.20             ## A released strike keeps going this long.
-const PERCEPTION := 0.42             ## Delay (s) with which the aim follows the opponent.
-const LEAD := 0.045                   ## Seconds the arm aims ahead to cancel its own lag.
-const RETURN_TIME := 0.11             ## Time constant for relaxing back to neutral.
+## Resting and guarding fists, from the pelvis: forward, up, right. [left, right]
+const REST: Array[Vector3] = [Vector3(0.33, 0.57, -0.10), Vector3(0.21, 0.60, 0.13)]
+const GUARD: Array[Vector3] = [Vector3(0.27, 0.72, -0.06), Vector3(0.21, 0.73, 0.05)]
+## Where an open hand travels when it is beside or behind the body.
+const BESIDE := 0.31
+const PERCEPTION := 0.42              ## Delay (s) with which a dodging opponent is seen.
+
+# Drive: stiffness N/m, damping N·s/m, force ceiling N.
+const DRIVEN := Vector3(7000.0, 250.0, 950.0)
+const GUARDING := Vector3(4200.0, 190.0, 700.0)
+const RESTING := Vector3(1500.0, 95.0, 230.0)
 
 var rig: RagdollRig
-## Computer fighters aim for the opponent. A human never does: the fist goes exactly
-## where the finger leads, height and reach included.
-var assisted := false
-var vigor := 1.0                      ## 0..1 freshness: tired arms are slower and weaker.
-var offset: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]       ## Filtered (forward, up).
-var hand_target: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  ## World target.
-var extension: Array[float] = [0.0, 0.0]                        ## 0 retracted .. 1 full reach.
-var effort: Array[float] = [0.0, 0.0]                           ## 0 relaxed .. 1 driven.
-var _local: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]       ## Target in shoulder space.
-var _local_vel: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _flare: Array[float] = [0.0, 0.0]                           ## Outward swing from winding up.
-## Small idle motion of relaxed hands (metres), set by the fighter.
+var vigor := 1.0                      ## 0..1 freshness. Costs power, never freedom.
 var sway: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-# --- Hand guided by a person. Everything is measured from the pelvis, not from the
-# shoulder: the torso turns and leans during a punch and would drag the fist along.
-var _held: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]        ## Hand target from the pelvis.
-var _anchor: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]      ## Where the hand was at the press.
-var _linger: Array[float] = [0.0, 0.0]                          ## Stays put briefly after release.
-## 0..1: how far back the hand was pulled before letting go. Loading is what makes a
-## punch heavy; quick pokes stay weak.
-var load: Array[float] = [0.0, 0.0]
-var _launch: Array[float] = [0.0, 0.0]                          ## 0..1: the loaded punch is on its way.
-var _from_back: Array[bool] = [false, false]                    ## This press has loaded a punch.
-var _fresh: Array[bool] = [true, true]
-var _guard := 0.0
-var thrust: Array[float] = [0.0, 0.0]                           ## 0..1: a strike is going forward.
+## How far the torso's own dodge or lean carries the hands along (facing axes).
+var carry := Vector3.ZERO
+
+# --- Outputs -----------------------------------------------------------------------
+var offset: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]       ## Commanded displacement (forward, up).
+var hand_target: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]  ## World point being chased.
+var extension: Array[float] = [0.0, 0.0]                        ## 0 at rest .. 1 stretched forward.
+var retraction: Array[float] = [0.0, 0.0]                       ## 0 at rest .. 1 pulled fully back.
+var effort: Array[float] = [0.0, 0.0]                           ## 0 idle .. 1 commanded.
+var thrust: Array[float] = [0.0, 0.0]                           ## 0..1: the fist is flying at the opponent.
+var load: Array[float] = [0.0, 0.0]                             ## 0..1: wind-up behind the current punch.
+
+## Ground (m) the body gives forward: what the finger asks beyond the arm's length, plus
+## the weight of a loaded punch. It moves the feet, never the path of the fist.
+var step_in := 0.0
+
+var _low: Array[float] = [0.0, 0.0]                             ## How low the fist was cocked, fading.
+var _bottom: Array[float] = [0.0, 0.0]                          ## Lowest point of that dip.
+var _commit: Array[float] = [0.0, 0.0]                          ## Body weight sent behind the punch.
+var _over: Array[float] = [0.0, 0.0]                            ## Demand beyond the arm's length (m).
+var _command: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]     ## Filtered target from the pelvis.
+var _velocity: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _start: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]       ## Hand at the moment of the press.
+var _asked: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]       ## Last displacement the finger gave.
+var _finish: Array[float] = [0.0, 0.0]                          ## Time left to complete a flick after lifting (s).
+var _since_press: Array[float] = [9.0, 9.0]
 var _was_active: Array[bool] = [false, false]
-var _press_time: Array[float] = [0.0, 0.0]
-var _follow: Array[float] = [0.0, 0.0]                          ## Remaining follow-through (s).
-var _follow_to: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
-var _peak: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]        ## Recent drag velocity.
-var _commit: Array[float] = [0.0, 0.0]                          ## 0..1: gesture fast enough to be a real strike.
-var _last_offset: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
-var _blocked: Array[float] = [0.0, 0.0]                         ## Arm gone soft after hitting a guard (s).
-var _aim: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _ease: Array[float] = [0.0, 0.0]
+var _spent: Array[float] = [0.0, 0.0]                           ## Drive cut after an impact (s).
+var _spent_force: Array[float] = [1.0, 1.0]
+var _touching: Array[float] = [0.0, 0.0]                        ## Still pressed against the opponent (s).
+var _line_z := 0.0
+var _guard := 0.0
+var _fresh := true
+var _muscles: MuscleController
 
 
 func _init(p_rig: RagdollRig) -> void:
 	rig = p_rig
 
 
+func bind_muscles(m: MuscleController) -> void:
+	_muscles = m
+
+
 func reset() -> void:
 	for side in 2:
 		offset[side] = Vector2.ZERO
-		_local[side] = mirror(NEUTRAL[side], side)
-		_local_vel[side] = Vector3.ZERO
-		_flare[side] = 0.0
 		extension[side] = 0.0
+		retraction[side] = 0.0
 		effort[side] = 0.0
 		thrust[side] = 0.0
-		_follow[side] = 0.0
-		_aim[side] = Vector3.ZERO
+		load[side] = 0.0
+		_velocity[side] = Vector3.ZERO
+		_since_press[side] = 9.0
 		_was_active[side] = false
-		_peak[side] = Vector2.ZERO
-		_fresh[side] = true
-		_linger[side] = 0.0
+		_spent[side] = 0.0
+		_touching[side] = 0.0
+		_low[side] = 0.0
+		_commit[side] = 0.0
+		_over[side] = 0.0
+		_finish[side] = 0.0
+	step_in = 0.0
 	_guard = 0.0
+	_fresh = true
 
 
-static func mirror(v: Vector3, side: int) -> Vector3:
-	# "inward" is +Z for the left arm and -Z for the right arm.
-	return Vector3(v.x, v.y, v.z if side == 0 else -v.z)
-
-
-## aim: world point on the opponent used only for depth alignment.
-func update(dt: float, intent: FighterIntent, facing: Basis, foe: RagdollRig, foe_evading := false) -> void:
-	var facing_sign := signf(facing.x.x) if absf(facing.x.x) > 0.01 else 1.0
-	_guard = move_toward(_guard, 1.0 if intent.guard else 0.0, dt / 0.12)
-	var reach := rig.profile.arm_length() * Tuning.arm_reach
-	if not assisted:
-		for side in 2:
-			_guide(side, dt, intent, facing, facing_sign, foe, foe_evading, reach)
-		return
-	for side in 2:
-		var active := intent.arm_active[side]
-		_track_release(side, active, intent, facing_sign, dt)
-		if _blocked[side] > 0.0:
-			offset[side] = offset[side].lerp(Vector2(-0.05, 0.0), 1.0 - exp(-dt / 0.05))
-		elif active:
-			var raw := Vector2(intent.arm_offset[side].x * facing_sign, intent.arm_offset[side].y)
-			var a := 1.0 if Tuning.arm_smoothing < 0.001 else 1.0 - exp(-dt / Tuning.arm_smoothing)
-			offset[side] = offset[side].lerp(raw, a)
-		elif _follow[side] > 0.0:
-			# Continue the gesture the player started; it still is their direction.
-			offset[side] = offset[side].move_toward(_follow_to[side], Tuning.arm_speed * dt)
-		else:
-			offset[side] = offset[side].lerp(Vector2.ZERO, 1.0 - exp(-dt / RETURN_TIME))
-		var driven := active or _follow[side] > 0.0
-		effort[side] = move_toward(effort[side], 1.0 if driven else 0.0, dt / (0.04 if driven else 0.3))
-		thrust[side] = effort[side] * smoothstep(0.08, 0.22, offset[side].x)
-
-		var guard_here := _guard * (1.0 - effort[side])
-		var goal := mirror(NEUTRAL[side], side).lerp(mirror(GUARD[side], side), guard_here)
-		goal += sway[side] * (1.0 - effort[side]) * (1.0 - 0.6 * _guard)
-		goal.x += offset[side].x
-		goal.y += offset[side].y
-
-		# Pulling the arm back opens it outward; the flare then decays with a short
-		# lag, so a strike launched from a wind-up curves around like a hook.
-		var windup := clampf(-offset[side].x / 0.30, 0.0, 1.0)
-		load[side] = maxf(windup, load[side] - dt * 1.6)
-		var flare_goal := windup * 0.15
-		var flare_time := 0.06 if flare_goal > _flare[side] else 0.07
-		_flare[side] = lerpf(_flare[side], flare_goal, 1.0 - exp(-dt / flare_time))
-		var outward := -1.0 if side == 0 else 1.0
-		goal.z += outward * _flare[side]
-
-		# Aim assist: an extending hand lines up with the opponent in depth and is drawn
-		# to the height of the closest target, head or torso. The opponent is perceived
-		# with a human delay, so a dodge really makes the strike miss.
-		var shoulder := rig.joint_position(Seg.UPPER_ARM_L + side * 3)
-		if foe:
-			var rising := (offset[side].y - _last_offset[side].y) / dt
-			var wanted := _pick_target(foe, shoulder.y + goal.y + clampf(rising * 0.12, -0.5, 0.5))
-			if _aim[side] == Vector3.ZERO:
-				_aim[side] = wanted
-			_aim[side].x = wanted.x
-			# A still opponent is tracked closely; one that is dodging is seen late.
-			_aim[side] = _aim[side].lerp(wanted, 1.0 - exp(-dt / (PERCEPTION if foe_evading else 0.05)))
-			var to_aim := facing.transposed() * (_aim[side] - shoulder)
-			var align := smoothstep(0.05, 0.25, offset[side].x)
-			goal.z = lerpf(goal.z, clampf(to_aim.z, -0.35, 0.35) + outward * _flare[side], align * Tuning.depth_assist)
-			if absf(to_aim.y - goal.y) < 0.45:
-				# Punch *through* the centre of the target: a point beyond it on the same
-				# line, so running out of reach shortens the arm without bending its path.
-				# How far it is thrown depends on the gesture: slow drags stay slow.
-				var drive := smoothstep(1.2, 3.0, (offset[side].x - _last_offset[side].x) / dt)
-				_commit[side] = 1.0 if _follow[side] > 0.0 else maxf(drive, _commit[side] - dt * 3.0)
-				var length := lerpf(goal.length(), maxf(to_aim.length() + 0.08, goal.length()), _commit[side])
-				var through := to_aim.normalized() * length
-				through.z += outward * _flare[side] * 0.4
-				goal = goal.lerp(through, align * Tuning.aim_assist)
-
-		_last_offset[side] = offset[side]
-		goal = _constrain(goal, reach)
-		var before := _local[side]
-		_local[side] = before.move_toward(goal, Tuning.arm_speed * rig.profile.quickness * lerpf(0.5, 1.0, vigor) * dt)
-		var v := (_local[side] - before) / dt
-		_local_vel[side] = _local_vel[side].lerp(v, 0.5)
-		extension[side] = clampf((_local[side].length() - 0.30) / (reach - 0.30), 0.0, 1.0)
-
-		# Springs lag behind a moving target; aiming slightly ahead cancels it.
-		var lead := (_local_vel[side] * 0.035).limit_length(0.16)
-		hand_target[side] = shoulder + facing * _local[side]
-		_drive(side, shoulder, shoulder + facing * _constrain(_local[side] + lead, reach), facing)
-
-
-## One finger, one hand: from the moment of the press the fist repeats the finger's
-## movement on screen, distance for distance. No target, no lunge, no completion.
-func _guide(side: int, dt: float, intent: FighterIntent, facing: Basis, facing_sign: float, foe: RagdollRig,
-		foe_evading: bool, reach: float) -> void:
+func update(dt: float, intent: FighterIntent, facing: Basis, foe: RagdollRig, foe_evading: bool) -> void:
 	var to_local := facing.transposed()
 	var root := rig.pos[Seg.PELVIS]
+	var facing_sign := signf(facing.x.x) if absf(facing.x.x) > 0.01 else 1.0
+	var size := rig.profile.scale
+	_guard = move_toward(_guard, 1.0 if intent.guard else 0.0, dt / 0.10)
+	if foe:
+		var seen := clampf((to_local * (foe.pos[Seg.HEAD] - root)).z, -0.30, 0.30)
+		_line_z = lerpf(_line_z, seen, 1.0 - exp(-dt / (PERCEPTION if foe_evading else 0.05)))
+	else:
+		_line_z = 0.0
+	for side in 2:
+		_update_hand(side, dt, intent, facing, to_local, root, facing_sign, size)
+	step_in = minf(maxf(_over[0] + 0.24 * _commit[0], _over[1] + 0.24 * _commit[1]), 0.42) * size
+	_fresh = false
+
+
+func _update_hand(side: int, dt: float, intent: FighterIntent, facing: Basis, to_local: Basis, root: Vector3,
+		facing_sign: float, size: float) -> void:
+	var hand := Seg.HAND_L + side * 3
+	var outward := -1.0 if side == 0 else 1.0
+	var active := intent.arm_active[side]
+	var fist := to_local * (rig.pos[hand] - root)
+	if active:
+		_asked[side] = Vector2(intent.arm_offset[side].x * facing_sign, intent.arm_offset[side].y)
+		_finish[side] = 0.13 if _commit[side] < 0.5 else 0.20
+	elif _finish[side] > 0.0:
+		# A thumb flicks and lifts at once: the fist still arrives where the finger got to.
+		_finish[side] -= dt
+		var there := REST[side].x * size + _asked[side].x
+		active = _asked[side].x > 0.12 and (fist.x < there - 0.05 or _commit[side] >= 0.5) and _touching[side] <= 0.0
+		if not active:
+			_finish[side] = 0.0
+	if active and not _was_active[side]:
+		_since_press[side] = 0.0
+		_start[side] = fist
+	_was_active[side] = active
+	_since_press[side] += dt
+	effort[side] = move_toward(effort[side], 1.0 if active else 0.0, dt / (0.025 if active else 0.20))
+
+	# --- Where should the fist be? ------------------------------------------------------
+	var rest := REST[side] * size + carry
+	var goal := rest.lerp(GUARD[side] * size + carry, _guard) + sway[side] * (1.0 - 0.6 * _guard)
+	var top_speed := lerpf(5.0, 9.0, _guard)
+	if active:
+		offset[side] = _asked[side]
+		var y := offset[side].y
+		# Above the head there is nobody to hit; an uppercut ends at the forehead.
+		var top := lerpf(0.20, 0.06, _low[side])
+		if y > top:
+			y = top + 0.14 * (1.0 - exp(-(y - top) / 0.14))
+		_low[side] = maxf(clampf((-y - 0.08) / 0.24, 0.0, 1.0), _low[side] - dt * 1.6)
+		_bottom[side] = minf(y, _bottom[side]) if _low[side] > 0.0 else y
+		# An uppercut travels on an arc: the hips push the rising fist forward.
+		var arc := 0.34 * _low[side] * smoothstep(0.03, 0.17, y - _bottom[side]) * smoothstep(-0.25, 0.0, offset[side].x)
+		goal = rest + Vector3(offset[side].x + arc, y, 0.0)
+		_over[side] = clampf(goal.x / size - 0.62, 0.0, 0.34)
+		goal.z = _depth(goal, rest.z, outward, size)
+		# If the hand was elsewhere when the finger came down, slide into place.
+		goal = _start[side].lerp(goal, smoothstep(0.0, 0.08, _since_press[side]))
+		top_speed = Tuning.arm_speed * rig.profile.quickness * lerpf(0.86, 1.0, vigor)
+	else:
+		offset[side] = offset[side].lerp(Vector2.ZERO, 1.0 - exp(-dt / 0.12))
+		_over[side] = 0.0
+		_low[side] = 0.0
 	var shoulder := rig.joint_position(Seg.UPPER_ARM_L + side * 3)
 	var from_root := to_local * (shoulder - root)
-	var outward := -1.0 if side == 0 else 1.0
-	var active := intent.arm_active[side] and _blocked[side] <= 0.0
-	if active and not _was_active[side]:
-		_anchor[side] = to_local * (rig.pos[Seg.HAND_L + side * 3] - root)
-		_held[side] = _anchor[side]
-		_from_back[side] = false
-		load[side] = 0.0
-		_last_offset[side] = Vector2.ZERO
-		_launch[side] = 0.0
-		offset[side] = Vector2.ZERO
-	_was_active[side] = active
-	_linger[side] = 0.09 if active else maxf(_linger[side] - dt, 0.0)
-	var driven := active or _linger[side] > 0.0
-	effort[side] = move_toward(effort[side], 1.0 if driven else 0.0, dt / (0.03 if driven else 0.25))
+	goal = from_root + _within_reach(goal - from_root, rig.profile.arm_length() * Tuning.arm_reach)
 
-	var goal := _held[side]
-	var speed := Tuning.arm_speed * 0.88 * rig.profile.quickness * lerpf(0.72, 1.0, vigor)
-	if active:
-		var raw := Vector2(intent.arm_offset[side].x * facing_sign, intent.arm_offset[side].y)
-		offset[side] = raw if Tuning.arm_smoothing < 0.001 else offset[side].lerp(raw, 1.0 - exp(-dt / Tuning.arm_smoothing))
-		goal = _anchor[side] + Vector3(offset[side].x, offset[side].y, 0.0)
-		var rate := (offset[side].x - _last_offset[side].x) / dt
-		load[side] = maxf(clampf((-offset[side].x - 0.04) / 0.36, 0.0, 1.0), load[side] - dt * 1.6)
-		_last_offset[side] = offset[side]
-		_launch[side] = move_toward(_launch[side], 1.0, dt / 0.03) if rate > 1.6 else move_toward(_launch[side], 0.0, dt / 0.12)
-		# Depth is invisible on a flat screen, so only depth is looked after: in line
-		# with the opponent when reaching out, beside the ribs when pulled back.
-		if foe:
-			if _aim[side] == Vector3.ZERO:
-				_aim[side] = foe.pos[Seg.HEAD]
-			_aim[side] = _aim[side].lerp(foe.pos[Seg.HEAD], 1.0 - exp(-dt / (PERCEPTION if foe_evading else 0.06)))
-			var line := clampf((to_local * (_aim[side] - root)).z, -0.35, 0.35)
-			# A punch let go from a wind-up starts coming back in line earlier.
-			_from_back[side] = _from_back[side] or offset[side].x < -0.07
-			var in_line := smoothstep(0.0, 0.17, offset[side].x)
-			if _from_back[side]:
-				in_line = maxf(smoothstep(-0.10, 0.08, offset[side].x), _launch[side] * smoothstep(-0.42, -0.12, offset[side].x))
-			goal.z = lerpf(goal.z, line, in_line * Tuning.depth_assist)
-		goal = from_root + _swing_open(_constrain_free(goal - from_root, reach), outward, _launch[side])
-	elif not driven:
-		var rest := mirror(NEUTRAL[side], side).lerp(mirror(GUARD[side], side), _guard)
-		rest += sway[side] * (1.0 - effort[side]) * (1.0 - 0.6 * _guard)
-		goal = from_root + rest
-		offset[side] = offset[side].lerp(Vector2.ZERO, 1.0 - exp(-dt / RETURN_TIME))
-		speed = lerpf(4.5, 9.0, _guard)
-	if _fresh[side]:
-		_fresh[side] = false
-		_held[side] = goal
-	var before := _held[side]
-	_held[side] = before.move_toward(goal, speed * dt)
-	_local_vel[side] = _local_vel[side].lerp((_held[side] - before) / dt, 0.6)
-	_local[side] = _held[side] - from_root
-	extension[side] = clampf((_local[side].length() - 0.30) / (reach - 0.30), 0.0, 1.0)
-	# A strike is a fist that is really moving forward, whatever the finger drew.
-	var forward := (to_local * (rig.vel[Seg.HAND_L + side * 3] - rig.vel[Seg.PELVIS])).x
-	thrust[side] = maxf(effort[side] * smoothstep(1.2, 2.6, forward), thrust[side] - dt * 8.0)
-	hand_target[side] = shoulder + facing * _local[side]
-	var lead := (_local_vel[side] * LEAD).limit_length(0.20)
-	_drive(side, shoulder, shoulder + facing * _constrain(_local[side] + lead, reach), facing)
+	if _fresh:
+		_command[side] = goal
+	var before := _command[side]
+	var smooth := before.lerp(goal, 1.0 - exp(-dt / maxf(Tuning.arm_smoothing, 0.001)))
+	_command[side] = before.move_toward(smooth, top_speed * dt)
+	_velocity[side] = _velocity[side].lerp((_command[side] - before) / dt, 0.55)
+	hand_target[side] = root + facing * _command[side]
+
+	_describe(side, dt, to_local, size)
+	_pull(side, dt, facing, root)
+	_shape_arm(side, facing, shoulder, outward)
+
+
+## Depth is the one thing a finger cannot draw. In front of the body the fist closes on
+## the opponent's line; beside or behind it passes outside the ribs.
+func _depth(p: Vector3, rest_z: float, outward: float, size: float) -> float:
+	var x := (p.x - carry.x) / size
+	var ahead := lerpf(rest_z, _line_z, smoothstep(0.17, 0.36, x) * Tuning.depth_assist)
+	var in_front := smoothstep(-0.04, 0.17, x)
+	return lerpf(outward * BESIDE * size, ahead, in_front)
+
+
+## Height is kept as asked; only distance gives way when the arm is fully stretched.
+func _within_reach(p: Vector3, reach: float) -> Vector3:
+	p.y = clampf(p.y, -reach * 0.97, reach * 0.97)
+	var flat := sqrt(maxf(reach * reach - p.y * p.y, 0.0))
+	p.z = clampf(p.z, -flat, flat)
+	var room := sqrt(maxf(flat * flat - p.z * p.z, 0.0))
+	p.x = clampf(p.x, -room, room)
+	return p
+
+
+## Facts about the hand that the rest of the game reads.
+func _describe(side: int, dt: float, to_local: Basis, size: float) -> void:
+	var hand := Seg.HAND_L + side * 3
+	var moved := (_command[side] - REST[side] * size - carry) / size
+	# The torso answers to what is asked, not to where the fist already is: a rear hand
+	# only gets its reach and speed if hips and shoulder leave together with it.
+	var asked := offset[side].x if effort[side] > 0.0 else 0.0
+	extension[side] = clampf(maxf(moved.x, asked) / 0.42, 0.0, 1.0)
+	retraction[side] = clampf(-moved.x / 0.50, 0.0, 1.0)
+	var v := to_local * (rig.vel[hand] - rig.vel[Seg.PELVIS])
+	# Straight, hook or uppercut: what counts is a fast fist in front of the body.
+	var speed := maxf(v.x, v.y * 0.95) if _command[side].x > 0.12 * size else v.x
+	thrust[side] = maxf(effort[side] * smoothstep(2.2, 4.0, speed), thrust[side] - dt * 9.0)
+	var wound := clampf(maxf(-moved.x / 0.42, -moved.y / 0.48), 0.0, 1.0) * effort[side]
+	load[side] = maxf(wound, load[side] - dt * 1.4)
+	var launched := _velocity[side].x + 0.7 * maxf(_velocity[side].y, 0.0)
+	if effort[side] < 0.5 or launched < -1.0 or offset[side].x < 0.22 and load[side] < 0.25 and _low[side] < 0.1:
+		_commit[side] = 0.0
+	elif launched > 3.0:
+		_commit[side] = maxf(_commit[side], maxf(load[side], 0.40) + 0.6 * _low[side])
+
+
+func _pull(side: int, dt: float, facing: Basis, root: Vector3) -> void:
+	_spent[side] = maxf(_spent[side] - dt, 0.0)
+	_touching[side] = maxf(_touching[side] - dt, 0.0)
+	var drive := RESTING.lerp(GUARDING, _guard).lerp(DRIVEN, effort[side])
+	var force := drive.z * rig.profile.strength
+	if _touching[side] > 0.0:
+		force = minf(force, 300.0)       # Leaning on somebody is not hitting him.
+	if _spent[side] > 0.0:
+		force = minf(force, _spent_force[side])
+	var tone := _muscles.tone[MuscleController.Group.ARM_L + side]
+	force *= tone * Tuning.arm_strength
+	# A limb caught in an impossible pose must give in, not stretch.
+	var a := Seg.UPPER_ARM_L + side * 3
+	var strain := 0.0
+	for seg: int in [a, a + 1, a + 2]:
+		strain = maxf(strain, rig.joint_position(seg).distance_to(rig.joint_position_from_parent(seg)))
+	force *= 1.0 - 0.95 * smoothstep(0.012, 0.040, strain)
+	# The drive resists motion relative to the chest, which turns, leans and gets hit.
+	# Aiming ahead by exactly that lag makes the fist ride on the command: no trailing,
+	# and a twisting torso does not drag the hand off its line.
+	var point := root + facing * _command[side]
+	var wanted_vel := facing * _velocity[side] + rig.vel[Seg.PELVIS]
+	var chest_vel := rig.vel[Seg.CHEST] + rig.ang[Seg.CHEST].cross(point - rig.pos[Seg.CHEST])
+	var world := point + wanted_vel * dt + (wanted_vel - chest_vel).limit_length(16.0) * (drive.y / drive.x)
+	rig.pull_hand(side, world, drive.x, drive.y, force)
+
+
+## Joint springs no longer place the hand: they only keep the elbow where a boxer's
+## elbow would be, given where the fist really is.
+func _shape_arm(side: int, facing: Basis, shoulder: Vector3, outward: float) -> void:
+	var p := rig.profile
+	var a := Seg.UPPER_ARM_L + side * 3
+	var fist := rig.pos[a + 2]
+	var local := facing.transposed() * (fist - shoulder)
+	# Low for straights and uppercuts, lifted and open for hooks and high hands.
+	var open := smoothstep(0.02, 0.24, local.z * outward)
+	var lift := clampf(0.75 * open * smoothstep(-0.25, 0.05, local.y) + 0.6 * smoothstep(0.05, 0.35, local.y), 0.0, 0.95)
+	var pole := facing * Vector3(-0.45, -1.0 + lift, outward * (0.30 + lift)).normalized()
+	var bones := LimbIK.solve(shoulder, fist, p.upper_arm * p.scale, (p.forearm + p.hand) * p.scale, pole, 1.0)
+	_muscles.aim_world(a, bones[0])
+	_muscles.aim_relative(a + 1, bones[0], bones[1])
+	_muscles.target[a + 2] = Quaternion.IDENTITY
+	_muscles.arm_boost[side] = lerpf(0.8, 0.45, effort[side])
+	_muscles.arm_damping[side] = lerpf(0.8, 0.22, effort[side])
+
+
+## 0..1: how low this fist was cocked a moment ago (an uppercut when it rises).
+func dip(side: int) -> float:
+	return _low[side]
 
 
 func is_guarding(side: int) -> bool:
 	return _guard > 0.6 and effort[side] < 0.5
 
 
-## A strike stopped by a guard loses its drive instead of ploughing through.
-func on_blocked(side: int) -> void:
-	_blocked[side] = 0.22
-	_follow[side] = 0.0
+func guard_amount() -> float:
+	return _guard
 
 
-## Completes a quick flick in the direction it was drawn. Without this, lifting the
-## finger right after a fast gesture would pull the arm back before it extends.
-func _track_release(side: int, active: bool, intent: FighterIntent, facing_sign: float, dt: float) -> void:
-	_follow[side] = maxf(_follow[side] - dt, 0.0)
-	var raw := Vector2(intent.arm_offset[side].x * facing_sign, intent.arm_offset[side].y)
-	if active:
-		if not _was_active[side]:
-			_press_time[side] = 0.0
-			_peak[side] = Vector2.ZERO
-			_follow[side] = 0.0
-		_press_time[side] += dt
-		var v := (raw - offset[side]) / maxf(Tuning.arm_smoothing + dt, 0.005)
-		_peak[side] = v if v.length() > _peak[side].length() else _peak[side].lerp(Vector2.ZERO, 1.0 - exp(-dt / 0.07))
-	elif _was_active[side]:
-		# Only a gesture throws a punch; a bare click or tap does nothing.
-		if _peak[side].x > 0.9 and raw.x > -0.05:
-			var dir := (_peak[side].normalized() + raw.normalized()).normalized()
-			_follow_to[side] = raw + dir * maxf(0.50 - raw.length(), 0.0)
-			_follow[side] = FOLLOW_TIME
-	_was_active[side] = active
-
-
-static func _pick_target(foe: RagdollRig, height: float) -> Vector3:
-	var head := foe.pos[Seg.HEAD]
-	var chest := foe.pos[Seg.CHEST].lerp(foe.pos[Seg.ABDOMEN], 0.4)
-	# The head is the default; the body has to be asked for with a downward gesture.
-	return chest if height < lerpf(chest.y, head.y, 0.22) else head
-
-
-## Reach limit for a hand-guided arm: keeps the height the player asked for and
-## shortens the distance instead, so the fist never drifts from the finger's line.
-func _constrain_free(p: Vector3, reach: float) -> Vector3:
-	p.y = clampf(p.y, -reach * 0.92, reach * 0.92)
-	var flat := sqrt(maxf(reach * reach - p.y * p.y, 0.01))
-	# Depth is kept as well, or a fully stretched punch would slide off to one side.
-	p.z = clampf(p.z, -flat * 0.75, flat * 0.75)
-	p.x = minf(p.x, sqrt(maxf(flat * flat - p.z * p.z, 0.01)))
-	return _constrain(p, reach)
-
-
-## Loading a punch. A hand cannot travel straight back through its own shoulder: the
-## elbow would not know which way to fold. It swings around it instead, opening to the
-## side like a real wind-up. Forward position and height, what the player sees, are kept.
-func _swing_open(p: Vector3, outward: float, launch: float) -> Vector3:
-	p.x = maxf(p.x, -0.29)
-	var radius := lerpf(0.28, 0.37, smoothstep(0.05, -0.29, p.x)) * rig.profile.scale * lerpf(1.0, 0.62, launch)
-	var free := smoothstep(0.30, 0.08, p.x)      # Nothing changes in front of the body.
-	var flat := Vector2(p.x, p.y).length()
-	var side := sqrt(maxf(radius * radius - flat * flat, 0.0))
-	p.z = lerpf(p.z, outward * maxf(p.z * outward, side), free)
-	return p
-
-
-## Keeps the target in the region a real arm can occupy.
-func _constrain(p: Vector3, reach: float) -> Vector3:
-	p.x = maxf(p.x, -0.22 if assisted else -0.40)
-	var length := p.length()
-	if length > reach:
-		return p * (reach / length)
-	if length < 0.17:
-		return (p + Vector3(0.001, 0, 0)).normalized() * 0.17
-	return p
-
-
-func _drive(side: int, shoulder: Vector3, target: Vector3, facing: Basis) -> void:
-	var p := rig.profile
-	var a := Seg.UPPER_ARM_L + side * 3
-	var outward := -1.0 if side == 0 else 1.0
-	# Elbow hangs down for straight strikes and lifts sideways when the arm is flared
-	# or the hand is above the shoulder.
-	var lift := clampf(_flare[side] * 3.5 + maxf(_local[side].y - 0.05, 0.0) * 0.6, 0.0, 0.9)
-	var pole := facing * Vector3(-0.35, -1.0 + lift, outward * (0.35 + lift)).normalized()
-	var bones := LimbIK.solve(shoulder, target, p.upper_arm * p.scale, (p.forearm + p.hand) * p.scale, pole, 1.0)
-	_muscles.aim_world(a, bones[0], 0.035)
-	_muscles.aim_relative(a + 1, bones[0], bones[1])
-	_muscles.target[a + 2] = Quaternion.IDENTITY
-	# In the ballistic phase of a strike the antagonist muscles let go, otherwise the
-	# arm would brake itself just before contact.
-	var speed := _local_vel[side].length()
-	# A guided arm keeps most of its damping: precision matters more than snap.
-	var ease_goal := effort[side] * smoothstep(2.0, 6.0, speed) * (1.0 if assisted else 0.2)
-	_ease[side] = maxf(ease_goal, _ease[side] - 0.09)
-	_muscles.arm_ease[side] = _ease[side]
-	_blocked[side] = maxf(_blocked[side] - 1.0 / Engine.physics_ticks_per_second, 0.0)
-	_muscles.arm_boost[side] = maxf(lerpf(1.0, 1.25 if assisted else 2.1, effort[side]), lerpf(1.0, 2.2, _guard * (1.0 - effort[side])))
-	_muscles.arm_damping[side] = 1.0 if assisted else lerpf(1.0, 1.25, effort[side])
-	_muscles.arm_boost[side] *= rig.profile.quickness * lerpf(0.55 if assisted else 0.8, 1.0, vigor)
-	if _blocked[side] > 0.0:
-		_muscles.arm_boost[side] = 0.3
-
-
-var _muscles: MuscleController
-
-
-func bind_muscles(m: MuscleController) -> void:
-	_muscles = m
+## The fist met something. It loses its drive for an instant, as a real one does, but the
+## command stays alive: control is never taken away.
+func on_contact(side: int, against_guard: bool) -> void:
+	if _touching[side] <= 0.0:
+		_spent[side] = 0.16 if against_guard else 0.09
+		_spent_force[side] = 40.0 if against_guard else 110.0
+	_touching[side] = 0.10

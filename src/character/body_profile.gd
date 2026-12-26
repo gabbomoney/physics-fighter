@@ -151,7 +151,7 @@ func build_joints() -> Array[JointDef]:
 		var centre := Vector3(0.80, -0.45, z * 0.30).normalized()
 		var to_centre := Basis(Quaternion(Vector3.DOWN, centre))
 		j[a] = _joint(Seg.CHEST, Vector3(0, shoulder_y, sz), to_centre * down, down,
-			Vector3(-1.7, -1.7, -2.1), Vector3(1.7, 1.7, 2.1), 460, 21, 175)
+			Vector3(-2.6, -2.3, -2.6), Vector3(2.6, 2.3, 2.6), 460, 21, 175)
 		j[a + 1] = _joint(a, Vector3(0, shoulder_y - upper_arm, sz), hinge, hinge,
 			Vector3(0.03, 0, 0), Vector3(2.55, 0, 0), 280, 9, 125)
 		j[a + 2] = _joint(a + 1, Vector3(0, shoulder_y - upper_arm - forearm, sz), down, down,

@@ -9,6 +9,10 @@ const SOLE_HALF := Vector2(0.115, 0.042)  ## Usable half extents of the sole (fo
 var profile: BodyProfile
 var bodies: Array[RigidBody3D] = []
 var joints: Array[RID] = []
+var hand_drives: Array[RID] = []        ## Chest-to-fist linear drives, [left, right].
+var _drive_sent: Array[Vector3] = [Vector3(-1, -1, -1), Vector3(-1, -1, -1)]
+var _arms_solid := true
+var _foe_arms := 0
 var segments: Array[BodyProfile.SegmentDef] = []
 var joint_defs: Array[BodyProfile.JointDef] = []
 
@@ -43,7 +47,8 @@ func build(p_profile: BodyProfile, team: int) -> void:
 	rot.resize(Seg.COUNT)
 	var own_body := 1 << (1 + team * 2)
 	var own_arms := 1 << (2 + team * 2)
-	var foe := (1 << (3 - team * 2)) | (1 << (4 - team * 2))
+	var foe_body := 1 << (3 - team * 2)
+	_foe_arms = 1 << (4 - team * 2)
 	var skin := PhysicsMaterial.new()
 	skin.friction = 0.35
 	skin.bounce = 0.0
@@ -63,16 +68,17 @@ func build(p_profile: BodyProfile, team: int) -> void:
 		# Forearms and hands collide with their own torso. Masks MUST be symmetric:
 		# with a one-sided mask the engine gives the other body infinite mass, which
 		# silently creates momentum (this once made the fighter drift sideways).
-		var arm := is_striker(i)
+		var striker := is_striker(i)
+		var arm := i >= Seg.UPPER_ARM_L and i <= Seg.HAND_R
 		body.collision_layer = own_arms if arm else own_body
-		body.collision_mask = 1 | foe | (own_body if arm else own_arms)
+		body.collision_mask = 1 | foe_body | _foe_arms | (own_body if arm else own_arms)
 		var shape := CollisionShape3D.new()
 		shape.shape = segments[i].shape
 		body.add_child(shape)
-		if arm or is_foot(i):
+		if striker or is_foot(i):
 			body.contact_monitor = true
 			body.max_contacts_reported = 6
-		if arm or is_foot(i):   # Fast fists, and feet pressed hard into the floor.
+		if striker or is_foot(i):   # Fast fists, and feet pressed hard into the floor.
 			body.continuous_cd = true
 		body.set_meta(&"segment", i)
 		body.position = segments[i].center
@@ -82,7 +88,13 @@ func build(p_profile: BodyProfile, team: int) -> void:
 		var a := Seg.UPPER_ARM_L + side * 3
 		bodies[a].add_collision_exception_with(bodies[a + 1])
 		bodies[a].add_collision_exception_with(bodies[a + 2])
+		# Upper arms never collide with the own torso and legs.
+		for part: int in Seg.COUNT:
+			if part < Seg.UPPER_ARM_L or part > Seg.HAND_R:
+				bodies[a].add_collision_exception_with(bodies[part])
+				bodies[part].add_collision_exception_with(bodies[a])
 	_build_joints()
+	_build_hand_drives()
 	refresh_mass()
 
 
@@ -95,9 +107,7 @@ func set_arm_self_collision(on: bool) -> void:
 		return
 	_self_collision = on
 	for arm: int in [Seg.FOREARM_L, Seg.HAND_L, Seg.FOREARM_R, Seg.HAND_R]:
-		for part: int in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST, Seg.NECK, Seg.HEAD, Seg.THIGH_L, Seg.THIGH_R, Seg.UPPER_ARM_L, Seg.UPPER_ARM_R]:
-			if part == Seg.UPPER_ARM_L and arm <= Seg.HAND_L or part == Seg.UPPER_ARM_R and arm >= Seg.FOREARM_R:
-				continue
+		for part: int in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST, Seg.NECK, Seg.HEAD, Seg.THIGH_L, Seg.THIGH_R]:
 			if on:
 				bodies[arm].remove_collision_exception_with(bodies[part])
 				bodies[part].remove_collision_exception_with(bodies[arm])
@@ -127,7 +137,52 @@ func _build_joints() -> void:
 		joints[i] = j
 
 
+## Linear drive between chest and fist. Unlike angular springs it has no awkward poses.
+func _build_hand_drives() -> void:
+	var server := PhysicsServer3D
+	for side in 2:
+		var j := server.joint_create()
+		server.joint_make_generic_6dof(j, bodies[Seg.CHEST].get_rid(), Transform3D.IDENTITY,
+			bodies[Seg.HAND_L + side * 3].get_rid(), Transform3D.IDENTITY)
+		server.joint_disable_collisions_between_bodies(j, false)
+		for axis in 3:
+			server.generic_6dof_joint_set_flag(j, axis, server.G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT, false)
+			server.generic_6dof_joint_set_flag(j, axis, server.G6DOF_JOINT_FLAG_ENABLE_ANGULAR_LIMIT, false)
+			server.generic_6dof_joint_set_flag(j, axis, server.G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING, true)
+			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_DRIVE_FORCE_LIMIT, 0.0)
+		hand_drives.append(j)
+
+
+## Pulls a fist toward a world point with limited force; the chest takes the reaction.
+func pull_hand(side: int, point: Vector3, stiffness: float, damping: float, force: float) -> void:
+	var server := PhysicsServer3D
+	var j := hand_drives[side]
+	var wanted := Vector3(stiffness, damping, force)
+	if not wanted.is_equal_approx(_drive_sent[side]):
+		_drive_sent[side] = wanted
+		for axis in 3:
+			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_SPRING_STIFFNESS, stiffness)
+			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_SPRING_DAMPING, damping)
+			server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_DRIVE_FORCE_LIMIT, force)
+	var local := rot[Seg.CHEST].transposed() * (point - pos[Seg.CHEST])
+	for axis in 3:
+		server.generic_6dof_joint_set_param(j, axis, server.G6DOF_JOINT_LINEAR_SPRING_EQUILIBRIUM_POINT, local[axis])
+
+
+## Arms of the two fighters only get in each other's way while somebody is guarding.
+## Otherwise tangled limbs would keep stealing the fist from whoever is steering it.
+func set_arms_solid(on: bool) -> void:
+	if on == _arms_solid:
+		return
+	_arms_solid = on
+	for i in range(Seg.UPPER_ARM_L, Seg.HAND_R + 1):
+		bodies[i].collision_mask = bodies[i].collision_mask | _foe_arms if on else bodies[i].collision_mask & ~_foe_arms
+
+
 func _exit_tree() -> void:
+	for j in hand_drives:
+		PhysicsServer3D.free_rid(j)
+	hand_drives.clear()
 	for j in joints:
 		if j.is_valid():
 			PhysicsServer3D.free_rid(j)

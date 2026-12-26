@@ -81,7 +81,7 @@ func apply_gravity() -> void:
 ## Converts pointer motion (canvas pixels) into hand motion. Thumbs draw wide gestures,
 ## so the whole range of the arm is spread over roughly 220 pixels each way.
 func canvas_to_hand_metres(canvas_delta: Vector2) -> Vector2:
-	return canvas_delta * metres_per_pixel * 0.62 * Tuning.arm_sensitivity
+	return canvas_delta * clampf(metres_per_pixel, 0.0031, 0.0037) * 0.76 * Tuning.arm_sensitivity
 
 
 ## Safe area (notch, rounded corners, home bar) in canvas coordinates.

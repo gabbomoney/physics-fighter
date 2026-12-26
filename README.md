@@ -51,7 +51,7 @@ La mano sta dove sta il dito, misurato dal punto in cui hai premuto: a sinistra 
 è distesa, in alto è alta. Nessun aggancio, nessun affondo, nessun colpo completato da solo: per arrivare
 da lontano ci si avvicina col joystick. La sensibilità si regola in Comandi, anche dalla pausa.
 
-Più carichi il pugno da dietro, più fa male (fino a tre volte un colpetto). Ogni pugno vale un colpo solo.
+Più carichi il pugno da dietro, più fa male. Per il montante porta la mano in basso e strappa verso l'alto e avanti. Ogni pugno vale un colpo solo.
 I colpi all'addome tolgono il fiato.
 
 ## Banco di prova per sviluppatori
