@@ -143,5 +143,12 @@ Semplificazioni dichiarate:
 - Regole di fluidità: niente cicli punto per punto durante la partita (il sangue si timbra con `Image.blend_rect`), interfaccia ridisegnata solo quando cambia (`FightHud`, `TouchHud`), scenografia ferma fusa in un pezzo per materiale (`Arena._weld`; ciò che si muove va in `_loose` o `_alive()`).
 - `ONLY_BUILD=1 tools/publish_web.sh` prepara il sito senza pubblicarlo.
 
+## Ruoli del Colosseo
+- `Gladiators.KINDS` / `GIANTS`: 40 ruoli e 10 giganti. `limbs` = quanto vale ogni braccio e gamba, `strong` = la mano su cui conta, `quirk` = l'abitudine che fa il ruolo.
+- `src/game/quirk.gd`: le abitudini (vampiro, attore, dormiglione...). Agiscono solo su vita, fiato, forza e testa di quell'uomo; le regole restano uguali per tutti e due.
+- `src/game/voices.gd`: cosa dicono, per ruolo e momento. Un ruolo nuovo deve avere tutte le voci: lo controlla la prova `roles`.
+- `Story.beaten`: quanti ne ha battuti di ogni ruolo.
+- Calci del computer: `PUNCHES` parte dal ginocchio alto, `_advance_strike` lascia alla gamba il tempo di girare.
+
 ## Corporature
 - `Build.upper` (+1 petto e braccia, -1 gambe), `Build.neck`, `fat` da -0,4 (scheletro) a 1,6. La pancia è nella tabella del busto, più piena all'ombelico.

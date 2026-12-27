@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more",
 ]
 
 var m: Match
@@ -980,10 +980,10 @@ func saves() -> void:
 	check("he starts a slave with nothing", s.rank().name == "Schiavo" and s.run.depth == 0 and s.starts() == [0])
 	var ranks := {}
 	var kinds := {}
-	for k in 40:
+	for k in 50:
 		var foe := s.foe()
 		kinds[foe.title] = true
-		check_quiet(Gladiators.is_giant(k) == (foe.kg > 103 and foe.tall > 1.075))
+		check_quiet(Gladiators.is_giant(k) == Gladiators.GIANTS.any(func(g: Dictionary) -> bool: return g.id == foe.id))
 		var offers := Gladiators.offers(s.run.depth, s.run.seed, s.run.health)
 		check_quiet(offers.size() == 3 and offers[0] != offers[1] and offers[1] != offers[2] and offers[0] != offers[2])
 		check_quiet(s.won(60.0).stat >= 0)
@@ -992,18 +992,18 @@ func saves() -> void:
 		ranks[s.rank().name] = true
 	check("every man is a different one", kinds.size() == Gladiators.KINDS.size() + Gladiators.GIANTS.size(), "%d kinds" % kinds.size())
 	check("every rank is reached", ranks.size() == Gladiators.RANKS.size(), str(ranks.keys()))
-	check("one gift for each man", s.run.gifts.size() <= 40 and not s.run.owed, str(s.run.gifts.size()))
+	check("one gift for each man", s.run.gifts.size() <= 50 and not s.run.owed, str(s.run.gifts.size()))
 	var again := Story.new()
 	again.persist = false
 	again.from_dict(SaveStore.from_code(SaveStore.to_code("story", s.to_dict())).data)
 	check("the run comes back identical", JSON.stringify(again.to_dict()) == JSON.stringify(s.to_dict()))
 	check("the same man is waiting", again.foe().name == s.foe().name and again.foe().title == s.foe().title)
 	var strength: Array = s.stats.duplicate()
-	check("death ends the run, not what was learned", s.died() == 40 and s.run.depth == 0 and s.run.gifts.is_empty() and s.best == 40 and s.stats == strength)
+	check("death ends the run, not what was learned", s.died() == 50 and s.run.depth == 0 and s.run.gifts.is_empty() and s.best == 50 and s.stats == strength)
 	s.begin(15)
-	check("he may start from a door already open", s.run.depth == 15 and s.starts() == range(0, 41, 5) and s.run.gifts.size() == 9)
+	check("he may start from a door already open", s.run.depth == 15 and s.starts() == range(0, 51, 5) and s.run.gifts.size() == 9)
 	s.begin(400)
-	check("but not further", s.run.depth == 40)
+	check("but not further", s.run.depth == 50)
 	again.from_dict({step = 7, stats = [6, 5, 5, 6], wins = 9, owned = ["spada laser", "gladio", "sasso"], worn = {arma = "elmo", elmo = "gladio"}})
 	check("a story of the first version keeps its record", again.best == 7 and again.stats == [6, 5, 5, 6] and again.wins == 9 and again.owned == ["rudis", "gladio", "sasso"] and again.run.depth == 0, str(again.owned))
 	s.look = {hair = 4, skin = 3, bottom_color = 7}
@@ -1953,3 +1953,130 @@ func wits() -> void:
 				clever_ones += int(foe.wits > 0.85)
 				plain += int(foe.wits < 0.68)
 	check("some think, some do not", clever_ones > 20 and plain > 20, "%d and %d" % [clever_ones, plain])
+
+
+## Every role does what it says, and has something to say.
+func roles_more() -> void:
+	await roles([&"thief", &"glass", &"coward", &"mocker", &"monk", &"noble"])
+
+
+func roles(only := [&"vampire", &"fuse", &"sleeper", &"actor", &"medic", &"mirror"]) -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	for kind: Dictionary in Gladiators.KINDS + Gladiators.GIANTS:
+		for moment: String in ["hello", "hurt", "ahead", "won", "lost"]:
+			check_quiet(Voices.line(kind.id, moment) != "")
+		check_quiet((Voices.LINES[kind.id].hello as Array).size() >= 3 and not (kind.has("quirk") and Voices.LINES[kind.id].get("quirk", ["x"]).is_empty()))
+	for quirk: StringName in only:
+		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+		g.persist = false
+		add_child(g)
+		g.story.best = 6
+		g.story.run = {depth = 6, health = 100.0, gifts = [], seed = 0, owed = false}
+		while g.story.foe().get("quirk", &"") != quirk:
+			g.story.run.seed += 1
+		g.colosseum_fight()
+		while g._busy:
+			await ticks(1)
+		g.match_node.router.enabled = false
+		var rules := g.rules
+		var brain := g.match_node.brain
+		var me := g.match_node.player
+		var him := g.match_node.opponent
+		var hit := HitEvent.new()
+		hit.attacker = me
+		hit.defender = him
+		hit.target = Seg.CHEST
+		var label := "%s (%s)" % [g.arena_foe.title, quirk]
+		match quirk:
+			&"vampire":
+				rules.health[1] = 40.0
+				rules.damaged.emit(0, 10.0, hit, false)
+				check(label + " heals on what he takes", rules.health[1] > 44.0 and rules.health[1] < 48.0, "%.1f" % rules.health[1])
+			&"thief":
+				rules.stamina = [0.8, 0.5]
+				rules.damaged.emit(0, 5.0, hit, false)
+				check(label + " walks away with the breath", rules.stamina[0] < 0.70 and rules.stamina[1] > 0.6, str(rules.stamina))
+			&"glass":
+				check(label + " has half a life and twice the hand", rules.health[1] == 48.0 and g.quirk._base > 1.0)
+			&"fuse":
+				await secs(0.1)
+				var calm := rules.damage_scale[1]
+				rules.health[1] = 12.0
+				await secs(0.1)
+				check(label + " burns at the end", rules.damage_scale[1] > calm * 1.6, "%.2f %.2f" % [calm, rules.damage_scale[1]])
+			&"sleeper":
+				brain._rng.seed = 3
+				var thrown := rules.thrown[1]
+				await secs(4.0)
+				check(label + " sleeps", rules.thrown[1] == thrown and brain.still > 0.0)
+				rules.damaged.emit(1, 4.0, hit, false)
+				await secs(6.0)
+				check(label + " wakes in a bad mood", brain.still <= 0.0 and rules.thrown[1] > thrown and rules.damage_scale[1] > 0.0)
+			&"actor":
+				rules.health[1] = 2.0
+				rules.hurt(1, 30.0)
+				check(label + " is not dead", g.page == GameFlow.Page.FIGHT and rules.active and rules.health[1] > 0.0)
+				await secs(1.0)
+				check(label + " looks dead", him.state >= Fighter.State.FALLING)
+				var up := false
+				for i in 14 * Engine.physics_ticks_per_second:
+					await ticks(1)
+					brain.mode = OpponentBrain.Mode.PASSIVE
+					up = up or him.state == Fighter.State.STABLE and rules.health[1] > 20.0
+					if up:
+						break
+				check(label + " gets up once", up, "state %d health %.0f" % [him.state, rules.health[1]])
+				rules.hurt(1, 90.0)
+				await secs(0.3)
+				check(label + " and only once", not rules.active and rules.health[1] <= 0.0)
+			&"medic":
+				brain.mode = OpponentBrain.Mode.PASSIVE
+				me.spawn_x = -1.3
+				him.spawn_x = 1.3
+				g.match_node.reset()
+				rules.health[1] = 40.0
+				await secs(3.5)
+				check(label + " heals from afar", rules.health[1] > 47.0, "%.1f" % rules.health[1])
+			&"mirror":
+				check(label + " has my face", him.visual.build.hair == me.visual.build.hair and him.visual.build.skin == me.visual.build.skin and him.visual.build.beard == me.visual.build.beard)
+			&"coward":
+				rules.health[1] = 40.0
+				brain.calm()
+				brain._wait = 9.0
+				var begged := false
+				var struck := false
+				for i in 5 * Engine.physics_ticks_per_second:
+					await ticks(1)
+					rules.health[1] = 40.0
+					begged = begged or brain.still > 0.5
+					struck = struck or begged and brain.still <= 0.0 and rules.damage_scale[1] > g.quirk._base * 1.5
+				check(label + " begs, then strikes", begged and struck, "%s %s" % [begged, struck])
+			&"mocker":
+				var mocked := false
+				for i in 13 * Engine.physics_ticks_per_second:
+					await ticks(1)
+					rules.health = [100.0, 100.0]
+					mocked = mocked or brain.mocking > 0.0
+				check(label + " puts his hands down", mocked)
+			&"monk":
+				me.spawn_x = -0.75
+				him.spawn_x = 0.75
+				g.match_node.reset()
+				var before := rules.thrown[1]
+				await secs(5.0)
+				check(label + " lets you begin", rules.thrown[1] == before, str(rules.thrown[1] - before))
+			&"noble":
+				var was := g.quirk._base
+				rules.health[1] = 60.0
+				await secs(0.2)
+				check(label + " takes offence", g.quirk._base > was and brain.wits == 1.0)
+		get_tree().paused = false
+		Engine.time_scale = 1.0
+		g.queue_free()
+		await get_tree().process_frame
+	# One arm worth two.
+	var arm := Gladiators.KINDS.filter(func(k: Dictionary) -> bool: return k.id == &"braccio")[0] as Dictionary
+	check("one arm is worth more than the rest of him", arm.limbs[1] > 2.0 * arm.limbs[0])

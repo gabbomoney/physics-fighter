@@ -74,6 +74,7 @@ var _new_career := false
 var _heat := 0.0
 var foe_temper: StringName = &"neutro"
 var foe_name := ""
+var quirk: Quirk                  ## The habit of the man in the arena.
 var foe_words := ""               ## What he said when they were face to face.
 var _said := {}                   ## Moments of this fight he has already commented on.
 var _corner_choice := -1
@@ -118,6 +119,8 @@ func _ready() -> void:
 	match_node.add_child(blood)
 	blood.bind([match_node.player, match_node.opponent])
 	_make_blades()
+	quirk = Quirk.new(self)
+	rules.damaged.connect(func(victim: int, amount: float, _h: HitEvent, _c: bool) -> void: quirk.on_damage(victim, amount))
 	drops = SkyDrops.new()
 	drops.process_mode = Node.PROCESS_MODE_PAUSABLE
 	match_node.add_child(drops)
@@ -785,6 +788,7 @@ func _leave_colosseum() -> void:
 	if not in_colosseum:
 		return
 	in_colosseum = false
+	quirk.end()
 	_marks = null
 	rules.blades = null
 	rules.mortal = false
@@ -882,7 +886,7 @@ func _begin(which: int, level: int) -> void:
 	match_node.brain.level = level
 	_said = {}
 	foe_name = match_node.opponent_profile.display_name
-	foe_words = arena_foe.cry if in_colosseum else Temper.line(foe_temper, "hello")
+	foe_words = Voices.line(arena_foe.id, "hello") if in_colosseum else Temper.line(foe_temper, "hello")
 	rules.toll = ARENA_TOLL if in_colosseum else TOLL
 	rules.softness = [{}, {}]
 	rules.breath = [1.0, 1.0]
@@ -901,7 +905,9 @@ func _begin(which: int, level: int) -> void:
 		drops.favour = story.gift_count("folla")
 		drops.clear()
 		drops.plan(story.run.depth)
-		for part: Array in [["soft", 1.35], ["hard", 0.62]]:
+		match_node.brain.strong = arena_foe.get("strong", -1)
+		quirk.begin(arena_foe.get("quirk", &""))
+		for part: Array in [["soft", 1.35], ["hard", 0.30 if arena_foe.get("very_hard", false) else 0.62]]:
 			if arena_foe.has(part[0]):
 				rules.softness[1][arena_foe[part[0]]] = part[1]
 	else:
@@ -948,6 +954,7 @@ func _next_round() -> void:
 	rules.start_round(round_number == 1)
 	if in_colosseum:
 		rules.health[0] = story.run.health
+		quirk.on_start()
 	clock = f.time
 	hud.clock = clock
 	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else ("UOMO %d" % (story.run.depth + 1) if in_colosseum else "ULTIMO SANGUE")
@@ -1140,9 +1147,9 @@ func _after_arena(won: bool) -> void:
 	_portrait(0 if won else 1)
 	match_node.opponent.visible = true
 	if won:
-		menu.show_spoils(foe, prize, story)
+		menu.show_spoils(foe, prize, story, Voices.line(foe.id, "lost"))
 	else:
-		menu.show_death(foe, beaten, before, story)
+		menu.show_death(foe, beaten, before, story, Voices.line(foe.id, "won"))
 
 
 # --- The man in front of you ------------------------------------------------------------------------
@@ -1168,7 +1175,7 @@ func _present_foe() -> void:
 	foe_words = words
 	_corner_choice = -1
 	if in_colosseum:
-		menu.show_versus("%s" % foe_name, {name = "%d   %s" % [story.run.depth + 1, arena_foe.title], text = arena_foe.text, weak = arena_foe.weak}, arena_foe.cry, "")
+		menu.show_versus("%s" % foe_name, {name = "%d   %s" % [story.run.depth + 1, arena_foe.title], text = arena_foe.text, weak = arena_foe.weak}, foe_words, "")
 	else:
 		menu.show_versus(foe_name, Temper.of(foe_temper), words, task.get("text", "") if in_career else "")
 	await _until_chosen(7.0)
@@ -1255,7 +1262,7 @@ func _corner_advice() -> String:
 
 ## Thoughts out loud, once each.
 func _comment() -> void:
-	if in_colosseum or page != Page.FIGHT:
+	if page != Page.FIGHT:
 		return
 	if rules.health[1] < 50.0 and rules.health[1] > 0.0:
 		_speak("hurt")
@@ -1264,10 +1271,34 @@ func _comment() -> void:
 
 
 func _speak(moment: String) -> void:
-	if _said.has(moment) or in_colosseum:
+	if _said.has(moment):
 		return
 	_said[moment] = true
-	hud.speak(Temper.line(foe_temper, moment))
+	hud.speak(Voices.line(arena_foe.id, moment) if in_colosseum else Temper.line(foe_temper, moment))
+
+
+## Something only he would say, whenever he feels like it.
+func speak_now(moment: String) -> void:
+	var words := Voices.line(arena_foe.id, moment)
+	if words != "" and page == Page.FIGHT:
+		hud.speak(words)
+
+
+## He lies there, the crowd believes it, and then he gets up again.
+func play_dead() -> void:
+	var run := _run
+	sound.play(&"cheer", 0.6)
+	match_node.arena.cheer(1.0)
+	say("MORTO", 1.1, Style.GOLD, 150.0)
+	_slow(0.3, 0.5)
+	await _pause_for(2.1)
+	if run != _run or page != Page.FIGHT:
+		return
+	var man := match_node.opponent
+	man.knocked_out = false
+	man.shock = 0.0
+	rules.health[1] = 32.0
+	speak_now("quirk")
 
 
 ## Advice chosen from what actually happened.
@@ -1328,6 +1359,7 @@ func _process(dt: float) -> void:
 			_heat = minf(_heat + dt / 110.0, 1.0)
 			match_node.brain.hurt = 1.0 - rules.health[1] / 100.0
 			_show_way_out(dt)
+			quirk.tick(dt)
 			if in_colosseum:
 				match_node.brain.tempt(drops.prize())
 			if not hud.endless:

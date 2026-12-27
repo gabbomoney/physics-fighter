@@ -2,7 +2,8 @@ class_name Build
 extends Resource
 ## Everything that defines how a fighter looks: body, face, clothes, hands.
 
-const SKINS: Array[Color] = [Color("e8b796"), Color("d79e78"), Color("b97a52"), Color("a06a48"), Color("7d5138")]
+const SKINS: Array[Color] = [Color("e8b796"), Color("d79e78"), Color("b97a52"), Color("a06a48"), Color("7d5138"), Color("ded2c8"), Color("8d7a66")]
+const SKINS_TO_CHOOSE := 5           ## The last two are not for everybody: a pale one, and mud.
 const HAIR_COLORS: Array[Color] = [Color("17120f"), Color("3a2417"), Color("6e4526"), Color("a5442a"), Color("b9b4ab"), Color("b88d4c"), Color("4f3220"), Color("8c5b35")]
 const HAIRS: Array[StringName] = [&"rasato", &"corto", &"cresta", &"indietro", &"riccio", &"calvo", &"mosso", &"frangia", &"trecce"]
 const HAIR_NAMES: Array[String] = ["Rasati", "Corti", "Cresta", "Indietro", "Ricci", "Calvo", "Mossi", "Frangia", "Trecce"]
@@ -32,6 +33,9 @@ const CLOTH_COLORS: Array[Color] = [
 @export_range(-1, 1) var brow := 0.0
 @export_range(-1, 1) var upper := 0.0    ## Where the muscle is: +1 chest and arms, -1 legs.
 @export_range(-1, 1) var neck := 0.0     ## Bull or heron.
+@export_range(-1, 2) var arm_l := 0.0    ## Extra muscle on one arm only...
+@export_range(-1, 2) var arm_r := 0.0
+@export_range(0, 1) var head := 0.0      ## ...or a head bigger than it should be.
 @export var top := 0
 @export var top_color := 0
 @export var shirt := 1              ## What goes back on after a bare chest.
@@ -90,7 +94,7 @@ static func from_dict(d: Dictionary) -> Build:
 	return b
 
 
-const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow", "upper", "neck",
+const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow", "upper", "neck", "arm_l", "arm_r", "head",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
 	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt"]
 
@@ -110,7 +114,7 @@ static func sanitize(d: Dictionary) -> Dictionary:
 			out[key] = clampi(int(d[key]), low.get(key, 0), top[key])
 		elif key in ["muscle", "fat"]:
 			out[key] = clampf(float(d[key]), 0.0, 1.0)
-		elif key in ["tone", "jaw", "nose", "brow", "upper", "neck"]:
+		elif key in ["tone", "jaw", "nose", "brow", "upper", "neck", "arm_l", "arm_r", "head"]:
 			out[key] = clampf(float(d[key]), -1.0, 1.0)
 		else:
 			out[key] = bool(d[key])

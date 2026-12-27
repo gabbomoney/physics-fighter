@@ -122,7 +122,7 @@ func update(dt: float, intent: FighterIntent, facing: Basis, foe: RagdollRig, al
 	_since += dt
 	offset[side] = _asked
 	# The turn starts when the foot is nearly at height and the finger wants it forward.
-	var up := clampf(CHAMBER[side].y + _asked.y * REACH.y, -0.8, 0.70)
+	var up := clampf(CHAMBER[side].y + _asked.y * REACH.y, -0.8, 0.80)
 	if _asked.x > 0.12 and up > 0.10:
 		if _command.y / size > up - 0.34:
 			_swing = minf(_swing + dt / 0.125 * rig.profile.quickness, 1.0)
@@ -149,7 +149,7 @@ func _goal(size: float) -> Vector3:
 	# A push drawn straight forward climbs to the belly as the knee opens.
 	p.y += 0.32 * smoothstep(-0.10, 0.10, _asked.x) * smoothstep(-0.07, -0.01, _asked.y) * smoothstep(0.22, 0.04, _asked.y)
 	# Low kicks aim for the thigh: two pairs of shins pass through each other.
-	p.y = clampf(p.y, lerpf(-0.80, -0.47, smoothstep(0.22, 0.50, p.x)), 0.70)
+	p.y = clampf(p.y, lerpf(-0.80, -0.47, smoothstep(0.22, 0.50, p.x)), 0.80)
 	var outward := -1.0 if side == 0 else 1.0
 	# Up to the belt the foot rises first and then goes in.
 	var high := smoothstep(0.10, 0.34, p.y) * smoothstep(0.10, 0.24, _asked.x)
@@ -162,7 +162,7 @@ func _goal(size: float) -> Vector3:
 	if high <= 0.0:
 		return straight * size
 	# Above it the whole leg turns about the hip like a door, from the side to the front.
-	var flat := sqrt(maxf(0.80 - p.y * p.y, 0.04))
+	var flat := sqrt(maxf(0.84 - p.y * p.y, 0.04))
 	var angle := lerpf(1.45, 0.0, smoothstep(0.0, 1.0, _swing))
 	var far := lerpf(0.42, 1.0, clampf(1.0 - climb, 0.0, 1.0)) * minf(flat, maxf(p.x, 0.35) + 0.1)
 	var turning := Vector3(cos(angle) * far, p.y, lerpf(outward * 0.10, _line_z, _swing) + outward * sin(angle) * far)

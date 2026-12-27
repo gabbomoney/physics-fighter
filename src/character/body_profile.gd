@@ -44,6 +44,8 @@ const MASS_FRACTION: Array[float] = [
 @export var thigh := 0.44
 @export var shin := 0.42
 @export var ankle_height := 0.08
+## What each limb is worth against the rest of the man: left arm, right arm, left leg, right leg.
+var limbs: Array[float] = [1.0, 1.0, 1.0, 1.0]
 @export var hip_half_width := 0.095
 @export var shoulder_half_width := 0.19
 

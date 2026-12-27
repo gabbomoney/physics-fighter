@@ -51,8 +51,16 @@ static func create(profile: BodyProfile, build: Build, material: Material) -> Ar
 		maker._hand(side)
 		for i in range(first, maker.sc.verts.size()):
 			maker.sc.uvs[i] = _hand_uv(side, maker.sc.verts[i])
+			var swell := 1.0 + 0.24 * (build.arm_l if side == 0 else build.arm_r)
+			var palm := Vector3(0, SHOULDER - 0.60, (-1.0 if side == 0 else 1.0) * 0.19)
+			maker.sc.verts[i] = palm + (maker.sc.verts[i] - palm) * swell
 		maker._foot(side)
+	var from := maker.sc.verts.size()
 	maker._head()
+	if build.head > 0.0:
+		var chin := Vector3(0.0, HEAD_Y - 0.115, 0.0)
+		for i in range(from, maker.sc.verts.size()):
+			maker.sc.verts[i] = chin + (maker.sc.verts[i] - chin) * (1.0 + 0.38 * build.head)
 	if profile.scale != 1.0:
 		for i in maker.sc.verts.size():
 			maker.sc.verts[i] *= profile.scale
@@ -190,10 +198,10 @@ func _torso() -> void:
 
 
 func _arm(side: int) -> void:
-	var m := clampf(self.m * (1.0 + 0.45 * b.upper), 0.0, 1.7)      # Some are all arms, some all legs.
+	var m := clampf(self.m * (1.0 + 0.45 * b.upper), 0.0, 1.7) + (b.arm_l if side == 0 else b.arm_r)      # Some are all arms, some all legs.
 	var sg := -1.0 if side == 0 else 1.0
 	var z0 := sg * 0.19
-	var k := 0.86 + 0.36 * m + 0.16 * f
+	var k := 0.86 + 0.36 * m + 0.16 * f + 0.34 * (b.arm_l if side == 0 else b.arm_r)
 	var table := [
 		[0.90, 0.026], [0.93, 0.0265], [1.00, 0.032 * (0.9 + 0.2 * m)], [1.09, 0.041 * k], [1.14, 0.041 * k], [1.18, 0.037 * (0.9 + 0.15 * m)],
 		[1.24, 0.041 * k], [1.32, 0.045 * k], [1.40, 0.047 * k], [1.445, 0.052 * k], [1.472, 0.047 * k], [1.490, 0.038 * k], [1.502, 0.026 * k], [1.508, 0.013], [1.510, 0.001]]

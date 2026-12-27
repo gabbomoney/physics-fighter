@@ -387,7 +387,7 @@ func show_outfit(b: Build) -> void:
 			y = _chips("Capelli", Build.HAIR_NAMES, b.hair, y, 5, set_key.call("hair"))
 			y = _palette("Colore", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color"))
 			y = _chips("Barba", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard"))
-			_palette("Pelle", Build.SKINS, b.skin, y, set_key.call("skin"))
+			_palette("Pelle", Build.SKINS.slice(0, Build.SKINS_TO_CHOOSE), b.skin, y, set_key.call("skin"))
 		"Sopra":
 			var allowed := b.wardrobe()
 			var names := allowed.map(func(i: int) -> String: return Build.TOP_NAMES[i])
@@ -803,7 +803,7 @@ func _looks_page(s: Story) -> void:
 	var y := _chips("Capelli", Build.HAIR_NAMES, b.hair, 122.0, 5, set_key.call("hair")) - 8.0
 	y = _palette("Colore di capelli e barba", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color")) - 8.0
 	y = _chips("Barba e baffi", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard")) - 8.0
-	y = _palette("Pelle", Build.SKINS, b.skin, y, set_key.call("skin")) - 8.0
+	y = _palette("Pelle", Build.SKINS.slice(0, Build.SKINS_TO_CHOOSE), b.skin, y, set_key.call("skin")) - 8.0
 	_palette("Pantaloncini", Build.CLOTH_COLORS, b.bottom_color, y, set_key.call("bottom_color"))
 
 
@@ -848,11 +848,13 @@ func show_story_restart() -> void:
 
 
 ## He is dead, you are not. Something to drink, and the gate opens again.
-func show_spoils(foe: Dictionary, prize: Dictionary, s: Story) -> void:
+func show_spoils(foe: Dictionary, prize: Dictionary, s: Story, words := "") -> void:
 	_new_page(780)
 	_title("%d" % s.run.depth, 88, 0, 44, Style.GOLD)
 	var x := 40.0 + 62.0 * str(s.run.depth).length()
-	_text("%s non si rialza" % foe.name, 29, x, 44, Style.CREAM, true)
+	_text("%s, %s" % [foe.name, foe.title], 29, x, 34, Style.CREAM, true)
+	if words != "":
+		_text("«%s»" % words, 20, x, 120, Style.DIM, true, 560)
 	var note := "Nuovo record." if prize.stat >= 0 else "Record: %d." % s.best
 	if prize.stat >= 0:
 		note += " %s +1 per sempre." % Roster.STAT_NAMES[prize.stat]
@@ -868,10 +870,12 @@ func show_spoils(foe: Dictionary, prize: Dictionary, s: Story) -> void:
 	_bottom([_button("Esci, continuo dopo", flow.show_title, false, 23)])
 
 
-func show_death(foe: Dictionary, beaten: int, best: int, s: Story) -> void:
+func show_death(foe: Dictionary, beaten: int, best: int, s: Story, words := "") -> void:
 	_new_page(780)
 	_title("SEI MORTO", 76, 0, 60, Style.RED.lightened(0.15))
-	_text("%s, %s" % [foe.name, foe.title], 29, 2, 160, Style.CREAM, true)
+	_text("%s, %s" % [foe.name, foe.title], 29, 2, 152, Style.CREAM, true)
+	if words != "":
+		_text("«%s»" % words, 25, 2, 450, Style.CREAM, true, 600)
 	_text("In questa vita ne hai abbattuti %d." % beaten if beaten != 1 else "In questa vita ne hai abbattuto uno.", 23, 2, 214, Style.CREAM)
 	_text("È il tuo record." if beaten >= best and beaten > 0 else "Il tuo record è %d." % s.best, 23, 2, 248, Style.GOLD)
 	_text(foe.weak, 23, 2, 306, Style.GOLD, true, 600)

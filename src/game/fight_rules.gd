@@ -31,6 +31,7 @@ const STRIKE_FLIGHT := 0.16       ## After this long a thrown punch has either l
 var match_node: Match
 var blades: BladeRules            ## Set in the Colosseum only.
 var active := false
+var last_word := Callable()       ## who -> true: he does not go down for good this time (see Quirk).
 var mortal := false               ## Nobody counts: whoever goes down stays down.
 var health: Array[float] = [100.0, 100.0]
 var stamina: Array[float] = [1.0, 1.0]
@@ -179,6 +180,8 @@ func hurt(who: int, amount: float) -> void:
 	if not active:
 		return
 	health[who] = maxf(health[who] - amount, 0.0)
+	if health[who] <= 0.0 and last_word.is_valid() and last_word.call(who):
+		return
 	if health[who] <= 0.0:
 		fighter(who).knocked_out = true
 		knocked_out.emit(who)
@@ -315,7 +318,7 @@ func _on_hit(hit: HitEvent) -> void:
 		if RagdollRig.limb_of(hit.striker) >= 2 and _loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] and hit.impulse > 12.0:
 			# A guard stops a kick, but it is felt through the arms.
 			_loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] = false
-			health[victim] = maxf(health[victim] - minf(hit.impulse * 0.05, 2.5), 1.0)
+			health[victim] = maxf(health[victim] - minf(hit.impulse * 0.05, 2.5) * hit.attacker.profile.limbs[RagdollRig.limb_of(hit.striker)], 1.0)
 		if _loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] and _weight[attacker * 4 + RagdollRig.limb_of(hit.striker)] > 0.5:
 			_send(hit, 1.6, 0.4)              # The guard holds, the feet do not.
 		damaged.emit(victim, 0.0, hit, false)
@@ -338,6 +341,7 @@ func _on_hit(hit: HitEvent) -> void:
 		Seg.THIGH_L, Seg.THIGH_R, Seg.SHIN_L, Seg.SHIN_R: zone = 0.42
 	var counter := counter_left[attacker] > 0.0
 	var amount: float = hit.impulse * 0.135 * lerpf(0.80, 2.50, _weight[arm]) * _fresh[arm] * zone * (0.78 if kick else _hands(attacker)[0]) * hit.attacker.profile.power / hit.defender.profile.toughness
+	amount *= hit.attacker.profile.limbs[limb]
 	if hit.target in [Seg.HEAD, Seg.NECK]:
 		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
 	amount *= softness[victim].get(_part(hit.target, _dip[arm]), 1.0)
@@ -398,6 +402,8 @@ func _on_hit(hit: HitEvent) -> void:
 		hit.defender.receive_shock(hit.target, 4.0)
 		stoned.emit(attacker, hit)
 	damaged.emit(victim, amount, hit, counter)
+	if health[victim] <= 0.0 and last_word.is_valid() and last_word.call(victim):
+		return
 	if health[victim] <= 0.0:
 		var head := hit.target in [Seg.HEAD, Seg.NECK]
 		hit.defender.drop(hit.normal, head and (_weight[arm] > 0.45 or counter) and _dip[arm] < 0.4)

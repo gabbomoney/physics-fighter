@@ -48,10 +48,10 @@ const PUNCHES: Array[Array] = [
 	[Vector2(-0.40, 0.12), Vector2(0.60, 0.13), 0.44],
 	[Vector2(-0.06, -0.36), Vector2(0.52, 0.22), 0.44],
 	[Vector2(-0.24, -0.12), Vector2(0.64, -0.28), 0.36],
-	[Vector2(-0.08, 0.04), Vector2(0.48, 0.04), 0.34],
-	[Vector2(-0.26, 0.0), Vector2(0.45, -0.18), 0.36],
-	[Vector2(-0.28, 0.0), Vector2(0.45, 0.20), 0.46],
-	[Vector2(-0.30, 0.0), Vector2(0.42, 0.55), 0.56],
+	[Vector2(-0.24, 0.04), Vector2(0.56, 0.05), 0.36],
+	[Vector2(-0.32, 0.0), Vector2(0.50, -0.18), 0.38],
+	[Vector2(-0.27, 0.18), Vector2(0.52, 0.34), 0.46],
+	[Vector2(-0.24, 0.34), Vector2(0.50, 0.66), 0.54],
 	[Vector2(-0.30, 0.30), Vector2(0.52, -0.38), 0.50],
 	[Vector2(-0.22, -0.36), Vector2(0.50, 0.26), 0.50],
 	[Vector2(-0.36, -0.02), Vector2(0.64, 0.02), 0.44],
@@ -84,6 +84,12 @@ var _wants := false
 ## on while they land and stop when they do not, answers after every dodge, a quick hand in
 ## the face of whoever takes too long to load, an attack when the other is out of breath.
 var wits := 0.0
+var strong := -1               ## The arm he counts on: 0 left, 1 right.
+## Oddities of character, set by Quirk.
+var tipsy := 0.0               ## Never where he should be, never when he should.
+var patient := false           ## He does not strike first.
+var mocking := 0.0             ## Seconds left with his hands down, on purpose.
+var still := 0.0               ## Seconds in which he does nothing at all.
 var moves: Array = []          ## His own series, tried before the ones everybody knows.
 const SERIES: Array[Array] = [
 	[JAB, CROSS, HOOK], [JAB, JAB, CROSS], [JAB, BODY, HOOK], [BODY, UPPERCUT], [CROSS, HOOK, BODY],
@@ -121,6 +127,11 @@ func become(id: Variant, remembers := -1) -> void:
 	_grudge = remembers
 	wits = 0.0
 	moves = []
+	strong = -1
+	tipsy = 0.0
+	patient = false
+	mocking = 0.0
+	still = 0.0
 	hurt = 0.0
 	_legs = 0.0
 	ahead = 0.0
@@ -261,7 +272,8 @@ func _advance_strike(dt: float, intent: FighterIntent, toward: float) -> bool:
 	var offset := intent.leg_offset if _kick else intent.arm_offset
 	active[_side] = true
 	offset[_side] = Vector2(p.x * toward, p.y)
-	if _time > _prepare + (0.0 if _feint else _duration + 0.09):
+	# A leg is long and has to turn: it needs longer than an arm to get there.
+	if _time > _prepare + (0.0 if _feint else _duration + (0.09 if not _kick else (0.14 if _reach.y < 0.2 else 0.27))):
 		_time = -1.0
 		active[_side] = false
 		if _feint:
@@ -326,6 +338,8 @@ func _throw(kind: int, hurry := 1.0) -> void:
 	_side = 1 - _side if _combo_left > 0 else _rng.randi_range(0, 1)
 	if kind == JAB:
 		_side = 0
+	elif strong >= 0 and kind <= BODY and _rng.randf() < 0.80:
+		_side = strong
 	_kick = kind >= PUSH and kind <= HIGH_KICK
 	if _kick:
 		_side = 0 if kind == PUSH and _rng.randf() < 0.6 else 1
@@ -335,7 +349,7 @@ func _throw(kind: int, hurry := 1.0) -> void:
 		_side = 0
 	_time = 0.0
 	# The wind-up is the player's cue: shorter with skill, never gone.
-	_prepare = float(spec[2]) * lerpf(1.25, 0.74, s) * hurry * _rng.randf_range(0.88, 1.15)
+	_prepare = float(spec[2]) * lerpf(1.25, 0.74, s) * hurry * _rng.randf_range(0.88 - 0.4 * tipsy, 1.15 + 0.7 * tipsy)
 	_duration = lerpf(0.17, 0.12, s)
 	_windup = spec[0] + Vector2(_rng.randf_range(-0.04, 0.04), _rng.randf_range(-0.03, 0.03))
 	_reach = spec[1] + Vector2(0.0, _rng.randf_range(-0.05, 0.05))
@@ -409,12 +423,21 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		_enter(Phase.STALK)
 		return
 
+	if still > 0.0:
+		still -= dt
+		intent.clear()
+		intent.arm_active = [true, true]
+		intent.arm_offset = [Vector2(-0.10 * toward, -0.45), Vector2(-0.10 * toward, -0.45)]
+		_enter(Phase.STALK)
+		return
 	_react(dt, foe, distance, toward, s)
+	if tipsy > 0.0 and phase == Phase.STALK and _dodge_left <= 0.0 and _rng.randf() < dt * 0.9 * tipsy:
+		_dodge_to([Vector2(-toward, 0), Vector2(0, -1), Vector2(0, 1), Vector2(toward * 0.5, 0)][_rng.randi() % 4], _rng.randf_range(0.2, 0.5))
 	_crowded = _crowded + dt if distance < inside + 0.04 and phase == Phase.STALK else 0.0
 	_drift_left -= dt
 	if _drift_left <= 0.0:
 		_drift_left = _rng.randf_range(0.35, 1.1)
-		_drift = _rng.randf_range(-0.13, 0.11) * float(temper.drift) * (1.0 - _legs)
+		_drift = _rng.randf_range(-0.13, 0.11) * (float(temper.drift) + 3.0 * tipsy) * (1.0 - _legs)
 
 	# Unarmed men keep the distance they like; with a sword the blade decides.
 	var liked := 0.0 if fighter.bladed() else float(temper.near)
@@ -435,6 +458,8 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		_wait = maxf(_wait, 0.25)
 	match phase:
 		Phase.STALK:
+			if patient and _phase_time < 9.0 and _crowded <= 0.0:
+				_wait = maxf(_wait, 0.2)        # The first move is yours.
 			_wait -= dt * (1.0 + 1.6 * wits * float(foe.arms.vigor < 0.45))      # He sees who is out of breath.
 			_wait -= dt * (1.8 if foe.shock > 0.4 and s > 0.5 else 1.0) * (1.0 + 0.6 * s * float(foe.wall.cornered()))
 			if _crowded > lerpf(0.8, 0.30, s):
@@ -467,7 +492,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 			elif _phase_time > 1.3:
 				_enter(Phase.STALK)       # The player will not have it: start over.
 		Phase.STRIKE:
-			wanted = inside - 0.10 - 0.10 * wits * float(_series > 0)
+			wanted = inside + 0.09 if _kick else inside - 0.10 - 0.10 * wits * float(_series > 0)      # A leg needs room.
 			pace = 1.0
 			if _time < 0.0:
 				_enter(Phase.OPEN)
@@ -496,6 +521,10 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	if phase != Phase.STRIKE:
 		intent.arm_active = [false, false]
 		intent.leg_active = [false, false]
+		if mocking > 0.0:
+			mocking -= dt
+			intent.arm_active = [true, true]
+			intent.arm_offset = [Vector2(-0.12 * toward, -0.50), Vector2(-0.12 * toward, -0.50)]
 	intent.dodge = _dodge_dir if _dodge_left > 0.0 and phase != Phase.STRIKE else Vector2.ZERO
 	var shell := float(temper.cover) * (1.0 if hurt < 0.5 or fire > 0.4 else 1.5)
 	var behind_gloves := phase == Phase.STALK and distance < outside + 0.10 and fposmod(_phase_time * 0.37 + 0.13, 1.0) < shell
@@ -623,6 +652,8 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 		return
 	var read := lerpf(0.34, 0.80, s) + 0.20 * wits + float(temper.read) + known(_incoming) + maxf(_mash - 1.5, 0.0) * 0.12
 	read *= 1.0 - 0.5 * fighter.shock
+	if mocking > 0.0:
+		read += 0.35                 # He was waiting for exactly that.
 	if phase == Phase.OPEN:
 		read *= lerpf(0.10, 0.50, s) + 0.25 * wits      # He has just attacked: this is when he can be caught.
 	elif early:

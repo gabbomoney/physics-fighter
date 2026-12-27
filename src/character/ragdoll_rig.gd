@@ -360,14 +360,17 @@ func sense() -> void:
 	com_vel /= total_mass
 	for side in 2:
 		_mend_ankle(Seg.FOOT_L + side * 3)
+		if not severed[side]:            # The same for an arm caught under a falling man.
+			_mend_ankle(Seg.FOREARM_L + side * 3, 0.065)
+			_mend_ankle(Seg.HAND_L + side * 3, 0.065)
 		foot_contact[side] = _touches_ground(bodies[Seg.FOOT_L + side * 3])
 
 
 ## A foot squeezed between a violent push and the floor can be torn off for an instant.
 ## Put it back on the ankle at once, moving with the shin.
-func _mend_ankle(foot: int) -> void:
+func _mend_ankle(foot: int, limit := 0.04) -> void:
 	var gap := joint_position_from_parent(foot) - joint_position(foot)
-	if gap.length_squared() < 0.0016:
+	if gap.length_squared() < limit * limit:
 		return
 	var body := bodies[foot]
 	pos[foot] += gap

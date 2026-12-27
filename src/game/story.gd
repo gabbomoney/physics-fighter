@@ -3,7 +3,7 @@ extends RefCounted
 ## Survival in the arena. A run is one life: man after man, wounds stay, every victory
 ## earns a gift. Death ends the run, never what was learned. Saved at every change.
 
-const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run", "look"]
+const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run", "look", "beaten"]
 ## What can be chosen: chest and feet stay bare.
 const LOOKS: Array[String] = ["hair", "hair_color", "beard", "skin", "bottom_color"]
 const GROWS: Array[int] = [0, 3, 1, 2]        ## Which quality each new record improves, in turn.
@@ -18,6 +18,7 @@ var stats: Array = [4, 4, 4, 4]
 var owned: Array = ["rudis"]          ## Armour won in the first version, kept for when it returns.
 var worn := {"arma": "rudis"}
 var log: Array = []
+var beaten := {}                      ## Kind of man -> how many of them he has put down.
 var look := {}                        ## How the player wants him: only what he changed.
 var run := {}                         ## { depth, health, gifts, seed }
 var persist := true
@@ -58,7 +59,11 @@ func to_next_rank() -> int:
 
 
 func foe() -> Dictionary:
-	return Gladiators.foe(run.depth, run.seed)
+	var man := Gladiators.foe(run.depth, run.seed)
+	if man.get("quirk", &"") == &"mirror":
+		man.look = hero().look           # The same face, whatever the player has chosen.
+		man.name = "Osurd"
+	return man
 
 
 func gift_count(id: String) -> int:
@@ -80,9 +85,11 @@ func hero() -> Dictionary:
 ## He is still standing. Returns what the records gave: { stat: -1 or index, rank: name or "" }.
 func won(health: float, limb := 0) -> Dictionary:
 	var prize := {stat = -1, rank = ""}
-	var beaten := foe()
+	var beaten_man := foe()
 	limbs += limb
 	wins += 1
+	var kind := String(beaten_man.id)
+	beaten[kind] = int(beaten.get(kind, 0)) + 1
 	run.depth += 1
 	run.health = minf(health + REST, 100.0)
 	run.owed = true                   # A gift not chosen yet is not lost.
@@ -93,7 +100,7 @@ func won(health: float, limb := 0) -> Dictionary:
 		best = run.depth
 		if rank().name != before:
 			prize.rank = rank().name
-	_note("V  %s, %s" % [beaten.name, beaten.title])
+	_note("V  %s, %s" % [beaten_man.name, beaten_man.title])
 	save()
 	return prize
 
@@ -155,6 +162,11 @@ func from_dict(d: Dictionary) -> void:
 	log = []
 	if d.get("log") is Array:
 		log = d.log.filter(func(v: Variant) -> bool: return v is String).slice(0, 6)
+	beaten = {}
+	if d.get("beaten") is Dictionary:
+		for kind: Variant in d.beaten:
+			if kind is String and Voices.LINES.has(StringName(kind)):
+				beaten[kind] = maxi(int(d.beaten[kind]), 0)
 	look = {}
 	if d.get("look") is Dictionary:
 		var clean := Build.sanitize(d.look)
