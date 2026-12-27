@@ -130,6 +130,10 @@ Semplificazioni dichiarate:
 - Cadute: `Fighter.drop()` per i KO (rigido o svuotato), `ArmController.let_go()` spegne la guida delle mani e `RagdollRig.hold_shoulders()` stringe le spalle ai limiti veri. Mai lasciare la guida accesa su un corpo a terra.
 - `tests/human_bot.gd` gioca come una persona con il telefono: serve a misurare la difficoltà.
 
+## Avversari che pensano
+- `OpponentBrain.wits` (0..1, solo Colosseo, da `Gladiators`): serie vere (`SERIES` e quelle personali `moves`), che continuano se vanno a segno e si fermano se colpiscono l'aria; `_spoil()` disturba o evita il colpo caricato; risposta in serie dopo la schivata; attacco quando l'altro è senza fiato. Con 0 il cervello è quello della boxe.
+- Misura: `HumanBot.good` 0,7 = giocatore medio, 1,8 = gioca tutti i giorni e carica tutto. Prova: `wits`.
+
 ## Luce
 - Le ombre del sole non si spengono mai durante il gioco: nel browser (renderer Compatibility) un sole senza ombre è disegnato in un altro modo e tutta l'immagine si scurisce. Se il telefono fatica, `Platform` abbassa solo la risoluzione, a passi del 4%.
 - Prova: `fairness`.

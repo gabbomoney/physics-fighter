@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits",
 ]
 
 var m: Match
@@ -1890,3 +1890,66 @@ func fairness() -> void:
 	var suns := m.arena.get_children().filter(func(n: Node) -> bool: return n is DirectionalLight3D and n.shadow_enabled)
 	check("a slow phone loses sharpness, never light", suns.size() == 1 and get_viewport().scaling_3d_scale > 0.55, "%.2f" % get_viewport().scaling_3d_scale)
 	Platform.is_mobile = false
+
+
+## Thinking men: they put real series together, they do not watch a heavy punch being
+## loaded, and in the arena not everybody thinks as much.
+func wits() -> void:
+	var brain := m.brain
+	brain.fighter = b
+	brain.level = 14
+	var reacted := [0, 0]
+	for clever in 2:
+		brain.become(&"maestro")
+		brain.wits = float(clever)
+		for k in 14:
+			brain.mode = OpponentBrain.Mode.PASSIVE
+			await place(1.05)
+			brain.calm()
+			brain._wait = 9.0
+			brain.mode = OpponentBrain.Mode.SKILLED
+			a.intent.arm_active[1] = true
+			var did := false
+			for i in 42:
+				a.intent.arm_offset[1] = Vector2(-0.44, 0.0) * minf(i / 16.0, 1.0)
+				brain._wait = 9.0
+				await ticks(1)
+				did = did or brain._time >= 0.0 or b.intent.dodge.x > 0.0
+			a.intent.arm_active[1] = false
+			reacted[clever] += int(did)
+	check("a loaded punch is jabbed or avoided", reacted[1] >= 9, "%d of 14, without thinking %d" % [reacted[1], reacted[0]])
+	var longest := [0, 0]
+	for clever in 2:
+		brain.become(&"maestro")
+		brain.wits = float(clever)
+		for k in 8:
+			brain.mode = OpponentBrain.Mode.PASSIVE
+			await place(1.0)
+			brain.calm()
+			brain.mode = OpponentBrain.Mode.SKILLED
+			var blows := 0
+			var before := -1.0
+			for i in 5 * Engine.physics_ticks_per_second:
+				await ticks(1)
+				b.arms.vigor = 1.0
+				a.shock = 0.0
+				if brain._time >= 0.0 and brain._time < before or brain._time >= 0.0 and before < 0.0:
+					blows += 1
+					longest[clever] = maxi(longest[clever], blows)
+				if brain.phase != OpponentBrain.Phase.STRIKE:
+					blows = 0
+				before = brain._time
+	check("he puts at least four together", longest[1] >= 4, "%d, without thinking %d" % [longest[1], longest[0]])
+	var clever_ones := 0
+	var plain := 0
+	for sd in 12:
+		for depth in 12:
+			var foe := Gladiators.foe(depth, sd)
+			check_quiet(foe.wits >= 0.0 and foe.wits <= 1.0 and (foe.moves as Array).size() > 0)
+			for series: Array in foe.moves:
+				for blow: int in series:
+					check_quiet(blow >= 0 and blow <= OpponentBrain.HIGH_KICK)
+			if depth >= 4:
+				clever_ones += int(foe.wits > 0.65)
+				plain += int(foe.wits < 0.45)
+	check("some think, some do not", clever_ones > 20 and plain > 20, "%d and %d" % [clever_ones, plain])

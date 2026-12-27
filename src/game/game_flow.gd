@@ -886,9 +886,11 @@ func _begin(which: int, level: int) -> void:
 	if in_colosseum:
 		match_node.brain.become(foe_temper)
 		match_node.brain.greed = arena_foe.greed
+		match_node.brain.wits = arena_foe.wits
+		match_node.brain.moves = arena_foe.get("moves", [])
 		match_node.brain.tempt(NAN)
 		# The first men are as green as he is; the last ones forgive nothing.
-		rules.damage_scale[1] = lerpf(0.56, 1.15, skill)
+		rules.damage_scale[1] = lerpf(0.56, 1.15, skill) + 0.12 * arena_foe.wits
 		rules.counter_time += 0.35 * story.gift_count("occhio")
 		drops.favour = story.gift_count("folla")
 		drops.clear()
@@ -1440,6 +1442,8 @@ func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> 
 			_slow(0.30, clampf(amount * 0.016, 0.09, 0.20))
 	if amount > 4.0:
 		sound.play(&"grunt", clampf(amount / 16.0, 0.25, 0.6), 1.05 if victim == 0 else 0.90)
+	if victim == 0 and amount > 0.0 and _hit:
+		match_node.brain.on_landed()
 	if victim == 1:
 		match_node.brain.on_was_hit(_hit != null and _hit.target >= Seg.THIGH_L)
 	_comment()

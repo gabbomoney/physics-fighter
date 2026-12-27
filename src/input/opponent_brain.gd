@@ -80,6 +80,19 @@ var greed := 0.5
 var prize := NAN               ## Where it lies.
 var _wants := false
 
+## 0..1, how much he thinks. Without it a man reacts; with it he plays: real series that go
+## on while they land and stop when they do not, answers after every dodge, a quick hand in
+## the face of whoever takes too long to load, an attack when the other is out of breath.
+var wits := 0.0
+var moves: Array = []          ## His own series, tried before the ones everybody knows.
+const SERIES: Array[Array] = [
+	[JAB, CROSS, HOOK], [JAB, JAB, CROSS], [JAB, BODY, HOOK], [BODY, UPPERCUT], [CROSS, HOOK, BODY],
+	[JAB, CROSS, LOW_KICK], [UPPERCUT, HOOK], [JAB, CROSS, BODY, UPPERCUT], [LOW_KICK, CROSS, HOOK], [BODY, BODY, HOOK, UPPERCUT]]
+var _landed := false           ## His last blow found its man.
+var _loading := 0.0            ## How long the player has been winding up.
+var _judged := false           ## He has already decided what to do about it.
+var _series := 0               ## Blows thrown in this attack.
+
 var phase := Phase.STALK
 var _phase_time := 0.0
 var _crowded := 0.0            ## Seconds the player has been standing in his face.
@@ -106,6 +119,8 @@ func become(id: Variant, remembers := -1) -> void:
 	_habits = [1.0, 1.0, 1.0, 1.0, 1.0]
 	_escapes = [0.5, 0.5, 0.5]
 	_grudge = remembers
+	wits = 0.0
+	moves = []
 	hurt = 0.0
 	_legs = 0.0
 	ahead = 0.0
@@ -252,6 +267,11 @@ func _advance_strike(dt: float, intent: FighterIntent, toward: float) -> bool:
 
 # --- SKILLED -----------------------------------------------------------------------
 
+## One of his has landed: the good ones follow it up.
+func on_landed() -> void:
+	_landed = true
+
+
 func on_was_hit(low := false) -> void:
 	_pressure = minf(_pressure + 0.34, 1.0)
 	_taken += 1.0
@@ -261,7 +281,7 @@ func on_was_hit(low := false) -> void:
 		return
 	var s := skill()
 	# Two in a row are enough: he covers up or gets out of there.
-	if _taken >= 2.0 and _dodge_left <= 0.0 and _rng.randf() < lerpf(0.25, 0.80, s) * lerpf(1.0, 0.45, clampf(_fire(), 0.0, 1.0)):
+	if _taken >= 2.0 - 0.7 * wits and _dodge_left <= 0.0 and _rng.randf() < lerpf(0.25, 0.80, s) * lerpf(1.0, 0.45, clampf(_fire(), 0.0, 1.0)):
 		_taken = 0.0
 		_guard_left = 0.0
 		_dodge_to(Vector2(signf(fighter.rig.com.x - fighter.opponent.rig.com.x), 0.0), 0.40)
@@ -290,7 +310,7 @@ func _enter(next: Phase) -> void:
 			_song = []
 		Phase.OPEN:
 			# The price of attacking: hands down, feet still. This is the player's moment.
-			_wait = _rng.randf_range(0.8, 1.2) * lerpf(0.72, 0.34, s) * float(temper.open)
+			_wait = _rng.randf_range(0.8, 1.2) * lerpf(0.72, 0.34, s) * float(temper.open) * lerpf(1.0, 0.60, wits)
 
 
 func _throw(kind: int, hurry := 1.0) -> void:
@@ -328,9 +348,12 @@ func _with_blade(kind: int) -> int:
 
 ## What he loves, bent by what he sees in front of him.
 func _pick() -> int:
-	if _song.size():
-		return _song.pop_front()
 	var foe := fighter.opponent
+	if _song.size():
+		var next: int = _song.pop_front()
+		if wits > 0.0 and next in [JAB, CROSS, HOOK] and foe.arms.guard_amount() > 0.5 and _rng.randf() < wits:
+			return BODY                # The series says head, the gloves are at the head.
+		return next
 	var s := skill()
 	if foe.arms.guard_amount() > 0.5 and _rng.randf() < lerpf(0.25, 0.75, s):
 		return BODY if _rng.randf() < 0.7 else PUSH      # A high guard leaves the ribs open.
@@ -407,6 +430,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		_wait = maxf(_wait, 0.25)
 	match phase:
 		Phase.STALK:
+			_wait -= dt * (1.0 + 1.6 * wits * float(foe.arms.vigor < 0.45))      # He sees who is out of breath.
 			_wait -= dt * (1.8 if foe.shock > 0.4 and s > 0.5 else 1.0) * (1.0 + 0.6 * s * float(foe.wall.cornered()))
 			if _crowded > lerpf(0.8, 0.30, s):
 				_crowded = 0.0
@@ -431,19 +455,29 @@ func _think(dt: float, intent: FighterIntent) -> void:
 				if temper.song.size() and _rng.randf() < 0.20 + 0.30 * s and not fighter.bladed():
 					_song = temper.song.duplicate()
 					count = _song.size()
+				if not fighter.bladed() and _rng.randf() < 0.85 * wits:
+					_song = _compose()
+					count = _song.size()
 				_begin(count, _pick())
 			elif _phase_time > 1.3:
 				_enter(Phase.STALK)       # The player will not have it: start over.
 		Phase.STRIKE:
-			wanted = inside - 0.10
+			wanted = inside - 0.10 - 0.10 * wits * float(_series > 0)
 			pace = 1.0
 			if _time < 0.0:
 				_enter(Phase.OPEN)
 			elif _advance_strike(dt, intent, toward):
 				_combo_left -= 1
 				_feint = false
-				if _combo_left > 0 and distance < inside + 0.19 and fighter.arms.vigor > 0.30:
-					_throw(_pick(), 0.70)
+				_series += 1
+				if _landed and _combo_left == 0 and _series < 6 and _rng.randf() < 0.75 * wits:
+					_combo_left = 1        # It is working: one more.
+				elif not _landed and _series >= 2 and foe.intent.dodge != Vector2.ZERO and _rng.randf() < 0.6 * wits:
+					_combo_left = 0        # Hitting the air: enough, before it costs him.
+				var follow := 0.42 if _landed else 0.14      # Who staggers back is followed.
+				_landed = false
+				if _combo_left > 0 and distance < inside + 0.19 + follow * wits and fighter.arms.vigor > lerpf(0.30, 0.20, wits):
+					_throw(_pick(), lerpf(0.70, 0.50, wits))
 				else:
 					_combo_left = 0
 					_enter(Phase.OPEN)
@@ -476,9 +510,47 @@ func _begin(count: int, kind: int) -> void:
 	_enter(Phase.STRIKE)
 	_combo_left = 0
 	_dodge_left = 0.0
+	_series = 0
+	_landed = false
 	_feint = count > 1 and _rng.randf() < skill() * float(temper.feint)
 	_throw(kind)
 	_combo_left = count
+
+
+## A series: his own, or one of those everybody learns, cut short when he is tired.
+func _compose() -> Array:
+	var from: Array = moves if moves.size() and _rng.randf() < 0.6 else SERIES
+	var out: Array = (from[_rng.randi() % from.size()] as Array).duplicate()
+	if fighter.arms.vigor < 0.5 and out.size() > 2:
+		out.resize(2)
+	return out
+
+
+## The heavy punch is the best weapon of whoever is playing, and it takes time to load. A
+## thinking man does not stand there: he jabs it in the bud, or steps out and comes back.
+func _spoil(dt: float, foe: Fighter, distance: float, toward: float) -> void:
+	var loaded := maxf(foe.arms.load[0] if foe.arms.offset[0].x < -0.12 else 0.0, foe.arms.load[1] if foe.arms.offset[1].x < -0.12 else 0.0)
+	if loaded < 0.30:
+		_loading = 0.0
+		_judged = false
+		return
+	_loading += dt
+	if _judged or _loading < lerpf(0.16, 0.07, wits) or phase != Phase.STALK or distance > outside + 0.18:
+		return
+	_judged = true
+	if _rng.randf() > wits * (1.0 - 0.6 * fighter.shock):
+		return
+	if distance < inside + 0.14 and _rng.randf() < 0.55 and fighter.arms.vigor > 0.3:
+		_reaction = -1.0
+		_dodge_left = 0.0
+		_guard_left = 0.0
+		_song = [JAB, CROSS] if _rng.randf() < 0.5 else [JAB, BODY]
+		_begin(2, _pick())
+		_prepare *= 0.45                # Straight from where the hand is.
+	else:
+		_reaction = -1.0
+		_dodge_to(Vector2(-toward, 0) if not fighter.wall.cornered() else Vector2(0, -1), 0.34)
+		_punish = 0.36
 
 
 ## How well he knows this kind of blow: seen many times tonight, or paid for last time.
@@ -493,6 +565,8 @@ func known(kind: int) -> float:
 ## Sees the player's strike after a human delay, then dodges, guards or misses it.
 ## The same thing over and over is easier to read.
 func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -> void:
+	if wits > 0.0 and not fighter.bladed():
+		_spoil(dt, foe, distance, toward)
 	var flying := foe.arms.thrust[0] > 0.1 or foe.arms.thrust[1] > 0.1 or foe.legs.thrust[0] > 0.1 or foe.legs.thrust[1] > 0.1
 	if flying and not _saw_flying:
 		_mash = minf(_mash + 1.0, 5.0)
@@ -527,7 +601,12 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 			_dodge_left = 0.0
 			_guard_left = 0.0
 			_song = []
-			_begin(1 + int(_rng.randf() < s * 0.6), CROSS if _rng.randf() < 0.6 else HOOK)
+			if _rng.randf() < wits and not fighter.bladed():
+				_song = [[CROSS, HOOK], [CROSS, BODY, HOOK], [HOOK, CROSS], [UPPERCUT, HOOK], [BODY, UPPERCUT, HOOK]][_rng.randi() % 5]
+				_begin(_song.size(), _pick())
+				_prepare *= lerpf(1.0, 0.65, wits)
+			else:
+				_begin(1 + int(_rng.randf() < s * 0.6), CROSS if _rng.randf() < 0.6 else HOOK)
 	if _reaction < 0.0:
 		return
 	_reaction -= dt
@@ -537,10 +616,10 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 	var early := phase == Phase.STRIKE and _time >= 0.0 and _time < _prepare * 0.85
 	if phase == Phase.STRIKE and not early:
 		return
-	var read := lerpf(0.34, 0.80, s) + float(temper.read) + known(_incoming) + maxf(_mash - 1.5, 0.0) * 0.12
+	var read := lerpf(0.34, 0.80, s) + 0.20 * wits + float(temper.read) + known(_incoming) + maxf(_mash - 1.5, 0.0) * 0.12
 	read *= 1.0 - 0.5 * fighter.shock
 	if phase == Phase.OPEN:
-		read *= lerpf(0.10, 0.50, s)      # He has just attacked: this is when he can be caught.
+		read *= lerpf(0.10, 0.50, s) + 0.25 * wits      # He has just attacked: this is when he can be caught.
 	elif early:
 		read *= lerpf(0.25, 0.80, s) * (0.4 if _fire() > 0.4 else 1.0)
 	if _rng.randf() > read:
@@ -556,9 +635,9 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 	var agile := float(temper.dodge) * lerpf(0.75, 1.15, s) * (1.0 - _legs) * lerpf(0.4, 1.0, fighter.arms.vigor)
 	if fighter.bladed():
 		agile = minf(agile, 0.40)
-	if _rng.randf() < agile:
+	if _rng.randf() < agile + 0.22 * wits * (1.0 - _legs):
 		_dodge_to(_way_out(toward, s))
-		if phase == Phase.STALK and _rng.randf() < float(temper.counter) * lerpf(0.55, 1.0, s):
+		if phase == Phase.STALK and _rng.randf() < maxf(float(temper.counter) * lerpf(0.55, 1.0, s), wits):
 			_punish = _dodge_left + lerpf(0.10, 0.0, s)      # Dodge, then answer.
 		elif phase == Phase.OPEN:
 			_enter(Phase.STALK)

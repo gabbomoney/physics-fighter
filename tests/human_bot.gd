@@ -7,7 +7,7 @@ extends RefCounted
 var f: Fighter
 var rules: FightRules
 var rng := RandomNumberGenerator.new()
-var good := 0.5                 ## 0 = first evening, 1 = knows every trick.
+var good := 0.5                 ## 0 = first evening, 1 = knows every trick, 2 = plays every day and loads everything.
 var _t := -1.0
 var _side := 0
 var _from := Vector2.ZERO
@@ -20,6 +20,13 @@ var _slip_dir := Vector2.ZERO
 var _seen := -1.0
 var _saw := false
 var _rest := 0.0
+
+
+var _answer := false            ## He has just slipped one: now it is his turn.
+
+
+func _sharp() -> float:
+	return clampf(good - 1.0, 0.0, 1.0)
 
 
 func step(dt: float) -> void:
@@ -38,7 +45,7 @@ func step(dt: float) -> void:
 	# He sees a blow coming, late, and not always.
 	var coming := foe.arms.offset[0].x < -0.12 or foe.arms.offset[1].x < -0.12 or foe.legs.side >= 0 or foe.arms.thrust[0] > 0.2 or foe.arms.thrust[1] > 0.2
 	if coming and not _saw:
-		_seen = rng.randf_range(0.20, 0.36)
+		_seen = rng.randf_range(0.20, 0.36) * (1.0 - 0.35 * _sharp())
 	_saw = coming
 	if _seen >= 0.0:
 		_seen -= dt
@@ -46,8 +53,9 @@ func step(dt: float) -> void:
 			var r := rng.randf()
 			if r < lerpf(0.10, 0.45, good):
 				_slip = 0.30
+				_answer = good > 1.0
 				_slip_dir = [Vector2(-toward, 0), Vector2(0, -1)][rng.randi() % 2]
-				_wait = 0.32
+				_wait = lerpf(0.32, 0.22, _sharp())
 			elif r < lerpf(0.35, 0.80, good):
 				_cover = 0.45
 	if rules.stamina[f.team] < 0.18:
@@ -64,6 +72,10 @@ func step(dt: float) -> void:
 			var r := rng.randf()
 			_wind = rng.randf_range(0.06, 0.16)
 			_from = Vector2(-rng.randf_range(0.10, 0.30), 0.0)
+			if rng.randf() < _sharp() or _answer:
+				_wind = 0.20                   # Everything he has behind it.
+				_from.x = -0.42
+			_answer = false
 			_to = Vector2(0.62, rng.randf_range(0.05, 0.16))
 			if r < 0.25:
 				_to.y = -0.24
