@@ -4,7 +4,8 @@ extends Arena
 
 
 func _init() -> void:
-	half_length = 4.2
+	half_length = 4.6
+	plaster = Vector2.ZERO
 
 
 func _decorate() -> void:
@@ -24,7 +25,7 @@ func _decorate() -> void:
 	steel.roughness = 0.42
 	var pad := _worn(Color("1d1e22"), Color("101114"), 1.4, 0.55, 0.15)
 	var trim := _worn(Color("6b1b18"), Color("431110"), 1.4, 0.5, 0.15)
-	var radius := 5.2
+	var radius := half_length / cos(PI / 8.0)
 	var corners: Array[Vector3] = []
 	for i in 8:
 		var a := TAU * (i + 0.5) / 8.0
@@ -37,11 +38,22 @@ func _decorate() -> void:
 			continue
 		var yaw := rad_to_deg(atan2(-mid.x, -mid.z))
 		var width := p.distance_to(q)
-		_textured(Vector2(width, 1.75), mid + Vector3(0, 1.0, 0), Vector3(0, yaw, 0), link, Vector2(width * 8.0, 1.75 * 8.0), true)
+		var net := _textured(Vector2(width, 1.75), mid + Vector3(0, 1.0, 0), Vector3(0, yaw, 0), link, Vector2(width * 8.0, 1.75 * 8.0), true)
+		if absf(mid.x) > 4.0:
+			_loose.append([net, net.position, 0 if mid.x < 0.0 else 1])
 		_rod(p + Vector3.UP * 1.88, q + Vector3.UP * 1.88, 0.07, pad, 14)
 		_rod(p + Vector3.UP * 0.09, q + Vector3.UP * 0.09, 0.08, trim, 14)
 		for c: Vector3 in [p, q]:
 			_rod(c, c + Vector3.UP * 1.95, 0.10, pad, 14)
+	# The sides go on toward the camera: there is no gap to fall through.
+	for s: float in [-1.0, 1.0]:
+		var near := corners[2 if s > 0.0 else 5].z
+		var long := 5.4 - near
+		var at := Vector3(s * half_length, 0, near + long * 0.5)
+		var net := _textured(Vector2(long, 1.75), at + Vector3.UP, Vector3(0, -90.0 * s, 0), link, Vector2(long * 8.0, 14.0), true)
+		_loose.append([net, net.position, 0 if s < 0.0 else 1])
+		_rod(at + Vector3(0, 1.88, -long * 0.5), at + Vector3(0, 1.88, long * 0.5), 0.07, pad, 14)
+		_rod(at + Vector3(0, 0.09, -long * 0.5), at + Vector3(0, 0.09, long * 0.5), 0.08, trim, 14)
 	_crowd(6, 30, -6.8, 24.0, -0.55, Color(0.80, 0.86, 1.0))
 	_add_flashes(14, -7.0, 20.0, -0.3)
 	# Truss with floodlights.
@@ -59,3 +71,12 @@ func _decorate() -> void:
 	_lamp(Vector3(-4.4, 2.6, 2.2), Color("ff6a4a"), 0.55, 7.0)
 	_lamp(Vector3(4.4, 2.6, 2.2), Color("5f97ff"), 0.55, 7.0)
 	_sky(Color("050608"), Color("8b97b5"), 0.30)
+
+
+## The net gives a little and sings.
+func struck(side: float, power: float, _at: Vector3) -> void:
+	_shudder(side, 1.4 * power)
+
+
+func thump(_side: float) -> Array:
+	return [&"rattle", 1.0, 1.0]

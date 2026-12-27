@@ -225,7 +225,7 @@ func show_controls(back: Callable) -> void:
 		["Montante", "Mano in basso, poi strappa in alto e avanti"],
 		["Addome", "Colpisci in basso: toglie il fiato e passa la guardia"],
 		["Calci", "Tocca il tasto sopra la levetta: SX e DX diventano gambe" if touch else "%s: il mouse passa dalle braccia alle gambe" % DesktopInput.label_of(&"switch")],
-		["Schivata", "Scorri a destra dello schermo: indietro, giù, di lato" if touch else "%s insieme a una direzione" % DesktopInput.label_of(&"dodge")],
+		["Schivata", "Scorri a destra: indietro, giù, di lato. Al muro, verso di lui" if touch else "%s e una direzione. Al muro, verso di lui" % DesktopInput.label_of(&"dodge")],
 		["Guardia", "Tieni fermo il dito a destra, fuori dai pulsanti" if touch else "Tieni %s" % DesktopInput.label_of(&"guard")],
 		["Contrattacco", "Schiva: quando leggi ORA! colpisci, fa più male"],
 		["Fiato", "Barra chiara: se è vuota i pugni sono deboli"]]

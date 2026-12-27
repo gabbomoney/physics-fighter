@@ -13,6 +13,7 @@ var hand_drives: Array[RID] = []        ## Linear drives: chest to fists, pelvis
 var _drive_sent: Array[Vector3] = [Vector3(-1, -1, -1), Vector3(-1, -1, -1), Vector3(-1, -1, -1), Vector3(-1, -1, -1)]
 var _arms_solid := true
 var _foe_arms := 0
+var _foe_body := 0
 var segments: Array[BodyProfile.SegmentDef] = []
 var joint_defs: Array[BodyProfile.JointDef] = []
 
@@ -49,6 +50,7 @@ func build(p_profile: BodyProfile, team: int) -> void:
 	var own_arms := 1 << (2 + team * 2)
 	var foe_body := 1 << (3 - team * 2)
 	_foe_arms = 1 << (4 - team * 2)
+	_foe_body = foe_body
 	var skin := PhysicsMaterial.new()
 	skin.friction = 0.35
 	skin.bounce = 0.0
@@ -183,6 +185,7 @@ func sever_arm(side: int) -> void:
 		return
 	var fore := Seg.FOREARM_L + side * 3
 	_drive(side, Seg.CHEST, pos[fore + 1], 0.0, 0.0, 0.0)
+	set_ghost(false)
 	severed[side] = true
 	PhysicsServer3D.free_rid(joints[fore])
 	joints[fore] = RID()
@@ -258,10 +261,28 @@ func set_arms_solid(on: bool) -> void:
 	if on == _arms_solid:
 		return
 	_arms_solid = on
+	if _ghost:
+		return                       # Put right when the bodies meet again.
 	for i in range(Seg.UPPER_ARM_L, Seg.HAND_R + 1):
 		if is_lost(i):
 			continue
 		bodies[i].collision_mask = bodies[i].collision_mask | _foe_arms if on else bodies[i].collision_mask & ~_foe_arms
+
+
+var _ghost := false
+
+## Two men passing each other: while it lasts their bodies do not touch. Always for both,
+## masks must stay symmetric.
+func set_ghost(on: bool) -> void:
+	if on == _ghost:
+		return
+	_ghost = on
+	for i in Seg.COUNT:
+		if is_lost(i):
+			continue
+		var arm := i >= Seg.UPPER_ARM_L and i <= Seg.HAND_R
+		var foes := _foe_body | (_foe_arms if _arms_solid or not arm else 0)
+		bodies[i].collision_mask = bodies[i].collision_mask & ~(_foe_body | _foe_arms) if on else bodies[i].collision_mask | foes
 
 
 var _legs_catch := true

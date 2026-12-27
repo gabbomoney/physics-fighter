@@ -53,6 +53,7 @@ func _ready() -> void:
 			takes.append(load("%s%s_%d.wav" % [DIR, id, i]))
 		_bank[id] = takes
 	_bank[&"tick"] = [_click()] as Array[AudioStream]
+	_bank[&"alarm"] = [_alarm()] as Array[AudioStream]
 	var beat: AudioStreamWAV = load(DIR + "music.wav").duplicate()
 	beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	beat.loop_begin = 0
@@ -99,4 +100,25 @@ func _click() -> AudioStreamWAV:
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = 22050
 	wav.data = data
+	return wav
+
+
+## An old car alarm: two tired notes, softened by the walls around.
+static func _alarm() -> AudioStreamWAV:
+	const RATE := 11025
+	var bytes := PackedByteArray()
+	var count := int(RATE * 4.2)
+	bytes.resize(count * 2)
+	var phase := 0.0
+	var soft := 0.0
+	for i in count:
+		var t := float(i) / RATE
+		phase += TAU * (690.0 if fposmod(t * 1.3, 1.0) < 0.5 else 540.0) / RATE
+		var raw := (1.0 if sin(phase) > 0.0 else -1.0) * smoothstep(0.0, 0.02, t) * smoothstep(4.2, 3.4, t)
+		soft += (raw - soft) * 0.33
+		bytes.encode_s16(i * 2, int(soft * 9000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = RATE
+	wav.data = bytes
 	return wav

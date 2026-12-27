@@ -51,7 +51,8 @@ var _haze: Array[MeshInstance3D] = []
 
 
 func _init() -> void:
-	half_length = 4.2
+	half_length = 4.4
+	plaster = Vector2(1.10, 1.10)
 	rim_color = Color(0.42, 0.56, 1.0)
 	rim_power = 0.95
 
@@ -72,6 +73,19 @@ func _decorate() -> void:
 	hall.cap_bottom = false
 	var wall := MeshKit.add(self, hall, _shader(HALL, noise), Vector3(0, 6.0, 0))
 	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# A padded barrier all round, the size of the light.
+	var pad := _worn(Color("2c3350"), Color("171b2e"), 0.9, 0.8)
+	var rail := _worn(Color("8a5a34"), Color("4c301c"), 1.2, 0.5, 0.15)
+	var first := get_child_count()
+	for panel in _round(5.2, 1.18):
+		var at: Vector3 = panel[0]
+		var turn := Vector3(0, panel[1], 0)
+		var side := (0 if at.x < 0.0 else 1) if absf(panel[2].x) > 0.9 else -1
+		for part: Array in [[Vector3(panel[3] - 0.03, 1.14, 0.16), 0.08, 0.57, pad], [Vector3(panel[3] + 0.05, 0.09, 0.22), 0.09, 1.18, rail]]:
+			var node := _slab(part[0], at - panel[2] * part[1] + Vector3.UP * part[2], part[3], turn)
+			if side >= 0:
+				_loose.append([node, node.position, side])
+	_no_shade(first)
 	_beam(Vector3(0.0, 9.5, -1.6), Vector3(0.0, 0.0, -0.9), 0.55, 4.1, Color(0.26, 0.36, 0.80), 0.55)
 	_beam(Vector3(0.4, 9.5, -1.8), Vector3(0.0, 0.0, -0.7), 0.30, 2.5, Color(0.85, 0.66, 0.50), 0.26)
 	var soft := _soft_disc()
@@ -94,6 +108,14 @@ func _decorate() -> void:
 	_rim(Vector3(-18, 158, 0), Color("6f8dff"), 0.45)
 	_rim(Vector3(-10, -8, 0), Color("8fa4e8"), 0.16)
 	_sky(Color("0a1026"), Color("6d7cc6"), 0.27)
+
+
+func struck(side: float, power: float, _at: Vector3) -> void:
+	_shudder(side, power)
+
+
+func thump(_side: float) -> Array:
+	return [&"shield", 0.9, 0.55]
 
 
 ## Dust hanging in the light.

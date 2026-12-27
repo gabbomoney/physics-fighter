@@ -98,6 +98,11 @@ Semplificazioni dichiarate:
 ## Menu
 - `src/ui/slab.gd`: la piastra inclinata di cui sono fatte tutte le schermate. `src/ui/menu_screen.gd`: pagine; palestra e caserma sono stanze con schede in basso (`flow.hub_tab`). I ritratti delle carriere li scatta `GameFlow._shoot` con una seconda camera.
 
+## Pareti
+- `Arena.limit` è la faccia interna delle pareti laterali, uguale per fisica, disegno, piedi e telecamera. `elastic` = corde. Ogni arena disegna le sue: `_round()` (muro che gira verso la telecamera), `ParkedCar`, rete, corde che si piegano. `struck()` e `thump()`: cosa fa e che suono ha quando ci si sbatte.
+- `src/character/wall_sense.gd`: `send()` è la spinta di un colpo forte (la decide `FightRules._send`), `crashed` lo schianto, `escape()` la via d'uscita: schivata verso l'altro con le spalle al muro. Durante il passaggio `RagdollRig.set_ghost()` toglie le collisioni a tutti e due insieme.
+- Il muro toglie vita ma non finisce nessuno da solo. Prova: `walls`.
+
 ## Piedi
 - `BodyMesh.FOOT_RINGS` / `BOOT_RINGS`: anelli che girano attorno al collo del piede come un calzino, così tallone, caviglia e gamba sono una pelle sola. Le dita sono in `TOES`.
 

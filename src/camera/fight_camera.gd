@@ -108,6 +108,8 @@ func _update(blend: float) -> void:
 		Shot.WIDE:
 			focus = Vector3(sin(_t * 0.25) * 0.35, 1.25, -0.8)
 			eye = Vector3(sin(_t * 0.25) * 1.7, 1.75, 8.0)
+	# Never on the other side of a wall.
+	eye.x = clampf(eye.x, -Arena.limit + 0.45, Arena.limit - 0.45)
 	h_offset = lerpf(h_offset, -side_shift, blend)
 	_focus = _focus.lerp(focus, blend)
 	_eye = _eye.lerp(eye, blend)

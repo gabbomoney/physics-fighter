@@ -130,6 +130,8 @@ func _compute_ideals(facing: Basis, desired_vel: Vector3, contained: bool) -> vo
 		ideal[side] = Vector3(hip.x + from_hip.x, 0, hip.z + from_hip.z)
 	if calm and swinging >= 0:
 		ideal[swinging] = _beside_other_foot(swinging, facing)
+	for side in 2:                      # Nobody can put a foot inside a wall.
+		ideal[side].x = clampf(ideal[side].x, -Arena.limit + 0.13, Arena.limit - 0.13)
 
 
 ## Correct stance position of a foot measured from where the other one stands.

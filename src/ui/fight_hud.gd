@@ -13,6 +13,7 @@ var round_text := ""
 var endless := false
 var badge := "KO"
 var clock := 60.0
+var tip := ""                    ## A line of advice, while it is useful.
 var _trail: Array[float] = [100.0, 100.0]
 var _flash: Array[float] = [0.0, 0.0]
 var _jolt: Array[float] = [0.0, 0.0]
@@ -102,6 +103,12 @@ func _draw() -> void:
 		var y := top + HEIGHT + 50.0
 		draw_colored_polygon(PackedVector2Array([Vector2(x + 14, y), Vector2(x + wide + 14, y), Vector2(x + wide, y + 42), Vector2(x, y + 42)]), Color(Style.CREAM, a))
 		draw_string(_font, Vector2(x + 28, y + 30), said, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(Style.INK, a))
+	if tip != "":
+		var wide := _font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 56.0
+		var x := mid - wide * 0.5
+		var y := r.end.y - 58.0
+		draw_colored_polygon(PackedVector2Array([Vector2(x + 14, y), Vector2(x + wide + 14, y), Vector2(x + wide, y + 42), Vector2(x, y + 42)]), Color(Style.GOLD, 0.94))
+		draw_string(_font, Vector2(x + 34, y + 30), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Style.INK)
 	var left := ceili(clock)
 	if endless:
 		Lettering.draw(self, badge, Vector2(mid - Lettering.width_of(badge) * 2.2, top - 2.0), 44.0, Style.CREAM, 4.5)

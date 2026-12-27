@@ -19,6 +19,31 @@ var rim_power := 0.55
 var exposure := 1.0
 
 var _t := 0.0
+## Inner face of the side walls, the same for everybody in the place (m from the centre).
+static var limit := 5.0
+static var soft := false               ## Ropes: they give, and throw back.
+static var _press := [Vector2.ZERO, Vector2.ZERO]     ## Left, right: depth and place (z) of who leans there.
+@export var elastic := false
+## How high blood can stick on the left and on the right side (m). 0 = it goes through.
+var plaster := Vector2(1.9, 1.9)
+static var stains := Vector2(1.9, 1.9)
+
+
+## Somebody is leaning on a side.
+static func press(side: float, depth: float, z: float) -> void:
+	var k := 0 if side < 0.0 else 1
+	if depth > _press[k].x:
+		_press[k] = Vector2(depth, z)
+
+
+## A body has just met one side. power 0..1. Subclasses shake, rattle, sound the alarm.
+func struck(_side: float, _power: float, _at: Vector3) -> void:
+	pass
+
+
+## What it sounds like: [id, volume, pitch].
+func thump(_side: float) -> Array:
+	return [&"fall", 1.0, 0.8]
 
 
 static func create(id: StringName) -> Arena:
@@ -34,12 +59,75 @@ static func create(id: StringName) -> Arena:
 func _ready() -> void:
 	BodyVisual.rim = [Vector3(rim_color.r, rim_color.g, rim_color.b), rim_power]
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	limit = half_length
+	soft = elastic
+	stains = Vector2.ZERO if elastic else plaster
+	_press = [Vector2.ZERO, Vector2.ZERO]
 	_solid(Vector3(half_length * 2.0 + 12.0, 0.5, 14.0), Vector3(0, -0.25, 0))
-	# Invisible limits keep bodies inside the playable strip.
+	# The sides are where each place draws its walls; front and back only keep bodies on the strip.
 	for s: float in [-1.0, 1.0]:
-		_solid(Vector3(0.5, 4.0, 14.0), Vector3(s * (half_length + 0.25), 2.0, 0), true)
+		_side(s)
 		_solid(Vector3(half_length * 2.0, 4.0, 0.5), Vector3(0, 2.0, s * (half_depth + 0.25)), true)
 	_decorate()
+
+
+## What stops a body on one side.
+func _side(s: float) -> void:
+	_solid(Vector3(0.5, 4.0, 14.0), Vector3(s * (half_length + 0.25 + (0.45 if elastic else 0.0)), 2.0, 0), true)
+
+
+## A wall that runs behind the fighters and comes round on both sides toward the camera:
+## [centre of the inner face, turn in degrees, inward direction], one for each panel.
+func _round(behind: float, step: float, front := 5.2) -> Array[Array]:
+	var line: Array[Vector3] = []
+	var from := -0.5
+	for i in 12:
+		line.append(Vector3(-half_length, 0, lerpf(front, from, i / 12.0)))
+	for i in 61:
+		var a := lerpf(-PI * 0.5, PI * 0.5, i / 60.0)
+		line.append(Vector3(sin(a) * half_length, 0, from - cos(a) * (behind + from)))
+	for i in range(1, 13):
+		line.append(Vector3(half_length, 0, lerpf(from, front, i / 12.0)))
+	var out: Array[Array] = []
+	var last := line[0]
+	for p in line:
+		if p.distance_to(last) < step:
+			continue
+		var t := (p - last).normalized()
+		out.append([(p + last) * 0.5, rad_to_deg(atan2(-t.z, t.x)), Vector3(-t.z, 0, t.x), p.distance_to(last)])
+		last = p
+	return out
+
+
+## Walls that come round toward the camera would put half the fight in the dark.
+func _no_shade(from: int) -> void:
+	for i in range(from, get_child_count()):
+		var node := get_child(i) as GeometryInstance3D
+		if node and absf(node.position.x) > half_length - 0.9:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Panels that jump when hit: [node, where it belongs, side].
+var _loose: Array[Array] = []
+var _jolt := [0.0, 0.0]
+var _jolt_age := [9.0, 9.0]
+
+
+func _shudder(side: float, power: float) -> void:
+	var k := 0 if side < 0.0 else 1
+	_jolt[k] = power
+	_jolt_age[k] = 0.0
+
+
+func _shake_loose(dt: float) -> void:
+	for k in 2:
+		if _jolt_age[k] > 1.6:
+			continue
+		_jolt_age[k] += dt
+		var push: float = (-1.0 if k == 0 else 1.0) * _jolt[k] * 0.11 * sin(_jolt_age[k] * 26.0 + 0.6) * exp(-_jolt_age[k] * 4.5)
+		for one in _loose:
+			if one[2] == k:
+				one[0].position.x = one[1].x + push
 
 
 ## Neutral test arena.
@@ -299,6 +387,7 @@ func _add_flashes(count: int, z: float, width: float, base_y: float) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	_shake_loose(dt)
 	for mi in _flashes:
 		mi.visible = randf() < dt * (0.10 + 1.6 * _cheer)
 	_cheer = move_toward(_cheer, 0.0, dt * 0.6)

@@ -410,13 +410,19 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		_wait = maxf(_wait, 0.25)
 	match phase:
 		Phase.STALK:
-			_wait -= dt * (1.8 if foe.shock > 0.4 and s > 0.5 else 1.0)
+			_wait -= dt * (1.8 if foe.shock > 0.4 and s > 0.5 else 1.0) * (1.0 + 0.6 * s * float(foe.wall.cornered()))
 			if _crowded > lerpf(0.8, 0.30, s):
 				_crowded = 0.0
 				if _rng.randf() < 0.30 + 0.4 * s * float(temper.dodge) and fire < 0.4:
 					_dodge_to(Vector2(-toward, 0), 0.36)      # Too close: out, and start again.
 				else:
 					_begin(1 + int(_rng.randf() < s), JAB if _rng.randf() < 0.45 else UPPERCUT)
+			elif fighter.wall.pinned > lerpf(1.5, 0.45, s) and _dodge_left <= 0.0 and distance < 1.2:
+				fighter.wall.pinned = 0.0
+				if _rng.randf() < 0.25 + 0.6 * s:
+					_dodge_to(Vector2(toward, 0), 0.34)       # Under his arms, and out.
+				else:
+					_begin(1, BODY)
 			elif _wait <= 0.0 and not tired and _dodge_left <= 0.0:
 				_guard_left = 0.0
 				_enter(Phase.ENTER)
@@ -461,7 +467,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	var error := distance - wanted
 	var step := clampf(error * 4.0, -1.0, 1.0) * pace if absf(error) > 0.04 else 0.0
 	if _dodge_left > 0.0 and _dodge_dir.x != 0.0:
-		step = -1.0                       # Backwards with the feet too, not only with the head.
+		step = signf(_dodge_dir.x * toward)      # With the feet too, not only with the head.
 	intent.move = Vector2(toward * step, 0.0)
 	if fetching and _dodge_left <= 0.0:
 		var away := prize - fighter.rig.com.x
@@ -565,6 +571,9 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 
 ## Good fighters go where that blow does not reach; the others go where they always go.
 func _way_out(toward: float, s: float) -> Vector2:
+	if fighter.wall.cornered():
+		# Nothing behind: past him, or down.
+		return Vector2(toward, 0) if _rng.randf() < 0.2 + 0.55 * s else Vector2(0, -1)
 	var ways: Array = temper.ways.duplicate()
 	if _rng.randf() < 0.25 + 0.6 * s:
 		match _incoming:

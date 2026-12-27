@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "tempers", "training", "falls",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "tempers", "training", "falls", "walls",
 ]
 
 var m: Match
@@ -1671,3 +1671,81 @@ func kicks() -> void:
 	check("back to fists", a.intent.arm_active[1] and not a.intent.leg_active[1] and a.legs.side < 0)
 	_finger(0, t.centers[R.ARM_R], false)
 	check("joints tight", max_separation < 0.05, "%.3f %s" % [max_separation, worst_joint])
+
+
+## The sides of every place are real: thrown men hit them, ropes throw them back, and
+## whoever is cornered can slip out and trap the other.
+func walls() -> void:
+	var rules := FightRules.new()
+	add_child(rules)
+	rules.bind(m)
+	var got := []
+	rules.slammed.connect(func(who: int, amount: float, speed: float, side: float, soft: bool) -> void: got.append([who, amount, speed, side, soft]))
+	for id: StringName in [&"cage", &"ring", &"alley", &"stage", &"colosseum"]:
+		await place(1.2)                # Nobody may stand where the next wall will be.
+		m.set_arena(id)
+		await ticks(3)
+		for side: float in [1.0, -1.0]:
+			var victim := b if side > 0.0 else a
+			var other := a if side > 0.0 else b
+			victim.spawn_x = side * (Arena.limit - 0.9)
+			other.spawn_x = side * (Arena.limit - 1.9)
+			m.reset()
+			rules.start_round()
+			rules.active = true
+			await secs(0.5)
+			got.clear()
+			victim.wall.send(side, 4.6)
+			var far := 0.0
+			for i in int(1.2 * Engine.physics_ticks_per_second):
+				await ticks(1)
+				for s: int in [Seg.PELVIS, Seg.CHEST, Seg.HEAD]:
+					far = maxf(far, victim.rig.pos[s].x * side)
+			var hit: bool = got.size() == 1 and got[0][3] == side and got[0][4] == Arena.soft
+			check("%s %+d: he hits it once" % [id, int(side)], hit, str(got))
+			check("%s %+d: and does not go through" % [id, int(side)], far < Arena.limit + (0.45 if Arena.soft else 0.12), "%.2f of %.2f" % [far, Arena.limit])
+			if Arena.soft:
+				check("the ropes throw him back", victim.wall.room() > 0.45 and got[0][1] == 0.0, "%.2f m" % victim.wall.room())
+			else:
+				check("it hurts, and it does not kill", hit and got[0][1] > 0.5 and got[0][1] < 10.0)
+	# A loaded punch really sends him there.
+	var reached := 0
+	var landed := []
+	rules.damaged.connect(func(_v: int, amount: float, h: HitEvent, _c: bool) -> void: landed.append([snappedf(amount, 0.1), Seg.keys()[h.target], snappedf(b.wall.sent, 0.1)]))
+	for k in 4:
+		b.spawn_x = Arena.limit - 1.15
+		a.spawn_x = b.spawn_x - 0.95
+		m.reset()
+		rules.start_round()
+		rules.active = true
+		got.clear()
+		await secs(0.4)
+		b.intent.arm_active = [true, true]
+		b.intent.arm_offset = [Vector2(0.20, -0.55), Vector2(0.20, -0.55)]
+		await secs(0.3)
+		await draw_path(a, 1, [Vector2(-0.40, 0.0), Vector2(0.64, 0.12)], [0.22, 0.09])
+		await secs(1.2)
+		reached += int(got.size() > 0)
+	check("a loaded punch puts him against the wall", reached >= 3, "%d of 4 %s" % [reached, landed])
+	# The way out, on both sides.
+	for side: float in [1.0, -1.0]:
+		var victim := b if side > 0.0 else a
+		var other := a if side > 0.0 else b
+		victim.spawn_x = side * (Arena.limit - 0.40)
+		other.spawn_x = side * (Arena.limit - 1.25)
+		m.reset()
+		await secs(0.6)
+		check("he is cornered, the other is not", victim.wall.cornered() and not other.wall.cornered())
+		victim.intent.dodge = Vector2(-side, 0)
+		await secs(0.30)
+		victim.intent.dodge = Vector2.ZERO
+		await secs(0.9)
+		check("he slips past and the places are swapped", (victim.rig.com.x - other.rig.com.x) * side < -0.4, "%.2f %.2f" % [victim.rig.com.x, other.rig.com.x])
+		check("now the other has the wall behind", other.wall.room() < 1.3 and victim.wall.room() > 3.0, "%.2f" % other.wall.room())
+		check("both on their feet, solid again", victim.state == Fighter.State.STABLE and other.state == Fighter.State.STABLE and victim.wall.passing == 0.0 and not victim.rig._ghost and not other.rig._ghost)
+	# In the open the same gesture is only a lean forward.
+	await place(1.0)
+	b.intent.dodge = Vector2(-1, 0)
+	await secs(0.5)
+	check("no tricks in the open", b.wall.passing == 0.0 and b.rig.com.x > a.rig.com.x)
+	check("joints hold", max_separation < 0.09, "%.3f %s" % [max_separation, worst_joint])

@@ -11,6 +11,7 @@ signal knocked_down(who: int)
 signal knocked_out(who: int)
 signal counted(who: int)               ## Out of energy, but he may beat the count.
 signal combo_changed(who: int, count: int)
+signal slammed(who: int, amount: float, speed: float, side: float, soft: bool)   ## Against a wall, a car, a fence, the ropes.
 signal stoned(attacker: int, hit: HitEvent)   ## Hit with what he had in his hand.
 signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
@@ -91,6 +92,9 @@ func _watch_fighters() -> void:
 			if s == Fighter.State.FALLING and active:
 				falls[who] += 1
 				knocked_down.emit(who))
+		fighter(who).wall.crashed.connect(func(speed: float, side: float, soft: bool) -> void: _on_crash(who, speed, side, soft))
+		fighter(who).wall.escaped.connect(func() -> void:
+			stamina[who] = maxf(stamina[who] - 0.06, 0.0))
 
 
 func fighter(who: int) -> Fighter:
@@ -268,6 +272,27 @@ static func _part(target: int, dip: float) -> String:
 	return "legs" if target >= Seg.THIGH_L else "body"
 
 
+## The wall hits as hard as he was thrown into it. It never finishes a man by itself.
+func _on_crash(who: int, speed: float, side: float, soft: bool) -> void:
+	var amount := 0.0
+	if active and not soft:
+		amount = minf(clampf((speed - 0.9) * 3.4, 0.0, 9.0) * toll, health[who] - 1.0)
+		health[who] -= amount
+		round_damage[1 - who] += amount
+		dealt[1 - who] += amount
+		stamina[who] = maxf(stamina[who] - 0.04 * speed, 0.0)
+		fighter(who).receive_shock(Seg.HEAD, 3.2 * speed)
+	slammed.emit(who, amount, speed, side, soft)
+
+
+## Good blows move people. Heavy men less, strong men more.
+func _send(hit: HitEvent, speed: float) -> void:
+	var mass := hit.defender.profile.total_mass
+	if speed > 1.8 and hit.defender.wall.room() < 1.8:
+		speed *= 1.95                    # With a wall that close, a good blow is meant to get him there.
+	hit.defender.wall.send(hit.attacker.facing_basis().x.x, speed * clampf(88.0 / mass, 0.72, 1.2) * clampf(hit.attacker.profile.power, 0.95, 1.3))
+
+
 func _on_hit(hit: HitEvent) -> void:
 	if not active:
 		return
@@ -285,6 +310,8 @@ func _on_hit(hit: HitEvent) -> void:
 			# A guard stops a kick, but it is felt through the arms.
 			_loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] = false
 			health[victim] = maxf(health[victim] - minf(hit.impulse * 0.05, 2.5), 1.0)
+		if _loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] and _weight[attacker * 4 + RagdollRig.limb_of(hit.striker)] > 0.5:
+			_send(hit, 1.6)              # The guard holds, the feet do not.
 		damaged.emit(victim, 0.0, hit, false)
 		return
 	# One punch, one hit: a fist that stays against the face or brushes neck and chest on
@@ -340,6 +367,11 @@ func _on_hit(hit: HitEvent) -> void:
 	if hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS]:
 		# Body shots empty the lungs, the belly most of all.
 		stamina[victim] = maxf(stamina[victim] - amount / toll * (0.022 if hit.target == Seg.ABDOMEN else 0.012), 0.0)
+	var force := clampf((amount / toll - 4.5) / 8.0, 0.0, 1.0)
+	if _weight[arm] > 0.45 and amount / toll > 2.5:
+		force = maxf(force, 0.42 * _weight[arm] + 0.10)     # All his weight was behind it.
+	if force > 0.0 or kick and hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS]:
+		_send(hit, maxf(lerpf(1.7, 4.8, force), 3.4 if kick else 0.0))
 	landed[attacker] += 1
 	combo[attacker] += 1
 	best_combo[attacker] = maxi(best_combo[attacker], combo[attacker])

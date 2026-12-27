@@ -377,6 +377,9 @@ func _move_drops(dt: float) -> void:
 		if p.y <= 0.0:
 			_splat(p, v, _drops_size[i])
 			gone = true
+		elif absf(p.x) > Arena.limit and p.y < (Arena.stains.x if p.x < 0.0 else Arena.stains.y):
+			_wall_stain(signf(p.x), p.y, p.z, _drops_size[i] * _rng.randf_range(7.0, 13.0))
+			gone = true
 		elif absf(p.x) > 9.0 or absf(p.z) > 6.0:
 			gone = true
 		else:
@@ -503,6 +506,28 @@ func _add_stain(p: Vector3, length: float, width: float, yaw: float, shape: int,
 	_floor.set_instance_custom_data(i, Color(shape, 0.0, 0.96, 0.0))
 	if grow_to > 0.0:
 		_stain_grow.append({i = i, p = p, yaw = yaw, size = length, to = grow_to})
+
+
+## The same stains, standing up.
+func _wall_stain(side: float, y: float, z: float, size: float, long := 1.0) -> void:
+	_add_stain(Vector3.ZERO, size, size, 0.0, _rng.randi() % 2)
+	var i := posmod(_stain_next - 1, MAX_STAINS)
+	var flat := Basis(Vector3(0, 0, 1), Vector3(-side, 0, 0), Vector3(0, 1, 0)).rotated(Vector3.RIGHT, _rng.randf_range(-0.5, 0.5) if long == 1.0 else 0.0)
+	if flat.determinant() < 0.0:
+		flat.x = -flat.x
+	_floor.set_instance_transform(i, Transform3D(Basis(flat.x * size, flat.y, flat.z * size * long), Vector3(side * (Arena.limit - 0.006 - i * 0.00001), y, z)))
+
+
+## A bleeding man thrown against a wall leaves his mark on it.
+func on_wall(who: int, side: float, power: float) -> void:
+	if level == 0 or (_wounds[who] as Array).is_empty() and _stumps.is_empty():
+		return
+	var h := _fighters[who].rig.pos[Seg.HEAD]
+	for i in int((3.0 + 8.0 * power) * (1.0 if level == 2 else 0.4)):
+		var y := h.y + _rng.randfn(-0.05, 0.13)
+		if y > (Arena.stains.x if side < 0.0 else Arena.stains.y) - 0.05:
+			continue
+		_wall_stain(side, y, h.z + _rng.randfn(0, 0.16), _rng.randf_range(0.03, 0.16), _rng.randf_range(1.0, 2.2))
 
 
 func _grow_pools(dt: float) -> void:

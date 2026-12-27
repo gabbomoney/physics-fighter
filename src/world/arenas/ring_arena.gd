@@ -4,7 +4,8 @@ extends Arena
 
 
 func _init() -> void:
-	half_length = 3.1
+	half_length = 3.52
+	elastic = true
 	rim_color = Color(1.0, 0.78, 0.52)
 
 
@@ -21,7 +22,7 @@ func _decorate() -> void:
 	steel.metallic = 0.7
 	steel.roughness = 0.4
 	for i in 4:
-		if posts[i].z < 0.0:
+		if true:
 			_rod(posts[i], posts[i] + Vector3.UP * 1.62, 0.06, steel, 14)
 			_slab(Vector3(0.20, 1.18, 0.16), posts[i] + Vector3(-signf(posts[i].x) * 0.13, 0.85, 0.13), _worn(pads[i], pads[i].darkened(0.5), 1.5, 0.5, 0.2), Vector3(0, 45 * signf(posts[i].x), 0))
 	var ropes := [Color("6d1a1a"), Color("a79f8e"), Color("23395f"), Color("a79f8e")]
@@ -29,8 +30,12 @@ func _decorate() -> void:
 		var y := 0.42 + level * 0.32
 		var rope := _worn(ropes[level], ropes[level].darkened(0.5), 3.0, 0.7)
 		_rope(posts[0] + Vector3.UP * y, posts[1] + Vector3.UP * y, rope)
-		_rope(posts[0] + Vector3.UP * y, posts[3] + Vector3.UP * y, rope)
-		_rope(posts[1] + Vector3.UP * y, posts[2] + Vector3.UP * y, rope)
+		for side in 2:
+			var pieces: Array[MeshInstance3D] = []
+			for k in PIECES:
+				pieces.append(MeshKit.add(self, MeshKit.cylinder(0.021, 0.021, 1.0, 8), rope))
+			_sides.append([side, y, pieces])
+			_stretch(_sides[-1], Vector2.ZERO)
 	for x: float in [-1.2, 1.2]:
 		_slab(Vector3(0.03, 1.02, 0.015), Vector3(x, 0.90, -2.9), _worn(Color("a79f8e"), Color("6c6559"), 2.0))
 	for x: float in [-1.0, 1.0]:
@@ -51,6 +56,48 @@ func _decorate() -> void:
 	_rim(Vector3(-24, 160, 0), Color("ffb978"), 0.75)
 	_lamp(Vector3(0, 3.2, 2.8), Color("ffc58a"), 0.45, 8.0)
 	_sky(Color("060403"), Color("a48a72"), 0.26)
+
+
+const PIECES := 9
+var _sides: Array[Array] = []          ## [side, height, pieces]
+var _bulge := [Vector2.ZERO, Vector2.ZERO]
+
+
+## A side rope between its two posts, pushed out where somebody leans on it.
+func _stretch(rope: Array, push: Vector2) -> void:
+	var s := -1.0 if rope[0] == 0 else 1.0
+	var last := Vector3.ZERO
+	for k in PIECES + 1:
+		var t := float(k) / PIECES
+		var z := lerpf(-2.9, 2.5, t)
+		var held := sin(t * PI)
+		var out := push.x * exp(-pow((z - push.y) / 0.95, 2.0)) * minf(held * 3.0, 1.0)
+		var p := Vector3(s * (3.55 + out), rope[1] - 0.045 * held - 0.12 * out, z)
+		if k > 0:
+			var way := p - last
+			var y := way.normalized()
+			var x := y.cross(Vector3.RIGHT).normalized()
+			(rope[2][k - 1] as MeshInstance3D).transform = Transform3D(Basis(x, y * way.length(), x.cross(y)), (p + last) * 0.5)
+		last = p
+
+
+func _process(dt: float) -> void:
+	super(dt)
+	for side in 2:
+		var leaning: Vector2 = Arena._press[side]
+		Arena._press[side] = Vector2.ZERO
+		var before: Vector2 = _bulge[side]
+		var now := leaning if leaning.x > before.x else Vector2(move_toward(before.x, leaning.x, dt * 2.6), before.y)
+		if now == before and now.x == 0.0:
+			continue
+		_bulge[side] = now
+		for rope in _sides:
+			if rope[0] == side:
+				_stretch(rope, now)
+
+
+func thump(_side: float) -> Array:
+	return [&"swing_heavy", 1.0, 0.6]
 
 
 ## Ropes sag a little: five straight pieces are enough.

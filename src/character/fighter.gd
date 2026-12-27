@@ -42,6 +42,7 @@ var legs: LegController
 var balance: BalanceController
 var recovery: RecoveryController
 var footing: FootingController
+var wall: WallSense                   ## What he has behind his back.
 var facing_yaw := 0.0
 var torso_target := Basis.IDENTITY
 ## Loss of muscle control caused by impacts, 0..1. Decays over time.
@@ -82,6 +83,7 @@ func _ready() -> void:
 	steps = StepController.new(rig, balance)
 	recovery = RecoveryController.new(rig)
 	footing = FootingController.new(rig)
+	wall = WallSense.new(self)
 	Tuning.changed.connect(func(param: StringName) -> void:
 		if param == &"body_mass":
 			rig.refresh_mass())
@@ -128,6 +130,7 @@ func reset() -> void:
 	legs.reset()
 	steps.reset()
 	balance.reset()
+	wall.reset()
 	_set_state(State.STABLE)
 	rig.set_arm_self_collision(false)
 
@@ -206,7 +209,10 @@ func _physics_process(dt: float) -> void:
 	var controlled := state == State.STABLE or state == State.STUMBLING
 	var walk_goal := intent.move.x * Tuning.move_speed * (1.0 - shock) * (1.0 - 0.65 * leg_shock) * (0.0 if legs.side >= 0 else 1.0) if controlled else 0.0
 	_walk = move_toward(_walk, walk_goal, dt * 14.0)
-	var desired_vel := Vector3(_walk + (_dash + _step_in(dt)) * facing_basis().x.x, 0, 0) if controlled else Vector3.ZERO
+	var thrown := wall.update(dt, controlled)
+	# A man flying backwards does not walk forward.
+	_walk *= 1.0 - clampf(absf(thrown) * 0.25, 0.0, 1.0) if thrown != 0.0 else 1.0
+	var desired_vel := Vector3(thrown + _walk + (_dash + _step_in(dt)) * facing_basis().x.x, 0, 0) if controlled else Vector3.ZERO
 
 	balance.sense(dt, steps, desired_vel)
 	footing.sense(dt, balance.supported, 1.0 - _buckle() if controlled else 0.0)
@@ -247,19 +253,23 @@ func _update_posture_inputs(dt: float) -> void:
 	if dodging:
 		wanted /= maxf(absf(wanted.x), absf(wanted.y))   # Diagonals do both moves fully.
 	_dodge = _dodge.lerp(wanted, 1.0 - exp(-dt / (0.03 if dodging else 0.10)))
+	if dodging and not _was_dodging and wanted.x > 0.6 and wall.can_escape():
+		wall.escape()
 	if dodging and not _was_dodging:
 		# Ducking gives a little ground, or the head would bump the opponent's gloves.
 		_dash = wanted.x * 4.0 - maxf(-wanted.y, 0.0) * (1.0 - absf(wanted.x)) * 1.8
 	_was_dodging = dodging
 	_dash = move_toward(_dash, 0.0, dt * 13.0)
 	var crouch_goal := clampf(-intent.move.y, 0.0, 1.0) * 0.26 + maxf(-_dodge.y, 0.0) * 0.49 + absf(_dodge.x) * 0.04
-	crouch_goal = minf(crouch_goal, 0.50) + squat
+	crouch_goal = minf(crouch_goal, 0.50) + squat + (0.20 if wall.passing > 0.0 else 0.0)
 	var reach_lean := maxf(arms.extension[0] * 0.10, arms.extension[1] * 0.14) + arms.step_in * 0.35
 	# The torso leans away from a leg that goes up, and into one that is drawn back.
 	var kicking := maxf(legs.effort[0], legs.effort[1])
 	reach_lean -= kicking * (0.05 + 0.62 * legs.height * maxf(legs.extension[0], legs.extension[1]))
 	var lean_goal := 0.06 + clampf(intent.move.y, 0.0, 1.0) * 0.28 + reach_lean \
 		+ _dodge.x * 0.50 + maxf(-_dodge.y, 0.0) * 0.14 + clampf(-intent.move.y, 0.0, 1.0) * 0.22 + intent.move.x * f * 0.05
+	# Thrown backwards, the shoulders go first; against a wall they stay there a moment.
+	lean_goal -= wall.reel()
 	# Dodging and crouching carry the hands along; the lean of a punch does not.
 	var own_lean := lean_goal - reach_lean - 0.06
 	_carry_lean = lerpf(_carry_lean, own_lean, 1.0 - exp(-dt / (0.02 if dodging else 0.07)))
@@ -395,8 +405,8 @@ func _update_balance(dt: float, desired_vel: Vector3) -> void:
 			var limit := sqrt(maxf(leg * leg - dx * dx, 0.05)) + (profile.ankle_height + 0.05) * profile.scale
 			height = minf(height, limit)
 	balance.update(dt, torso_target, height, center, desired_vel)
-	footing.update(torso_target, height, desired_vel, -LANE_SLIP * maxf(_dodge.y, 0.0),
-		opponent.rig if opponent and opponent.state < State.FALLING else null, facing.x.x)
+	footing.update(torso_target, height, desired_vel, -LANE_SLIP * maxf(_dodge.y, 0.0) + wall.lane(),
+		opponent.rig if opponent and opponent.state < State.FALLING and not wall.apart() else null, facing.x.x)
 
 
 # --- Stability -------------------------------------------------------------------

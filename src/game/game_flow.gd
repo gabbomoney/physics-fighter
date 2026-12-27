@@ -147,6 +147,7 @@ func _ready() -> void:
 		_slow(0.22, 1.0)
 		_end_round(1 - who, true))
 	rules.counted.connect(_count)
+	rules.slammed.connect(_on_slammed)
 	rules.combo_changed.connect(func(who: int, count: int) -> void:
 		if count >= 2:
 			hud.pop_combo(who))
@@ -1295,6 +1296,7 @@ func _process(dt: float) -> void:
 		if not _busy:
 			_heat = minf(_heat + dt / 110.0, 1.0)
 			match_node.brain.hurt = 1.0 - rules.health[1] / 100.0
+			_show_way_out(dt)
 			if in_colosseum:
 				match_node.brain.tempt(drops.prize())
 			if not hud.endless:
@@ -1450,6 +1452,52 @@ func _on_landed(speed: float, f: Fighter) -> void:
 	air.dust(f.rig.com, 1.0)
 	sound.play(&"fall", clampf(speed * 0.30, 0.45, 1.0))
 	match_node.camera.shake(clampf(speed * 0.012, 0.015, 0.045))
+
+
+var _trapped := 0.0
+var _taught := 0                  ## Times the way out of a corner has been shown.
+
+## With his back to the wall somebody tells him how to get out. A few times, then he knows.
+func _show_way_out(dt: float) -> void:
+	var me := match_node.player
+	var close := absf(match_node.opponent.rig.com.x - me.rig.com.x) < 1.25
+	_trapped = _trapped + dt if me.wall.cornered() and close and me.state == Fighter.State.STABLE else 0.0
+	if _trapped > 0.7 and hud.tip == "" and _taught < 6:
+		_taught += 1
+		hud.tip = "Scorri verso di lui: gli passi sotto" if Platform.show_touch_controls else "%s verso di lui: gli passi sotto" % DesktopInput.label_of(&"dodge")
+	elif _trapped == 0.0:
+		hud.tip = ""
+
+
+## Against the wall, the car, the fence, the ropes.
+func _on_slammed(who: int, amount: float, speed: float, side: float, soft: bool) -> void:
+	if not page in [Page.FIGHT, Page.TITLE]:
+		return
+	var f := rules.fighter(who)
+	var power := clampf((speed - 1.2) / 1.7, 0.0, 1.0)
+	var at := Vector3(side * Arena.limit, f.rig.pos[Seg.CHEST].y, f.rig.pos[Seg.CHEST].z)
+	var arena := match_node.arena
+	var quiet := 0.3 if page == Page.TITLE else 1.0
+	var how := arena.thump(side)
+	if arena is AlleyArena and not arena.alarmed.is_connected(_on_alarm):
+		arena.alarmed.connect(_on_alarm)
+	arena.struck(side, power, at)
+	sound.play(how[0], quiet * float(how[1]) * lerpf(0.5, 1.0, power), how[2])
+	match_node.camera.shake(lerpf(0.012, 0.045, power) * (0.5 if soft else 1.0))
+	if soft:
+		return
+	sound.play(&"body", quiet * lerpf(0.4, 0.9, power), 0.75)
+	air.dust(Vector3(at.x - side * 0.1, 0, at.z), 0.4 + 0.5 * power)
+	blood.on_wall(who, side, power)
+	if amount > 0.0:
+		hud.flash(who)
+	if power > 0.45 and page == Page.FIGHT:
+		sound.play(&"grunt", 0.7, 0.95)
+		_slow(0.25, 0.16)
+
+
+func _on_alarm() -> void:
+	sound.play(&"alarm", 0.10 if page == Page.TITLE else 0.30)
 
 
 func _listen_falls() -> void:
