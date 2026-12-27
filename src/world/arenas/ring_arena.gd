@@ -63,6 +63,13 @@ var _sides: Array[Array] = []          ## [side, height, pieces]
 var _bulge := [Vector2.ZERO, Vector2.ZERO]
 
 
+func _alive() -> Array:
+	var out := []
+	for rope in _sides:
+		out.append_array(rope[2])
+	return out
+
+
 ## A side rope between its two posts, pushed out where somebody leans on it.
 func _stretch(rope: Array, push: Vector2) -> void:
 	var s := -1.0 if rope[0] == 0 else 1.0

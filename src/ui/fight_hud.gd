@@ -22,12 +22,23 @@ var _font: Font
 var _t := 0.0
 var _words := ""                 ## What the other man is saying.
 var _words_age := 99.0
+## What fills the bars is on a sheet of its own: it changes all the time and is a handful of
+## shapes. Frames, names and lettering are many, and are drawn again only when they change.
+var _bars: Control
+var _shown := []
+var _shown_bars := []
+var _rest := 0.0
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = Style.display_font()
+	_bars = Control.new()
+	_bars.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bars)
+	_bars.draw.connect(_draw_bars)
 
 
 func flash(who: int) -> void:
@@ -55,7 +66,23 @@ func _process(dt: float) -> void:
 		_flash[who] = move_toward(_flash[who], 0.0, real * 4.0)
 		_jolt[who] = move_toward(_jolt[who], 0.0, real * 5.0)
 		_combo_pop[who] = move_toward(_combo_pop[who], 0.0, real * 5.0)
-	queue_redraw()
+	_rest -= real
+	if _rest > 0.0:
+		return
+	var urgent := clock < 10.0 and not endless
+	var now := [size, Platform.safe_rect(), names, badge, round_text, tip, ceili(clock), endless, snappedf(fposmod(clock, 1.0), 0.05) if urgent else 0.0, snappedf(_jolt[0], 0.05), snappedf(_jolt[1], 0.05),
+		rules.combo[0], rules.combo[1], snappedf(_combo_pop[0], 0.05), snappedf(_combo_pop[1], 0.05), rules.counter_left[0] > 0.0, _words if _words_age < 3.3 else "", snappedf(minf(_words_age, 0.2), 0.03) if _words_age < 2.7 else snappedf(minf(_words_age, 3.3), 0.03)]
+	if now != _shown:
+		_shown = now.duplicate(true)
+		queue_redraw()
+	var low := rules.health[0] < 26.0 or rules.health[1] < 26.0 or rules.stamina[0] < 0.22 or rules.stamina[1] < 0.22
+	var bars := [size, Platform.safe_rect(), snappedf(_jolt[0], 0.05), snappedf(_jolt[1], 0.05), snappedf(_t, 0.05) if low else 0.0]
+	for who in 2:
+		bars.append_array([snappedf(rules.health[who], 0.2), snappedf(_trail[who], 0.2), snappedf(rules.stamina[who], 0.008), snappedf(_flash[who], 0.05)])
+	if bars != _shown_bars:
+		_shown_bars = bars
+		_bars.queue_redraw()
+		_rest = 0.030 if Platform.is_mobile else 0.0
 
 
 func _draw() -> void:
@@ -67,22 +94,10 @@ func _draw() -> void:
 	var width := minf(r.size.x * 0.5 - CLOCK_ROOM - 34.0, 560.0)
 	for who in 2:
 		var y := top + 4.0 * _jolt[who] * sin(_t * 90.0)
-		var color := Style.BLUE if who == 0 else Style.RED
-		var low := rules.health[who] < 26.0
-		if low:
-			color = color.lerp(Style.CREAM, 0.35 + 0.35 * sin(_t * 9.0))
 		_frame(who, mid, y, width, HEIGHT, 7.0)
-		_fill(who, mid, y, width, HEIGHT, 1.0, Color(0.09, 0.085, 0.08, 0.92))
-		_fill(who, mid, y, width, HEIGHT, _trail[who] / 100.0, Style.CREAM)
-		var full := color.lerp(Color.WHITE, _flash[who] * 0.7)
-		_fill(who, mid, y, width, HEIGHT, rules.health[who] / 100.0, full.darkened(0.18))
-		_fill(who, mid, y, width, HEIGHT, rules.health[who] / 100.0, full, 0.56)
-		# Breath: the thin one underneath.
-		var under := y + HEIGHT + 11.0
-		var tired := rules.stamina[who] < 0.22
-		_frame(who, mid, under, width * 0.60, 9.0, 4.0)
-		_fill(who, mid, under, width * 0.60, 9.0, 1.0, Color(0.09, 0.085, 0.08, 0.92))
-		_fill(who, mid, under, width * 0.60, 9.0, rules.stamina[who], Style.RED if tired and fmod(_t * 6.0, 2.0) > 1.0 else Style.GOLD)
+		_fill(self, who, mid, y, width, HEIGHT, 1.0, Color(0.09, 0.085, 0.08, 0.92))
+		_frame(who, mid, y + HEIGHT + 11.0, width * 0.60, 9.0, 4.0)
+		_fill(self, who, mid, y + HEIGHT + 11.0, width * 0.60, 9.0, 1.0, Color(0.09, 0.085, 0.08, 0.92))
 		var label := names[who].to_upper()
 		var text_width := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x
 		var outer := mid + (-1.0 if who == 0 else 1.0) * (CLOCK_ROOM + width)
@@ -122,6 +137,27 @@ func _draw() -> void:
 	_text(round_text, Vector2(mid - rw * 0.5, top + HEIGHT + 24.0), 18, Style.DIM)
 
 
+func _draw_bars() -> void:
+	if rules == null:
+		return
+	var r := Platform.safe_rect()
+	var mid := r.get_center().x
+	var top := r.position.y + 20.0
+	var width := minf(r.size.x * 0.5 - CLOCK_ROOM - 34.0, 560.0)
+	for who in 2:
+		var y := top + 4.0 * _jolt[who] * sin(_t * 90.0)
+		var color := Style.BLUE if who == 0 else Style.RED
+		if rules.health[who] < 26.0:
+			color = color.lerp(Style.CREAM, 0.35 + 0.35 * sin(_t * 9.0))
+		_fill(_bars, who, mid, y, width, HEIGHT, _trail[who] / 100.0, Style.CREAM)
+		var full := color.lerp(Color.WHITE, _flash[who] * 0.7)
+		_fill(_bars, who, mid, y, width, HEIGHT, rules.health[who] / 100.0, full.darkened(0.18))
+		_fill(_bars, who, mid, y, width, HEIGHT, rules.health[who] / 100.0, full, 0.56)
+		# Breath: the thin one underneath.
+		var tired := rules.stamina[who] < 0.22
+		_fill(_bars, who, mid, y + HEIGHT + 11.0, width * 0.60, 9.0, rules.stamina[who], Style.RED if tired and fmod(_t * 6.0, 2.0) > 1.0 else Style.GOLD)
+
+
 ## Corners of a bar. Both inner ends lean the same way, like the strokes of a "/".
 func _shape(who: int, mid: float, y: float, width: float, height: float, amount: float) -> PackedVector2Array:
 	var lean := SLANT * height / HEIGHT
@@ -137,14 +173,14 @@ func _shape(who: int, mid: float, y: float, width: float, height: float, amount:
 	return PackedVector2Array([Vector2(inner, y), Vector2(outer, y), Vector2(outer - (lean if amount < 0.999 else 0.0), y + height), Vector2(inner - lean, y + height)])
 
 
-func _fill(who: int, mid: float, y: float, width: float, height: float, amount: float, color: Color, part := 1.0) -> void:
+func _fill(on: CanvasItem, who: int, mid: float, y: float, width: float, height: float, amount: float, color: Color, part := 1.0) -> void:
 	if amount * width < SLANT * 0.6:
 		return
 	var p := _shape(who, mid, y, width, height, clampf(amount, 0.0, 1.0))
 	if part < 1.0:                       # Only the upper, brighter band.
 		p[2] = p[1].lerp(p[2], part)
 		p[3] = p[0].lerp(p[3], part)
-	draw_colored_polygon(p, color)
+	on.draw_colored_polygon(p, color)
 
 
 ## Thick pen outline: dark outside, a cream line inside.

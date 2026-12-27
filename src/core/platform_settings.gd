@@ -13,6 +13,8 @@ var show_touch_controls := false
 ## the fist covers on screen the same distance as the finger.
 var metres_per_pixel := 0.0035
 var _slow_time := 0.0
+var _safe := Vector4.ZERO         ## Left, top, right, bottom kept free on a web page, 0..1 of its size.
+var _safe_check := 0.0
 var _watch := 0.0
 
 
@@ -29,6 +31,11 @@ func _ready() -> void:
 		Tuning.physics_quality = 0.0
 	if is_mobile:
 		RenderingServer.directional_shadow_atlas_set_size(2048, true)      # From the first frame, for good.
+	if OS.has_feature("web"):
+		_read_safe()
+		get_viewport().size_changed.connect(_read_safe)
+		if is_mobile:
+			Engine.max_physics_steps_per_frame = 4        # Slower for an instant is better than stuck.
 	apply_quality()
 	apply_gravity.call_deferred()
 
@@ -37,6 +44,11 @@ func _ready() -> void:
 ## noticed. It never touches the physics, and never the light: in a browser a sun without
 ## shadows is drawn in another way, and the whole picture goes dark in the middle of a fight.
 func _process(dt: float) -> void:
+	if OS.has_feature("web") and is_mobile:
+		_safe_check += dt
+		if _safe_check > 1.0:              # Phones sometimes tell the truth a moment later.
+			_safe_check = 0.0
+			_read_safe()
 	if not is_mobile or get_tree().paused:
 		return
 	_watch += dt
@@ -67,7 +79,7 @@ func apply_quality() -> void:
 	var viewport := get_viewport()
 	if viewport:
 		viewport.msaa_3d = Viewport.MSAA_DISABLED if level == 0 else Viewport.MSAA_2X
-		viewport.scaling_3d_scale = 0.9 if level == 0 and is_mobile else 1.0
+		viewport.scaling_3d_scale = 0.92 if level == 0 and is_mobile else 1.0
 	quality_applied.emit(QUALITY_TICKS[level])
 
 
@@ -82,11 +94,28 @@ func canvas_to_hand_metres(canvas_delta: Vector2) -> Vector2:
 	return canvas_delta * clampf(metres_per_pixel, 0.0031, 0.0037) * 0.76 * Tuning.arm_sensitivity
 
 
+signal safe_changed
+
+## What the page says must stay free of buttons (see web/head.js).
+func _read_safe() -> void:
+	var said: Variant = JavaScriptBridge.eval("(window.PF_SAFE?PF_SAFE():'0,0,0,0')+','+innerWidth+','+innerHeight")
+	if not said is String:
+		return
+	var v := (said as String).split_floats(",")
+	if v.size() < 6 or v[4] < 1.0 or v[5] < 1.0:
+		return
+	var now := Vector4(v[0] / v[4], v[1] / v[5], v[2] / v[4], v[3] / v[5])
+	if not now.is_equal_approx(_safe):
+		_safe = now
+		safe_changed.emit()
+
+
 ## Safe area (notch, rounded corners, home bar) in canvas coordinates.
 func safe_rect() -> Rect2:
 	var full := get_viewport().get_visible_rect()
-	# In a browser the page itself is already laid out inside the safe area.
-	if not is_mobile or OS.has_feature("web"):
+	if OS.has_feature("web"):
+		return Rect2(full.size * Vector2(_safe.x, _safe.y), full.size * Vector2(1.0 - _safe.x - _safe.z, 1.0 - _safe.y - _safe.w))
+	if not is_mobile:
 		return full
 	var window := Vector2(DisplayServer.window_get_size())
 	if window.x <= 0.0 or window.y <= 0.0:

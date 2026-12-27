@@ -170,7 +170,7 @@ func _draw_trails(cam: Camera3D) -> void:
 			if not begun:
 				_ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 				begun = true
-			for strand in 4:
+			for strand in (range(1, 5, 2) if Platform.is_mobile else range(4)):
 				_strand(trail, cam.global_position, (strand - 1.5) * 0.034, 0.0035 + 0.006 * float(strand % 3 == 1), 0.42 if strand % 3 == 1 else 0.24)
 	if begun:
 		_ribbon.surface_end()

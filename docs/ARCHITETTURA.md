@@ -137,3 +137,11 @@ Semplificazioni dichiarate:
 ## Luce
 - Le ombre del sole non si spengono mai durante il gioco: nel browser (renderer Compatibility) un sole senza ombre è disegnato in un altro modo e tutta l'immagine si scurisce. Se il telefono fatica, `Platform` abbassa solo la risoluzione, a passi del 4%.
 - Prova: `fairness`.
+
+## Telefono
+- `web/head.js` gira prima del motore (lo inserisce `tools/publish_web.sh`): misure vere dello schermo quando un iPhone apre l'app con quelle sbagliate, spazio per fotocamera e angoli (`PF_SAFE`, letto da `Platform.safe_rect`), due punti per pixel al massimo, niente domande bloccanti alla scheda grafica.
+- Regole di fluidità: niente cicli punto per punto durante la partita (il sangue si timbra con `Image.blend_rect`), interfaccia ridisegnata solo quando cambia (`FightHud`, `TouchHud`), scenografia ferma fusa in un pezzo per materiale (`Arena._weld`; ciò che si muove va in `_loose` o `_alive()`).
+- `ONLY_BUILD=1 tools/publish_web.sh` prepara il sito senza pubblicarlo.
+
+## Corporature
+- `Build.upper` (+1 petto e braccia, -1 gambe), `Build.neck`, `fat` da -0,4 (scheletro) a 1,6. La pancia è nella tabella del busto, più piena all'ombelico.

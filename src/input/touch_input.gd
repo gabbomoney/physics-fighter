@@ -41,6 +41,7 @@ var blocked_rects: Array[Callable] = []   ## Callables returning Rect2 to ignore
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_viewport().size_changed.connect(update_layout)
+	Platform.safe_changed.connect(update_layout)
 	update_layout()
 
 

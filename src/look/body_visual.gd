@@ -4,6 +4,7 @@ extends Node3D
 
 const Seg := BodyProfile.Seg
 const MAP := 512
+const BRUISE_MAP := 256
 
 static var _shader: Shader
 static var _grain: ImageTexture
@@ -11,8 +12,11 @@ static var _grain: ImageTexture
 var fighter: Fighter
 var build: Build
 var material: ShaderMaterial
-var marks: Image                    ## r blood, g bruise. Painted during the fight.
+var marks: Image                    ## Blood on the atlas. Painted during the fight.
+var bruises: Image
 var _marks_texture: ImageTexture
+var _bruises_texture: ImageTexture
+var _bruised := false
 var _dirty := false
 var _upload := 0.0
 var turn := 0.0                      ## Menu preview: extra rotation around the pelvis.
@@ -37,7 +41,12 @@ func _ready() -> void:
 		_grain = _make_grain()
 	material = ShaderMaterial.new()
 	material.shader = _shader
-	marks = Image.create(MAP, MAP, false, Image.FORMAT_RGB8)
+	marks = Image.create(MAP, MAP, false, Image.FORMAT_RGBA8)
+	marks.fill(Color.BLACK)
+	bruises = Image.create(BRUISE_MAP, BRUISE_MAP, false, Image.FORMAT_RGBA8)
+	bruises.fill(Color.BLACK)
+	_bruises_texture = ImageTexture.create_from_image(bruises)
+	material.set_shader_parameter(&"bruise_map", _bruises_texture)
 	_marks_texture = ImageTexture.create_from_image(marks)
 	material.set_shader_parameter(&"blood_map", _marks_texture)
 	material.set_shader_parameter(&"grain", _grain)
@@ -148,6 +157,10 @@ func _process(dt: float) -> void:
 	if _dirty and _upload <= 0.0:
 		_marks_texture.update(marks)
 		_dirty = false
+		_upload = 0.10 if Platform.is_mobile else 0.05
+	elif _bruised and _upload <= 0.0:
+		_bruises_texture.update(bruises)
+		_bruised = false
 		_upload = 0.05
 
 
@@ -173,7 +186,13 @@ func set_condition(sweat: float, flush: float) -> void:
 
 func clean() -> void:
 	marks.fill(Color.BLACK)
+	bruises.fill(Color.BLACK)
 	_dirty = true
+	_bruised = true
+
+
+func mark_bruised() -> void:
+	_bruised = true
 
 
 func mark_dirty() -> void:

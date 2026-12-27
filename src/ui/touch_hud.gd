@@ -11,6 +11,7 @@ const KICK_ON := Color(0.36, 0.62, 0.92, 0.85)
 var touch: TouchInput
 var show_caption := true
 var _font: Font
+var _shown := []
 
 
 func _ready() -> void:
@@ -20,7 +21,15 @@ func _ready() -> void:
 
 
 func _process(_dt: float) -> void:
-	if visible:
+	if not visible or touch == null:
+		return
+	# Only when something has moved: drawing circles and letters again is not free.
+	var now := [touch.kicking, touch.guard, touch.dodge, touch.arms[0].active, touch.arms[1].active, touch.stick_origin, show_caption]
+	for i: int in touch.fingers:
+		now.append(i)
+		now.append((touch.fingers[i].pos as Vector2).snapped(Vector2.ONE * 2.0))
+	if now != _shown:
+		_shown = now
 		queue_redraw()
 
 

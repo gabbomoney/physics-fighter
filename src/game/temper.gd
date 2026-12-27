@@ -56,14 +56,24 @@ const KINDS := {
 	&"furia": {name = "Furia", text = "Più lo colpisci, più si accende. Il peggio arriva quando è quasi finito.", weak = "Parte piano e si svuota presto: fagli sprecare il fiato.",
 		wait = 1.05, near = -0.06, love = [10, 24, 28, 18, 14, 2, 4, 0, 0], combo = 0.7, dodge = 0.35, ways = [0, 2, 1], read = -0.02,
 		counter = 0.55, open = 1.30, cover = 0.05, feint = 0.05, heart = 1.6, learns = 0.1, drift = 0.8, soft = "", hard = "", song = [HOOK, HOOK, UPPERCUT]},
+	&"danzatore": {name = "Danzatore", text = "Non sta mai fermo: gira, scende, e il calcio arriva da dove non guardi.", weak = "Tra un giro e l'altro ha i piedi incrociati. Entra lì.",
+		wait = 0.80, near = 0.14, love = [14, 6, 6, 6, 4, 14, 20, 20, 16], combo = 0.8, dodge = 0.85, ways = [2, 4, 3], read = 0.10,
+		counter = 0.70, open = 0.95, cover = 0.0, feint = 0.40, heart = 0.2, learns = 0.4, drift = 2.0, soft = "body", hard = "", song = [LOW_KICK, HIGH_KICK]},
+	&"soldato": {name = "Soldato", text = "Guardia chiusa, colpi corti, sempre al suo posto.", weak = "Fa tutto secondo le regole: rompigli il ritmo, colpisci al corpo.",
+		wait = 0.90, near = 0.0, love = [30, 22, 10, 6, 20, 8, 4, 0, 0], combo = 1.1, dodge = 0.40, ways = [2, 1, 1], read = 0.14,
+		counter = 0.80, open = 0.70, cover = 0.50, feint = 0.10, heart = 0.0, learns = 0.5, drift = 0.7, soft = "body", hard = "head", song = [JAB, CROSS, BODY]},
 	&"maestro": {name = "Professore", text = "Ti studia. Quello che ti riesce due volte, la terza non funziona.", weak = "Cambia sempre colpo: se non sa cosa arriva, è un uomo come gli altri.",
 		wait = 0.95, near = 0.04, love = [28, 22, 12, 12, 16, 4, 4, 2, 0], combo = 1.0, dodge = 0.65, ways = [2, 2, 2], read = 0.05,
 		counter = 0.80, open = 0.75, cover = 0.20, feint = 0.35, heart = -0.2, learns = 1.6, drift = 1.0, soft = "", hard = "", song = [JAB, BODY, CROSS]},
 }
-const POOL: Array[StringName] = [&"picchiatore", &"fantasma", &"fortezza", &"martello", &"cecchino", &"furbo", &"calciatore", &"attendista", &"furia", &"maestro"]
+const POOL: Array[StringName] = [&"picchiatore", &"fantasma", &"fortezza", &"martello", &"cecchino", &"furbo", &"calciatore", &"attendista", &"furia", &"maestro", &"danzatore", &"soldato"]
 
 ## hello, hurt (he is losing), ahead (you are), risen (back from the count), won, lost.
 const WORDS := {
+	&"danzatore": {hello = ["Senti la musica?", "Prova a seguirmi."], hurt = ["Hai rotto il ritmo.", "Un passo falso. Uno."], ahead = ["Uno, due, e giro.", "Stai guardando i piedi sbagliati."],
+		risen = ["Il pavimento fa parte del ballo."], won = ["Peccato, era una bella canzone."], lost = ["Mi hai tolto il tempo."]},
+	&"soldato": {hello = ["Pronto. Tu?", "Niente di personale."], hurt = ["Ricevuto.", "Resisto."], ahead = ["Posizione presa.", "Ti stai scoprendo a sinistra."],
+		risen = ["Ancora in servizio."], won = ["Missione finita."], lost = ["Mi arrendo. Bel lavoro."]},
 	&"neutro": {hello = ["Vediamo cosa sai fare."], hurt = ["Non male."], ahead = ["Tutto qui?"], risen = ["Ancora."], won = ["Bella serata."], lost = ["Oggi eri meglio tu."]},
 	&"picchiatore": {hello = ["Me ne basta uno.", "Dicono che schivi. Io dico che cadi."], hurt = ["Più forte! Non sento niente.", "Bravo. Adesso tocca a me."], ahead = ["Stai già traballando.", "Il prossimo lo carico davvero."],
 		risen = ["Era solo il pavimento."], won = ["Te l'avevo detto: uno."], lost = ["Non lo trovavo... non lo trovavo mai."]},

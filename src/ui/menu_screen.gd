@@ -964,7 +964,8 @@ func show_trained(which: int, score: int, grade: int, record: bool, before: int,
 
 
 func show_pause() -> void:
-	_new_page(640)
+	_new_page(0.1)
+	_side_shades()
 	_text("PAUSA", 84, 0, 80, Style.CREAM, true)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override(&"separation", 14)
@@ -973,3 +974,19 @@ func show_pause() -> void:
 	list.add_child(_button("Comandi", func() -> void: show_controls(show_pause)))
 	list.add_child(_button("Abbandona", flow.give_up))
 	_put(list, 0, 236)
+	# The man in front of you, for whoever skipped the introduction.
+	var foe := flow.foe_card()
+	var room := _room()
+	var wide := minf(room.x - 470.0, 640.0)
+	var x := room.x - wide - 34.0
+	var card := _slab(Vector2(wide, 430), Callable(), x, 96)
+	card.lean = 40.0
+	card.put((foe.title as String).to_upper(), 20, Vector2(64, 22), Style.GOLD, true)
+	card.title = (foe.name as String).to_upper()
+	card.title_size = minf(44.0, (wide - 120.0) / maxf(Lettering.width_of(card.title), 1.0) * Lettering.TALL)
+	card.title_at = Vector2(60, 56)
+	card.put("«%s»" % foe.words, 25, Vector2(52, 118), Style.CREAM, true, wide - 120.0)
+	card.put(foe.text, 21, Vector2(44, 200), Style.CREAM, false, wide - 110.0)
+	card.put("Come batterlo", 17, Vector2(34, 276), Style.DIM)
+	card.put(foe.weak if foe.weak != "" else "Nessun punto debole evidente: varia i colpi e schiva.", 22, Vector2(32, 300), Style.GOLD, false, wide - 100.0)
+	card.put(foe.more, 17, Vector2(20, 388), Style.DIM, false, wide - 90.0)

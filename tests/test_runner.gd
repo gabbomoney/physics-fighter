@@ -980,10 +980,10 @@ func saves() -> void:
 	check("he starts a slave with nothing", s.rank().name == "Schiavo" and s.run.depth == 0 and s.starts() == [0])
 	var ranks := {}
 	var kinds := {}
-	for k in 20:
+	for k in 40:
 		var foe := s.foe()
 		kinds[foe.title] = true
-		check_quiet(Gladiators.is_giant(k) == (foe.tall > 1.075 and foe.kg > 103))
+		check_quiet(Gladiators.is_giant(k) == (foe.kg > 103 and foe.tall > 1.075))
 		var offers := Gladiators.offers(s.run.depth, s.run.seed, s.run.health)
 		check_quiet(offers.size() == 3 and offers[0] != offers[1] and offers[1] != offers[2] and offers[0] != offers[2])
 		check_quiet(s.won(60.0).stat >= 0)
@@ -992,18 +992,18 @@ func saves() -> void:
 		ranks[s.rank().name] = true
 	check("every man is a different one", kinds.size() == Gladiators.KINDS.size() + Gladiators.GIANTS.size(), "%d kinds" % kinds.size())
 	check("every rank is reached", ranks.size() == Gladiators.RANKS.size(), str(ranks.keys()))
-	check("one gift for each man", s.run.gifts.size() <= 20 and not s.run.owed, str(s.run.gifts.size()))
+	check("one gift for each man", s.run.gifts.size() <= 40 and not s.run.owed, str(s.run.gifts.size()))
 	var again := Story.new()
 	again.persist = false
 	again.from_dict(SaveStore.from_code(SaveStore.to_code("story", s.to_dict())).data)
 	check("the run comes back identical", JSON.stringify(again.to_dict()) == JSON.stringify(s.to_dict()))
 	check("the same man is waiting", again.foe().name == s.foe().name and again.foe().title == s.foe().title)
 	var strength: Array = s.stats.duplicate()
-	check("death ends the run, not what was learned", s.died() == 20 and s.run.depth == 0 and s.run.gifts.is_empty() and s.best == 20 and s.stats == strength)
+	check("death ends the run, not what was learned", s.died() == 40 and s.run.depth == 0 and s.run.gifts.is_empty() and s.best == 40 and s.stats == strength)
 	s.begin(15)
-	check("he may start from a door already open", s.run.depth == 15 and s.starts() == [0, 5, 10, 15, 20] and s.run.gifts.size() == 9)
+	check("he may start from a door already open", s.run.depth == 15 and s.starts() == range(0, 41, 5) and s.run.gifts.size() == 9)
 	s.begin(400)
-	check("but not further", s.run.depth == 20)
+	check("but not further", s.run.depth == 40)
 	again.from_dict({step = 7, stats = [6, 5, 5, 6], wins = 9, owned = ["spada laser", "gladio", "sasso"], worn = {arma = "elmo", elmo = "gladio"}})
 	check("a story of the first version keeps its record", again.best == 7 and again.stats == [6, 5, 5, 6] and again.wins == 9 and again.owned == ["rudis", "gladio", "sasso"] and again.run.depth == 0, str(again.owned))
 	s.look = {hair = 4, skin = 3, bottom_color = 7}
@@ -1950,6 +1950,6 @@ func wits() -> void:
 				for blow: int in series:
 					check_quiet(blow >= 0 and blow <= OpponentBrain.HIGH_KICK)
 			if depth >= 4:
-				clever_ones += int(foe.wits > 0.65)
-				plain += int(foe.wits < 0.45)
+				clever_ones += int(foe.wits > 0.85)
+				plain += int(foe.wits < 0.68)
 	check("some think, some do not", clever_ones > 20 and plain > 20, "%d and %d" % [clever_ones, plain])

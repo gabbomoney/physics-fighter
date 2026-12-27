@@ -30,6 +30,8 @@ const CLOTH_COLORS: Array[Color] = [
 @export_range(-1, 1) var jaw := 0.0
 @export_range(-1, 1) var nose := 0.0
 @export_range(-1, 1) var brow := 0.0
+@export_range(-1, 1) var upper := 0.0    ## Where the muscle is: +1 chest and arms, -1 legs.
+@export_range(-1, 1) var neck := 0.0     ## Bull or heron.
 @export var top := 0
 @export var top_color := 0
 @export var shirt := 1              ## What goes back on after a bare chest.
@@ -88,7 +90,7 @@ static func from_dict(d: Dictionary) -> Build:
 	return b
 
 
-const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow",
+const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow", "upper", "neck",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
 	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt"]
 
@@ -108,7 +110,7 @@ static func sanitize(d: Dictionary) -> Dictionary:
 			out[key] = clampi(int(d[key]), low.get(key, 0), top[key])
 		elif key in ["muscle", "fat"]:
 			out[key] = clampf(float(d[key]), 0.0, 1.0)
-		elif key in ["tone", "jaw", "nose", "brow"]:
+		elif key in ["tone", "jaw", "nose", "brow", "upper", "neck"]:
 			out[key] = clampf(float(d[key]), -1.0, 1.0)
 		else:
 			out[key] = bool(d[key])

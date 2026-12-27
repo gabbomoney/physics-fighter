@@ -30,6 +30,12 @@ s = open(page).read()
 assert s.count('__BUILD__') == 1
 assert s.count('"index.pck":') == 1 and s.count('"executable":"index"') == 1
 s = s.replace('__BUILD__', build).replace('"index.pck":', f'"{pack}":')
+view = '<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">'
+assert s.count(view) == 1
+s = s.replace(view, '<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">\n'
+    '\t\t<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n\t\t<script>\n' + open('web/head.js').read() + '</script>')
+s = s.replace('#canvas {\n\tdisplay: block;\n}', '#canvas {\n\tdisplay: block;\n\tposition: fixed;\n\tleft: 0;\n\ttop: 0;\n}')
+assert 'position: fixed' in s
 s = s.replace('"executable":"index"', f'"executable":"index","mainPack":"{pack}"')
 open(page, 'w').write(s)
 worker = 'build/web/index.service.worker.js'
@@ -43,6 +49,7 @@ for old, new in [
     s = s.replace(old, new)
 open(worker, 'w').write(s)
 PY
+[ -n "$ONLY_BUILD" ] && { echo "Built $BUILD, not published"; exit 0; }
 SITE="$(mktemp -d)"
 cp build/web/* "$SITE/"
 touch "$SITE/.nojekyll"

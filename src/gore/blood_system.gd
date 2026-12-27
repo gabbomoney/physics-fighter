@@ -31,6 +31,8 @@ var _stumps: Array[Dictionary] = []    ## { who, side, t }: arteries still pumpi
 var _runs: Array[Dictionary] = []      ## Trickles moving down the atlas.
 var _splats: Array[Image] = []
 var _dry_clock := 0.0
+var _dry_turn := 0
+var _most_drops := MAX_DROPS
 var _rng := RandomNumberGenerator.new()
 static var _shapes: ImageTexture
 
@@ -38,6 +40,8 @@ static var _shapes: ImageTexture
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_rng.randomize()
+	if Platform.is_mobile:
+		_most_drops = 340
 	var drop := SphereMesh.new()
 	drop.radius = 1.0
 	drop.height = 2.0
@@ -315,7 +319,7 @@ func _pump(dt: float) -> void:
 		s.drip += dt * flow * (110.0 + 1500.0 * beat)
 		while s.drip >= 1.0:
 			s.drip -= 1.0
-			if _drops_pos.size() >= MAX_DROPS:
+			if _drops_pos.size() >= _most_drops:
 				break
 			var wild := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn())
 			_drops_pos.append(at + wild * 0.007)
@@ -339,7 +343,7 @@ func _pump(dt: float) -> void:
 
 func spray(at: Vector3, push: Vector3, count: int, owner_id := -1) -> void:
 	for i in count:
-		if _drops_pos.size() >= MAX_DROPS:
+		if _drops_pos.size() >= _most_drops:
 			return
 		var wild := Vector3(_rng.randfn(), _rng.randfn(0.35, 0.8), _rng.randfn())
 		_drops_pos.append(at + wild * 0.012)
@@ -350,10 +354,15 @@ func spray(at: Vector3, push: Vector3, count: int, owner_id := -1) -> void:
 
 # --- Simulation -------------------------------------------------------------------------
 
+## Drops are only looked at: once for every picture is enough.
+func _process(dt: float) -> void:
+	if level > 0 and _drops_pos.size() + _drops_mesh.visible_instance_count > 0:
+		_move_drops(minf(dt, 0.034))
+
+
 func _physics_process(dt: float) -> void:
 	if level == 0:
 		return
-	_move_drops(dt)
 	_bleed(dt)
 	_trickle(dt)
 	_pump(dt)
@@ -434,7 +443,7 @@ func _bleed(dt: float) -> void:
 			var world: Vector3 = f.rig.pos[Seg.HEAD] + f.rig.rot[Seg.HEAD] * ((w.at as Vector3) * s - f.rig.segments[Seg.HEAD].center)
 			if w.next <= 0.0:
 				w.next = _rng.randf_range(0.18, 0.75) / w.flow
-				if _drops_pos.size() < MAX_DROPS:
+				if _drops_pos.size() < _most_drops:
 					_drops_pos.append(world + Vector3(0, -0.012, 0))
 					_drops_vel.append(f.rig.vel[Seg.HEAD] * 0.8 + Vector3(_rng.randfn(0, 0.06), -0.1, _rng.randfn(0, 0.06)))
 					_drops_size.append(_rng.randf_range(0.0030, 0.0048))
@@ -540,9 +549,11 @@ func _grow_pools(dt: float) -> void:
 
 
 func _dry(dt: float) -> void:
-	for i in _stain_count:
+	# A quarter of them each time, four times as much.
+	_dry_turn = (_dry_turn + 1) % 4
+	for i in range(_dry_turn, _stain_count, 4):
 		if _stain_age[i] < 0.75:
-			_stain_age[i] += dt / 75.0
+			_stain_age[i] += dt * 4.0 / 75.0
 			_floor.set_instance_custom_data(i, Color(_stain_shape[i], _stain_age[i], 0.96, 0.0))
 
 
@@ -568,26 +579,38 @@ func _bruise(v: BodyVisual, uv: Vector2, radius: float, strength: float) -> void
 	_stamp(v, uv, _splats[clampi(int(radius / 8.0) + 1, 1, 4)], 1, strength)
 
 
-## Adds a soft stamp to one channel. Small areas only, so plain pixels are fast enough.
+static var _inks := {}
+
+## A splat in one colour and one of six strengths, ready to be laid down by the engine: done
+## point by point from here, every punch made a phone skip a beat.
+func _ink(splat: Image, strength: float) -> Image:
+	var step := clampi(roundi(strength * 6.0), 1, 6)
+	var key := splat.get_width() * 10 + step
+	if not _inks.has(key):
+		var n := splat.get_width()
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var a := splat.get_pixel(x, y).r * step / 6.0
+				img.set_pixel(x, y, Color(1, 0, 0, a if a >= 0.03 else 0.0))
+		_inks[key] = img
+	return _inks[key]
+
+
+## channel 0 = blood, 1 = bruise.
 func _stamp(v: BodyVisual, uv: Vector2, splat: Image, channel: int, strength: float) -> void:
 	if v == null:
 		return
-	var n := splat.get_width()
-	var x0 := int(uv.x * BodyVisual.MAP) - n / 2
-	var y0 := int(uv.y * BodyVisual.MAP) - n / 2
-	for y in n:
-		var py := y0 + y
-		if py < 0 or py >= BodyVisual.MAP:
-			continue
-		for x in n:
-			var a := splat.get_pixel(x, y).r * strength
-			var px := x0 + x
-			if a < 0.03 or px < 0 or px >= BodyVisual.MAP:
-				continue
-			var c := v.marks.get_pixel(px, py)
-			c[channel] = minf(c[channel] + a * (0.75 if channel == 0 else 0.35), 1.0)
-			v.marks.set_pixel(px, py, c)
-	v.mark_dirty()
+	var ink := _ink(splat, strength * (0.75 if channel == 0 else 0.35))
+	var n := ink.get_width()
+	if channel == 0:
+		v.marks.blend_rect(ink, Rect2i(0, 0, n, n), Vector2i(uv * BodyVisual.MAP) - Vector2i.ONE * (n / 2))
+		v.mark_dirty()
+	else:
+		ink = _ink(_splats[maxi(_splats.find(splat) - 1, 0)], strength * 0.35)      # The other map has half the points.
+		n = ink.get_width()
+		v.bruises.blend_rect(ink, Rect2i(0, 0, n, n), Vector2i(uv * BodyVisual.BRUISE_MAP) - Vector2i.ONE * (n / 2))
+		v.mark_bruised()
 
 
 ## A drop that burst: a wet heart, fingers around it, a few satellites.

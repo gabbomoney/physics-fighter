@@ -69,6 +69,63 @@ func _ready() -> void:
 		_side(s)
 		_solid(Vector3(half_length * 2.0, 4.0, 0.5), Vector3(0, 2.0, s * (half_depth + 0.25)), true)
 	_decorate()
+	_weld()
+
+
+## Hundreds of little boxes and rods are hundreds of orders for the graphics card, three
+## times each with light and shadow. What never moves becomes one piece for each material.
+func _weld() -> void:
+	var moving := {}
+	for one in _loose:
+		moving[one[0]] = true
+	for mi in _flashes:
+		moving[mi] = true
+	for mi in _alive():
+		moving[mi] = true
+	var groups := {}
+	_gather(self, Transform3D.IDENTITY, moving, groups)
+	for key: String in groups:
+		var pieces: Array = groups[key]
+		if pieces.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		var first: MeshInstance3D = pieces[0][0]
+		for piece: Array in pieces:
+			var mesh: Mesh = piece[0].mesh
+			for k in mesh.get_surface_count():
+				st.append_from(mesh, k, piece[1])
+		var whole := MeshInstance3D.new()
+		whole.mesh = st.commit()
+		whole.material_override = first.material_override
+		whole.cast_shadow = first.cast_shadow
+		add_child(whole)
+		for piece: Array in pieces:
+			piece[0].get_parent().remove_child(piece[0])
+			piece[0].queue_free()
+
+
+## Meshes a subclass moves by itself.
+func _alive() -> Array:
+	return []
+
+
+func _gather(from: Node3D, at: Transform3D, moving: Dictionary, groups: Dictionary) -> void:
+	for n in from.get_children():
+		if not n is Node3D or n.get_script() != null or moving.has(n) or n is CollisionObject3D:
+			continue
+		var here: Transform3D = at * (n as Node3D).transform
+		_gather(n, here, moving, groups)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.get_child_count() > 0 or here.basis.determinant() <= 0.0:
+			continue
+		var m := mi.material_override as StandardMaterial3D
+		if m == null or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.next_pass or mi.mesh is PlaneMesh:
+			continue
+		var key := "%s|%s|%.2f|%.2f|%.2f|%d|%d|%s|%s|%d" % [m.albedo_color, m.albedo_texture.get_rid() if m.albedo_texture else null, m.roughness, m.metallic, m.metallic_specular,
+			m.shading_mode, m.diffuse_mode, m.uv1_scale, m.uv1_world_triplanar, mi.cast_shadow]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append([mi, here])
 
 
 ## What stops a body on one side.

@@ -74,6 +74,7 @@ var _new_career := false
 var _heat := 0.0
 var foe_temper: StringName = &"neutro"
 var foe_name := ""
+var foe_words := ""               ## What he said when they were face to face.
 var _said := {}                   ## Moments of this fight he has already commented on.
 var _corner_choice := -1
 var task := {}                    ## What the trainer asked for this fight.
@@ -185,6 +186,10 @@ func _build_interface() -> void:
 	notice.entered.connect(match_node.router.release_all)
 	match_node.router.touch.blocked_rects = [func() -> Rect2: return _pause.get_global_rect().grow(10)]
 	get_viewport().size_changed.connect(_layout)
+	Platform.safe_changed.connect(_layout)
+	Platform.safe_changed.connect(func() -> void:
+		if page == Page.TITLE:
+			menu.show_title())
 	_layout.call_deferred()
 
 
@@ -676,7 +681,7 @@ func career_fight(at: int) -> void:
 	match_node.set_arena(Arena.IDS[where])
 	task = career.task(at)
 	_begin(1 if at <= 0 else 0, career.level_of(at))
-	match_node.brain.become(foe_temper, career.grudge(foe_name))
+	match_node.brain.remember(career.grudge(foe_name))
 
 
 # --- Colosseum --------------------------------------------------------------------------------------
@@ -877,6 +882,7 @@ func _begin(which: int, level: int) -> void:
 	match_node.brain.level = level
 	_said = {}
 	foe_name = match_node.opponent_profile.display_name
+	foe_words = arena_foe.cry if in_colosseum else Temper.line(foe_temper, "hello")
 	rules.toll = ARENA_TOLL if in_colosseum else TOLL
 	rules.softness = [{}, {}]
 	rules.breath = [1.0, 1.0]
@@ -890,7 +896,7 @@ func _begin(which: int, level: int) -> void:
 		match_node.brain.moves = arena_foe.get("moves", [])
 		match_node.brain.tempt(NAN)
 		# The first men are as green as he is; the last ones forgive nothing.
-		rules.damage_scale[1] = lerpf(0.56, 1.15, skill) + 0.12 * arena_foe.wits
+		rules.damage_scale[1] = lerpf(0.56, 1.22, skill) + 0.14 * arena_foe.wits
 		rules.counter_time += 0.35 * story.gift_count("occhio")
 		drops.favour = story.gift_count("folla")
 		drops.clear()
@@ -901,6 +907,9 @@ func _begin(which: int, level: int) -> void:
 	else:
 		match_node.brain.become(foe_temper)
 		var who := Temper.of(foe_temper)
+		# Beginners react, professionals think.
+		match_node.brain.wits = clampf((skill - 0.55) * 0.45, 0.0, 0.18)
+		match_node.brain.moves = [who.song] if who.song.size() else []
 		for part: Array in [[who.soft, 1.35], [who.hard, 0.80]]:
 			if part[0] != "":
 				rules.softness[1][part[0]] = part[1]
@@ -1149,13 +1158,14 @@ func _present_foe() -> void:
 	_present(1, Vector2(1.30, 2.75), 0.95, 640.0)
 	match_node.camera.snap()
 	match_node.camera.snap()          # Twice: the shift depends on the distance just taken.
-	var words := Temper.line(foe_temper, "hello")
+	var words := foe_words
 	if in_career:
 		var past := career.history(foe_name)
 		if career.grudge(foe_name) >= 0:
 			words = Temper.REMATCH[(past[0] + past[1]) % Temper.REMATCH.size()] % _blow_name(career.grudge(foe_name))
 		elif past[1] > 0:
 			words = Temper.REVENGE[past[1] % Temper.REVENGE.size()]
+	foe_words = words
 	_corner_choice = -1
 	if in_colosseum:
 		menu.show_versus("%s" % foe_name, {name = "%d   %s" % [story.run.depth + 1, arena_foe.title], text = arena_foe.text, weak = arena_foe.weak}, arena_foe.cry, "")
@@ -1269,6 +1279,16 @@ func _advice() -> String:
 	return "Occhio al fiato: senza, i tuoi pugni non fanno più male."
 
 
+## Who he is, for whoever wants to read it again: { name, title, words, text, weak, more }.
+func foe_card() -> Dictionary:
+	if in_colosseum:
+		return {name = foe_name, title = arena_foe.title, words = foe_words, text = arena_foe.text, weak = arena_foe.weak,
+			more = "Uomo %d, %d kg, %d cm" % [story.run.depth + 1, arena_foe.kg, roundi(arena_foe.tall * 178.0)]}
+	var who := Temper.of(foe_temper)
+	return {name = foe_name, title = who.name, words = foe_words, text = who.text, weak = who.weak,
+		more = "Il maestro chiede: %s" % (task.text as String).to_lower() if in_career and task.has("text") else "%d kg" % roundi(match_node.opponent_profile.total_mass)}
+
+
 func toggle_pause() -> void:
 	if page != Page.FIGHT:
 		return
@@ -1278,6 +1298,7 @@ func toggle_pause() -> void:
 	_pause.visible = not on
 	hud.visible = not on
 	touch_hud.visible = not on and Platform.show_touch_controls
+	_message.visible = not on
 	if on:
 		menu.show_pause()
 	else:
@@ -1286,6 +1307,7 @@ func toggle_pause() -> void:
 
 func give_up() -> void:
 	get_tree().paused = false
+	_message.visible = true
 	if in_colosseum:
 		open_colosseum()
 	elif in_career:

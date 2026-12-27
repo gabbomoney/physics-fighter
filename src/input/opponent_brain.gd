@@ -126,6 +126,11 @@ func become(id: Variant, remembers := -1) -> void:
 	ahead = 0.0
 
 
+## The blow that beat him last time.
+func remember(kind: int) -> void:
+	_grudge = kind
+
+
 ## Something useful has landed. Not everybody runs for it. NAN = gone.
 func tempt(x: float) -> void:
 	if is_nan(prize) and not is_nan(x):

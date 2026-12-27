@@ -7,6 +7,7 @@ render_mode cull_back;
 // Painted light: the shadow side keeps its colour, the edge of the light on skin glows
 // red, broad strokes break up the surface, and a coloured rim cuts the figure out.
 uniform sampler2D blood_map : filter_linear_mipmap, repeat_disable, hint_default_black;
+uniform sampler2D bruise_map : filter_linear, repeat_disable, hint_default_black;
 uniform sampler2D paint_map : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform sampler2D cloth_map : source_color, filter_linear_mipmap, repeat_disable, hint_default_transparent;
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
@@ -48,7 +49,7 @@ void fragment() {
 	float fine = texture(grain, UV * vec2(44.0, 26.0)).r;
 	float stroke = texture(grain, UV * vec2(3.1, 4.3) + texture(grain, UV * 2.0).rr * 0.12).r;
 	vec4 paint = texture(paint_map, UV);
-	vec3 marks = texture(blood_map, UV).rgb;       // r blood, g bruise, b drying
+	vec2 marks = vec2(texture(blood_map, UV).r, texture(bruise_map, UV).r);       // blood, bruise
 	vec3 base = tone(COLOR.rgb, OUTPUT_IS_SRGB);
 	base = mix(vec3(dot(base, vec3(0.3, 0.59, 0.11))), base, mix(1.02, 1.10, skin));
 	base *= mix(1.0, 0.93, skin);
