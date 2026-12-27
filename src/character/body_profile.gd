@@ -86,6 +86,16 @@ func arm_length() -> float:
 	return (upper_arm + forearm + hand) * scale
 
 
+## Muscles were tuned on a man of 78 kg. A heavier one needs that much more force to move
+## the same way (heft), and more still to turn, because he is also bigger (bulk).
+func heft() -> float:
+	return maxf(total_mass / 78.0, 1.0)
+
+
+func bulk() -> float:
+	return maxf(heft() * scale * scale, 1.0)
+
+
 ## Pelvis centre height above the ground with perfectly straight legs.
 func straight_pelvis_height() -> float:
 	return (ankle_height + shin + thigh + 0.05) * scale
@@ -179,9 +189,9 @@ func _joint(parent: int, anchor: Vector3, frame_a: Basis, frame_b: Basis, lower:
 	d.frame_b = frame_b
 	d.lower = lower
 	d.upper = upper
-	d.stiffness = stiffness * strength
-	d.damping = damping * strength
-	d.max_torque = max_torque * strength
+	d.stiffness = stiffness * strength * bulk()
+	d.damping = damping * strength * bulk()
+	d.max_torque = max_torque * strength * bulk()
 	return d
 
 

@@ -79,7 +79,9 @@ func _update(blend: float) -> void:
 		Shot.FIGHT:
 			var lo := Vector3(INF, INF, INF)
 			var hi := -lo
+			var tall := 1.0
 			for f in fighters:
+				tall = maxf(tall, f.profile.scale)
 				for seg: int in [BodyProfile.Seg.PELVIS, BodyProfile.Seg.HEAD]:
 					var p := f.rig.bodies[seg].get_global_transform_interpolated().origin
 					lo = lo.min(p)
@@ -88,7 +90,7 @@ func _update(blend: float) -> void:
 				return
 			var size := get_viewport().get_visible_rect().size
 			var half_width := tan(deg_to_rad(fov) * 0.5) * size.x / maxf(size.y, 1.0)
-			var distance := clampf((hi.x - lo.x + side_margin * 2.0) / (2.0 * half_width), min_distance, max_distance)
+			var distance := clampf((hi.x - lo.x + side_margin * 2.0) / (2.0 * half_width), min_distance, max_distance) * (1.0 + 0.6 * maxf(tall - 1.05, 0.0))      # A giant keeps his head in the picture.
 			var x := (lo.x + hi.x) * 0.5
 			focus = Vector3(x, 1.02, 0.0)
 			eye = Vector3(x * 0.96, 1.12, distance)

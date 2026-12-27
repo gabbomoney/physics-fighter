@@ -50,5 +50,5 @@ func update(target: Basis, pelvis_height: float, desired_vel: Vector3, lane_z: f
 		error = -error
 	var err_vec := error.get_axis() * error.get_angle() if absf(error.w) < 0.99999 else Vector3.ZERO
 	var omega := (rig.ang[Seg.PELVIS] + rig.ang[Seg.CHEST]) * 0.5
-	var torque := (Vector3(4.0, 3.2, 4.0) * (err_vec * 230.0 - omega * 27.0)).limit_length(560.0)
+	var torque := (Vector3(4.0, 3.2, 4.0) * (err_vec * 230.0 - omega * 27.0)).limit_length(560.0) * rig.profile.bulk()
 	rig.apply_core_wrench(acc * mass * strength, torque * strength * Tuning.body_mass, rig.com)

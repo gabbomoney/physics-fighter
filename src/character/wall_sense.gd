@@ -19,6 +19,7 @@ var fighter: Fighter
 var sent := 0.0                    ## Speed left from the blow that threw him (m/s, world x).
 var passing := 0.0                 ## Seconds since he started slipping past, 0 = he is not.
 var pinned := 0.0                  ## Seconds spent with his back to the wall.
+var _parting := 0.0               ## He is past, but the two bodies are still one inside the other (s).
 var _way := 1.0
 var _speed: Array[float] = [0.0, 0.0]     ## Recent speed toward the left and the right wall.
 var _again := 0.0
@@ -35,8 +36,11 @@ func reset() -> void:
 	_speed = [0.0, 0.0]
 	_again = 0.0
 	_riding = 0.0
-	if passing > 0.0:
-		_stop_passing()
+	_parting = 0.0
+	passing = 0.0
+	fighter.rig.set_ghost(false)
+	if fighter.opponent:              # Always both, or one would push and the other not.
+		fighter.opponent.rig.set_ghost(false)
 
 
 ## Free ground behind his hips (m).
@@ -73,6 +77,8 @@ func update(dt: float, controlled: bool) -> float:
 		if missing * signf(sent) > 0.0:
 			for seg in TORSO:
 				rig.bodies[seg].apply_central_force(Vector3(clampf(missing * 11.0, -34.0, 34.0) * rig.total_mass / 3.0, 0, 0))
+	if _parting > 0.0:
+		_part(dt)
 	pinned = pinned + dt if controlled and cornered() else 0.0
 	for k in 2:
 		var side := -1.0 if k == 0 else 1.0
@@ -135,8 +141,8 @@ func escape() -> void:
 func _pass(dt: float) -> float:
 	passing += dt
 	var beyond := (fighter.rig.com.x - fighter.opponent.rig.com.x) * _way
-	if beyond > 0.66 or passing > 0.95 or fighter.opponent.state >= Fighter.State.FALLING:
-		var through := beyond > 0.66
+	if beyond > _clear() or passing > 1.15 or fighter.opponent.state >= Fighter.State.FALLING:
+		var through := beyond > 0.5
 		_stop_passing()
 		if through:                   # A push with the shoulder on the way out.
 			fighter.opponent.wall.send(-_way, 2.6)
@@ -146,9 +152,28 @@ func _pass(dt: float) -> float:
 
 func _stop_passing() -> void:
 	passing = 0.0
+	_parting = 0.7
+
+
+## Distance at which these two really are one beside the other: a giant takes more room.
+func _clear() -> float:
+	var room := 0.66
+	for f: Fighter in [fighter, fighter.opponent]:
+		room += 0.35 * maxf(f.profile.scale - 1.0, 0.0) + 0.10 * f.profile.fat
+	return room
+
+
+## Solid again only when nothing of the one is left inside the other. Two bodies that find
+## themselves in the same place are thrown apart, and the bigger one off his line.
+func _part(dt: float) -> void:
+	_parting -= dt
+	var foe := fighter.opponent
+	if foe and passing <= 0.0 and foe.wall.passing <= 0.0:
+		if absf(foe.rig.pos[Seg.PELVIS].x - fighter.rig.pos[Seg.PELVIS].x) < _clear() - 0.06 and _parting > 0.0:
+			return
+		foe.rig.set_ghost(false)
+	_parting = 0.0
 	fighter.rig.set_ghost(false)
-	if fighter.opponent:
-		fighter.opponent.rig.set_ghost(false)
 
 
 func lane() -> float:

@@ -251,6 +251,10 @@ func _physics_process(dt: float) -> void:
 			steps.reset()
 			balance.reset()
 			_set_state(State.STABLE)
+	elif state == State.FALLING and absf(rig.com.z) > 0.30 and rig.com.z * rig.com_vel.z > 0.0:
+		# He falls where he fought, not at the feet of the public.
+		for seg: int in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST]:
+			rig.bodies[seg].apply_central_force(Vector3(0, 0, -rig.com_vel.z * 7.0 * rig.total_mass / 3.0))
 	rig.flush_core_wrench()
 	muscles.apply()
 	control_usec = lerpf(control_usec, float(Time.get_ticks_usec() - t0), 0.02)

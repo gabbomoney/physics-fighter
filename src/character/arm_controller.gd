@@ -300,7 +300,7 @@ func _describe(side: int, dt: float, to_local: Basis, size: float) -> void:
 func _pull(side: int, dt: float, facing: Basis, root: Vector3) -> void:
 	_spent[side] = maxf(_spent[side] - dt, 0.0)
 	_touching[side] = maxf(_touching[side] - dt, 0.0)
-	var drive := RESTING.lerp(GUARDING, maxf(_guard, pose_weight * 0.8)).lerp(DRIVEN, effort[side])
+	var drive := RESTING.lerp(GUARDING, maxf(_guard, pose_weight * 0.8)).lerp(DRIVEN, effort[side]) * rig.profile.heft()
 	var force := drive.z * rig.profile.strength
 	if _touching[side] > 0.0:
 		force = minf(force, 300.0)       # Leaning on somebody is not hitting him.

@@ -195,7 +195,8 @@ func _describe(dt: float, to_local: Basis, size: float) -> void:
 func _pull(dt: float, facing: Basis, root: Vector3) -> void:
 	_spent = maxf(_spent - dt, 0.0)
 	_touching = maxf(_touching - dt, 0.0)
-	var force := FORCE * rig.profile.strength * _muscles.tone[MuscleController.Group.LEG_L + side] * effort[side]
+	var heft := rig.profile.heft()
+	var force := FORCE * heft * rig.profile.strength * _muscles.tone[MuscleController.Group.LEG_L + side] * effort[side]
 	if _touching > 0.0:
 		force = minf(force, 420.0)
 	if _spent > 0.0:
@@ -207,7 +208,7 @@ func _pull(dt: float, facing: Basis, root: Vector3) -> void:
 	var point := root + facing * _command
 	var wanted := facing * _velocity + rig.vel[Seg.PELVIS]
 	var hips := rig.vel[Seg.PELVIS] + rig.ang[Seg.PELVIS].cross(point - root)
-	rig.pull_foot(side, point + wanted * dt + (wanted - hips).limit_length(16.0) * (DAMP / STIFF), STIFF, DAMP, force)
+	rig.pull_foot(side, point + wanted * dt + (wanted - hips).limit_length(16.0) * (DAMP / STIFF), STIFF * heft, DAMP * heft, force)
 
 
 ## The springs of hip and knee only keep the knee where a kicker's knee would be.

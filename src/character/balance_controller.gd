@@ -89,11 +89,11 @@ func update(dt: float, target: Basis, pelvis_height: float, com_target: Vector3,
 		error = -error
 	var err_vec := error.get_axis() * error.get_angle() if absf(error.w) < 0.99999 else Vector3.ZERO
 	var omega := (rig.ang[Seg.PELVIS] + rig.ang[Seg.CHEST]) * 0.5
-	var inertia := Vector3(5.0, 1.1, 5.0) * Tuning.body_mass
+	var inertia := Vector3(5.0, 1.1, 5.0) * Tuning.body_mass * rig.profile.bulk()
 	var moment := inertia * (err_vec * 90.0 - omega * 16.0)
 	var yaw := inertia.y * (err_vec.y * 240.0 - omega.y * 26.0)
 	moment.y = 0.0
-	moment = moment.limit_length(190.0 * strength) * activation
+	moment = moment.limit_length(190.0 * strength * rig.profile.bulk()) * activation
 
 	# 4. Centre of pressure that would deliver all of the above, limited to the soles.
 	var wanted := Vector3(

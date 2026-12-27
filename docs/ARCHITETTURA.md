@@ -173,3 +173,6 @@ Lo scheletro è uguale per tutti: `src/character/flesh.gd` sa quanto la pelle è
 
 ## Movenze e chiacchiere
 `src/character/mime.gd`: 39 gesti, da due a quattro per ruolo (`OF`; il primo è il suo). `OpponentBrain._mannerisms` li fa solo quando può permetterselo e li interrompe appena arriva qualcosa. `src/game/banter.gd`: le frasi durante lo scontro; `GameFlow.chat` decide quando. Ogni ruolo nuovo deve avere gesti e frasi: lo controlla `roles`. Prova: `manners`.
+
+## Peso
+Forze e molle sono tarate su 78 kg. Per chi pesa di più tutto passa da `BodyProfile.heft()` (spostare) e `bulk()` (girare): molle dei giunti, equilibrio, guida di mani e piedi, rialzarsi. Una forza nuova senza questi fattori fa crollare di lato i giganti. Chi si scansa resta attraversabile finché i corpi non sono davvero separati (`WallSense._part`); chi si rialza torna sulla linea (`RecoveryController`). Prova: `giants`.

@@ -220,7 +220,7 @@ func _release_stretched_feet() -> void:
 		if swinging < 0:
 			_begin_swing(side)
 		var relative := rig.vel[Seg.PELVIS] - rig.vel[foot]
-		var pull := (to_hip.normalized() * excess * 9000.0 + relative * 45.0).limit_length(650.0)
+		var pull := (to_hip.normalized() * excess * 9000.0 + relative * 45.0).limit_length(650.0) * rig.profile.heft()
 		rig.bodies[foot].apply_central_force(pull)
 		rig.apply_core_wrench(-pull, Vector3.ZERO, rig.pos[foot])
 
@@ -274,6 +274,6 @@ func _advance_swing(dt: float) -> void:
 	var leg_mass := rig.bodies[f].mass + rig.bodies[f - 1].mass * 0.6
 	var force := leg_mass * ((ref - sole) * w * w + (ref_vel - rig.vel[f]) * 2.0 * w * 0.85)
 	force.y += leg_mass * Tuning.gravity
-	force = force.limit_length(750.0)
+	force = force.limit_length(750.0 * rig.profile.heft())
 	rig.bodies[f].apply_central_force(force)
 	rig.apply_core_wrench(-force, Vector3.ZERO, rig.pos[f])

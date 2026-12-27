@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours", "flesh", "manners",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours", "flesh", "manners", "giants",
 ]
 
 var m: Match
@@ -2070,6 +2070,80 @@ func flesh() -> void:
 			o.visual._follow()
 			deep = maxf(deep, sunk.call(o, p.rig.pos[Seg.HAND_R]))
 		check("%s: a fist stops at the skin" % kind, got[0] > 0 and deep < 0.05, "%d hits, %.0f mm" % [got[0], deep * 1000.0])
+		get_tree().paused = false
+		Engine.time_scale = 1.0
+		g.queue_free()
+		await get_tree().process_frame
+
+
+## Twice the weight, the same control: whoever slips past or gets up stays upright, on the
+## line, with nobody inside him.
+func giants() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	for depth: int in [49, 24, 4]:
+		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+		g.persist = false
+		add_child(g)
+		g.story.best = 150
+		g.story.run.depth = depth
+		g.story.run.seed = 7
+		g.colosseum_fight()
+		while g._busy:
+			await ticks(1)
+		g.match_node.router.enabled = false
+		g.match_node.brain.mode = OpponentBrain.Mode.PASSIVE
+		var p := g.match_node.player
+		var o := g.match_node.opponent
+		var tilt := 0.0
+		var solid_at := 9.0
+		var passed := 0
+		var late := 0.0
+		for k in 6:
+			var who := o if k % 2 else p
+			var other := p if k % 2 else o
+			var way := -1.0 if k % 2 else 1.0
+			who.spawn_x = -way * (Arena.limit - 0.55)
+			other.spawn_x = who.spawn_x + way * (0.8 + 0.1 * k)
+			g.match_node.reset()
+			g.rules.health = [100.0, 100.0]
+			await secs(0.3)
+			who.intent.dodge = Vector2(way, 0.0)
+			var before := false
+			for i in int(1.6 * Engine.physics_ticks_per_second):
+				if i == int(0.25 * Engine.physics_ticks_per_second):
+					who.intent.dodge = Vector2.ZERO
+				await ticks(1)
+				Engine.time_scale = 1.0
+				tilt = maxf(tilt, absf(o.rig.rot[Seg.CHEST].y.z))
+				if before and not o.rig._ghost:
+					solid_at = minf(solid_at, absf(o.rig.pos[0].x - p.rig.pos[0].x))
+				before = o.rig._ghost
+				check_quiet(o.rig._ghost == p.rig._ghost)
+			passed += int((who.rig.com.x - other.rig.com.x) * way > 0.0)
+			late = maxf(late, maxf(absf(p.rig.com.z), absf(o.rig.com.z)))
+		check("%s: past each other, upright" % g.arena_foe.title, passed == 6 and tilt < 0.55, "%d of 6, tilt %.2f" % [passed, tilt])
+		check("%s: solid again only when apart" % g.arena_foe.title, solid_at > 0.50 and late < 0.05, "%.2f m, %.2f off the line" % [solid_at, late])
+		p.spawn_x = -1.2
+		o.spawn_x = 0.6
+		var off := 0.0
+		for k in 3:
+			g.match_node.reset()
+			await secs(0.3)
+			o.shock = 1.0
+			for body in o.rig.bodies:
+				body.linear_velocity += Vector3(0.6, 0.3, 1.6)
+			var fell := false
+			for i in 9 * Engine.physics_ticks_per_second:
+				await ticks(1)
+				g.rules.health = [100.0, 100.0]
+				fell = fell or o.state >= Fighter.State.FALLING
+				if fell and o.state == Fighter.State.STABLE:
+					break
+			off = maxf(off, absf(o.rig.com.z) if fell else 0.0)
+		check("%s: gets up on the line" % g.arena_foe.title, off < 0.25, "%.2f m" % off)
 		get_tree().paused = false
 		Engine.time_scale = 1.0
 		g.queue_free()
