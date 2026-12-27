@@ -10,7 +10,8 @@ signal escaped
 const Seg := BodyProfile.Seg
 const TORSO: Array[int] = [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST]
 const NEAR := 0.80                 ## Less room than this behind the hips: cornered (m).
-const PASS_SPEED := 3.7
+const PASS_SPEED := 3.9
+const PASS_FROM := 1.75            ## Even a tall man, at his distance, can be slipped (m).
 const PASS_LANE := -0.46           ## He goes round on the far side, never in front of the camera.
 const SPRING := 1500.0             ## Ropes, for each part of the torso (N/m).
 
@@ -119,7 +120,7 @@ func can_escape() -> bool:
 	var foe := fighter.opponent
 	return passing <= 0.0 and foe != null and cornered() and fighter.legs.side < 0 and fighter.shock < 0.6 \
 		and foe.state < Fighter.State.FALLING and foe.wall.passing <= 0.0 \
-		and absf(foe.rig.com.x - fighter.rig.com.x) < 1.25
+		and absf(foe.rig.com.x - fighter.rig.com.x) < PASS_FROM
 
 
 func escape() -> void:

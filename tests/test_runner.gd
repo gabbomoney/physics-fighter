@@ -1728,11 +1728,12 @@ func walls() -> void:
 		reached += int(got.size() > 0)
 	check("a loaded punch puts him against the wall", reached >= 3, "%d of 4 %s" % [reached, landed])
 	# The way out, on both sides.
-	for side: float in [1.0, -1.0]:
+	for way: Array in [[1.0, 0.85], [-1.0, 0.85], [1.0, 1.35], [-1.0, 1.60]]:
+		var side: float = way[0]
 		var victim := b if side > 0.0 else a
 		var other := a if side > 0.0 else b
 		victim.spawn_x = side * (Arena.limit - 0.40)
-		other.spawn_x = side * (Arena.limit - 1.25)
+		other.spawn_x = victim.spawn_x - side * float(way[1])
 		m.reset()
 		await secs(0.6)
 		check("he is cornered, the other is not", victim.wall.cornered() and not other.wall.cornered())
@@ -1741,7 +1742,7 @@ func walls() -> void:
 		victim.intent.dodge = Vector2.ZERO
 		await secs(0.9)
 		check("he slips past and the places are swapped", (victim.rig.com.x - other.rig.com.x) * side < -0.4, "%.2f %.2f" % [victim.rig.com.x, other.rig.com.x])
-		check("now the other has the wall behind", other.wall.room() < 1.3 and victim.wall.room() > 3.0, "%.2f" % other.wall.room())
+		check("now the other has the wall behind", other.wall.room() < 2.0 and victim.wall.room() > 3.0, "%.2f" % other.wall.room())
 		check("both on their feet, solid again", victim.state == Fighter.State.STABLE and other.state == Fighter.State.STABLE and victim.wall.passing == 0.0 and not victim.rig._ghost and not other.rig._ghost)
 	# In the open the same gesture is only a lean forward.
 	await place(1.0)

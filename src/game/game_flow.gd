@@ -1460,7 +1460,7 @@ var _taught := 0                  ## Times the way out of a corner has been show
 ## With his back to the wall somebody tells him how to get out. A few times, then he knows.
 func _show_way_out(dt: float) -> void:
 	var me := match_node.player
-	var close := absf(match_node.opponent.rig.com.x - me.rig.com.x) < 1.25
+	var close := absf(match_node.opponent.rig.com.x - me.rig.com.x) < 1.6
 	_trapped = _trapped + dt if me.wall.cornered() and close and me.state == Fighter.State.STABLE else 0.0
 	if _trapped > 0.7 and hud.tip == "" and _taught < 6:
 		_taught += 1
