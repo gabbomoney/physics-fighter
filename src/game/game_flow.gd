@@ -263,6 +263,10 @@ func _enter(next: Page) -> void:
 	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5}.get(next, 0.0)
 	if fighting or next == Page.TRAIN:
 		menu.clear()
+	if fighting:
+		sound.mood((&"giant" if Gladiators.is_giant(story.run.depth) or story.run.depth >= 50 and randf() < 0.3 else &"arena") if in_colosseum else &"boxing")
+	elif next != Page.RESULT:
+		sound.mood(&"menu")      # After a fight the band finishes what it was playing.
 
 
 ## Whole figure beside the menu, turned toward us. frame: height looked at, distance.
@@ -544,17 +548,20 @@ func _photograph() -> void:
 
 
 ## A second camera in the same world, without any menu in front of it.
-func _shoot(f: Fighter) -> Texture2D:
+func _shoot(f: Fighter, size := Vector2i(330, 470), from := Vector3.INF, to := Vector3.ZERO, wide := 26.0) -> Texture2D:
 	var room := SubViewport.new()
-	room.size = Vector2i(330, 470)
+	room.size = size
 	room.msaa_3d = Viewport.MSAA_2X
 	match_node.add_child(room)
 	var cam := Camera3D.new()
 	room.add_child(cam)
-	cam.fov = 26.0
+	cam.fov = wide
 	var at := f.rig.pos[Seg.PELVIS]
 	var eye := Vector3(at.x + 1.35, 1.52, 2.35)
-	cam.look_at_from_position(eye, Vector3(at.x + 0.03, 1.27, at.z))
+	if from.is_finite():
+		cam.look_at_from_position(from, to)
+	else:
+		cam.look_at_from_position(eye, Vector3(at.x + 0.03, 1.27, at.z))
 	cam.make_current()
 	room.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
@@ -702,12 +709,22 @@ func _make_blades() -> void:
 			match_node.arena.cheer(0.5)
 			if page == Page.FIGHT:
 				_slow(0.35, 0.18))
+	blades.crushed.connect(func(hit: HitEvent, victim: int, quality: float) -> void:
+		blood.on_hit(hit, clampf(0.55 + quality * 0.5, 0.0, 1.0), victim, 60.0, 2.0)
+		air.impact(hit.point, hit.cut.normalized(), 1.0, 1.0)
+		sound.play(&"heavy", 1.3, 0.72)
+		sound.play(&"clank", 0.35, 0.5)
+		hit.defender.wall.send(hit.attacker.facing_basis().x.x, lerpf(2.6, 5.2, clampf(quality, 0.0, 1.0)) * clampf(95.0 / hit.defender.profile.total_mass, 0.5, 1.1))
+		match_node.camera.shake(0.05)
+		match_node.camera.push_in(hit.point, 0.9)
+		_slow(0.15, 0.32))
 	blades.impaled.connect(func(hit: HitEvent, victim: int, quality: float) -> void:
 		blood.impale(hit, victim, quality)
 		air.mist(hit.point, hit.cut)
 		sound.play(&"slash", 1.2, 0.7)
 		sound.play(&"belly", 0.9, 0.8)
 		sound.play(&"grunt", 0.9, 0.8)
+		_shout(0.9)
 		match_node.arena.cheer(1.0)
 		match_node.camera.push_in(hit.point, 1.0)
 		_slow(0.12, 0.75))
@@ -731,7 +748,7 @@ func _on_severed(victim: int, side: int, hit: HitEvent) -> void:
 	f.shock = maxf(f.shock, 0.5)
 	sound.play(&"slash", 1.2, 0.8)
 	sound.play(&"grunt", 0.8, 0.85)
-	sound.play(&"cheer", 0.7)
+	_shout(1.0)
 	match_node.arena.cheer(1.0)
 	match_node.camera.push_in(hit.point, 1.0)
 	_slow(0.14, 1.0)
@@ -763,7 +780,28 @@ func _listen_drops() -> void:
 		_slow(0.16, 0.22))
 	rules.damaged.connect(func(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> void:
 		if in_colosseum and victim == 1 and rules.active:
-			rules.health[0] = minf(rules.health[0] + amount * 0.13 * story.gift_count("sangue"), 100.0))
+			rules.health[0] = minf(rules.health[0] + amount * 0.12 * story.gift_count("sangue"), 100.0)
+		if in_colosseum:
+			_might())
+
+
+## How hard he hits now: wine, and what is left of him.
+func _might() -> void:
+	rules.damage_scale[0] = (1.22 if "vino" in story.run.get("next", []) else 1.0) * (1.0 + 0.20 * story.gift_count("furore") if rules.health[0] < 35.0 else 1.0)
+
+
+## He should be dead. The gods, or his stubbornness, say no.
+func not_yet() -> bool:
+	if not in_colosseum or not story.not_yet():
+		return false
+	rules.health[0] = 28.0
+	match_node.player.shock = 0.0
+	match_node.opponent.wall.send(match_node.player.facing_basis().x.x, 3.4)
+	say("NON ANCORA", 1.3, Style.GOLD, 130.0)
+	_shout(1.0)
+	match_node.arena.cheer(1.0)
+	_slow(0.2, 0.8)
+	return true
 
 
 func _stage_colosseum() -> void:
@@ -774,6 +812,7 @@ func _stage_colosseum() -> void:
 	match_node.set_fighters(Gladiators.profile(hero), Gladiators.profile(arena_foe), Gladiators.build(hero), Gladiators.build(arena_foe))
 	in_colosseum = true
 	in_career = false
+	(match_node.arena as ColosseumArena).honour(Gladiators.rank_at(story.best), hero.name, Gladiators.profile(hero), Gladiators.build(hero))
 	foe_temper = arena_foe.temper
 	rules.blades = blades
 	rules.mortal = true
@@ -808,7 +847,73 @@ func open_colosseum() -> void:
 	match_node.reset()
 	_present(0, Vector2(0.98, 3.9), 0.85, 0.0)
 	_stand_easy()
-	menu.show_colosseum()
+	if not _ceremony(open_colosseum):
+		menu.show_colosseum()
+
+
+## A new name: everybody stands up, and he sees himself with what he has won. False when there
+## is nothing to celebrate.
+func _ceremony(after: Callable) -> bool:
+	var now := Gladiators.rank_at(story.best)
+	if now <= story.crowned:
+		return false
+	var gains := []
+	for i in range(story.crowned + 1, now + 1):
+		if Gladiators.RANKS[i].gain != "":
+			gains.append(Gladiators.RANKS[i].gain)
+	story.crowned = now
+	story.save()
+	var hero := story.hero()
+	(match_node.arena as ColosseumArena).honour(now, hero.name, Gladiators.profile(hero), Gladiators.build(hero))
+	match_node.reset()
+	match_node.redress(0, Gladiators.build(hero))
+	match_node.opponent.visible = false
+	_present(0, Vector2(0.98, 3.9), 0.85, 700.0)
+	_stand_easy()
+	_shout(1.0)
+	match_node.arena.cheer(1.0)
+	if now >= 6:
+		_chant_later()
+	menu.show_ceremony(Gladiators.RANKS[now], gains, after)
+	return true
+
+
+# --- The card for his friends -----------------------------------------------------------------
+
+var card: Image
+
+func open_card() -> void:
+	var run := _run
+	menu.show_card(null)
+	_stand_easy()
+	await _pause_for(0.35)
+	if run != _run:
+		return
+	var f := match_node.player
+	var at := f.rig.pos[Seg.PELVIS]
+	var turned := f.visual.turn
+	f.visual.turn = -0.62
+	await _pause_for(0.45)              # The cloak needs a moment to come round.
+	if run != _run:
+		return
+	var photo: Texture2D = await _shoot(f, HeroCard.SIZE, Vector3(at.x + 0.10, 1.30, 3.05), Vector3(at.x + 0.10, 1.05, at.z), 34.0)
+	f.visual.turn = turned
+	var room := SubViewport.new()
+	room.size = HeroCard.SIZE
+	room.disable_3d = true
+	add_child(room)
+	room.add_child(HeroCard.new(photo, story))
+	room.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	card = room.get_texture().get_image()
+	room.queue_free()
+	if run == _run and page == Page.COLOSSEUM:
+		menu.show_card(ImageTexture.create_from_image(card))
+
+
+func send_card() -> void:
+	HeroCard.send(card, "Ho battuto %d uomini nel Colosseo. Mi chiamano %s. Tu quanti ne batti?" % [story.best, story.rank().name])
 
 
 ## Hands down, so that his face can be seen.
@@ -836,7 +941,10 @@ func take_gift(id: String) -> void:
 
 ## Hair, beard, skin, trunks. What he is worth in a fight is only earned in there.
 func restyle_hero(key: String, value: int) -> void:
-	story.look = Build.sanitize(story.look.merged({key: value}, true))
+	if key == "pride":
+		story.pride = value
+	else:
+		story.look = Build.sanitize(story.look.merged({key: value}, true))
 	story.save()
 	match_node.redress(0, Gladiators.build(story.hero()))
 	_stand_easy()
@@ -869,6 +977,7 @@ func start_free_fight() -> void:
 
 
 var _format := 0
+var _scared := false              ## The man in front of him knows who he is.
 
 func _begin(which: int, level: int) -> void:
 	_format = which
@@ -890,6 +999,7 @@ func _begin(which: int, level: int) -> void:
 	rules.toll = ARENA_TOLL if in_colosseum else TOLL
 	rules.softness = [{}, {}]
 	rules.breath = [1.0, 1.0]
+	rules.rooted = [1.0, 1.0]
 	rules.counter_time = FightRules.COUNTER_TIME
 	var skill := match_node.brain.skill()
 	rules.damage_scale = [1.0, lerpf(0.66, 1.42, skill)]
@@ -904,9 +1014,16 @@ func _begin(which: int, level: int) -> void:
 		rules.counter_time += 0.35 * story.gift_count("occhio")
 		drops.favour = story.gift_count("folla")
 		drops.clear()
-		drops.plan(story.run.depth)
+		drops.plan(story.run.depth, "favore" in story.run.get("next", []))
+		rules.rooted[0] = 1.0 - 0.24 * story.gift_count("radici")
+		rules.health[0] = story.run.health
+		_might()
 		match_node.brain.strong = arena_foe.get("strong", -1)
 		quirk.begin(arena_foe.get("quirk", &""))
+		# Some of them have heard the stories, and for a moment they wish they were elsewhere.
+		_scared = Gladiators.rank_at(story.best) >= 6 and not arena_foe.has("quirk") and not Gladiators.is_giant(story.run.depth) and randf() < 0.34
+		if _scared:
+			foe_words = Voices.fear()
 		for part: Array in [["soft", 1.35], ["hard", 0.30 if arena_foe.get("very_hard", false) else 0.62]]:
 			if arena_foe.has(part[0]):
 				rules.softness[1][arena_foe[part[0]]] = part[1]
@@ -968,6 +1085,11 @@ func _next_round() -> void:
 	match_node.router.enabled = true
 	match_node.brain.calm()
 	match_node.brain.mode = OpponentBrain.Mode.SKILLED
+	if in_colosseum:
+		if _scared:
+			match_node.brain.still = 1.4
+		if Gladiators.rank_at(story.best) >= 6:
+			sound.play(&"chant", 0.5)
 
 
 ## Down and out of energy, but not finished: the referee counts. The better he fought,
@@ -1071,7 +1193,13 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	else:
 		sound.play(&"bell", 0.8)
 		say("FINE ROUND", 1.2)
-	sound.play(&"cheer", 0.6)
+	if by_ko:
+		# One clean blow, or a man he should not have beaten: they lose their minds.
+		_shout(clampf(0.75 + _final / 40.0, 0.75, 1.1) if winner == 0 else 0.6)
+		if in_colosseum and winner == 0 and Gladiators.rank_at(story.best) >= 6:
+			_chant_later()
+	else:
+		sound.play(&"cheer", 0.6)
 	match_node.arena.cheer(1.0)
 	await _pause_for(3.4 if by_ko else 2.4)
 	if run != _run:
@@ -1147,7 +1275,11 @@ func _after_arena(won: bool) -> void:
 	_portrait(0 if won else 1)
 	match_node.opponent.visible = true
 	if won:
-		menu.show_spoils(foe, prize, story, Voices.line(foe.id, "lost"))
+		var words := Voices.line(foe.id, "lost")
+		if not _ceremony(func() -> void:
+				_portrait(0)
+				menu.show_spoils(foe, prize, story, words)):
+			menu.show_spoils(foe, prize, story, words)
 	else:
 		menu.show_death(foe, beaten, before, story, Voices.line(foe.id, "won"))
 
@@ -1490,10 +1622,15 @@ func _footsteps() -> void:
 
 func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> void:
 	amount /= rules.toll
+	_final = amount
 	if amount > 5.5 and _hit:
 		match_node.camera.push_in(_hit.point, amount / 13.0)
 		if page == Page.FIGHT and rules.health[victim] > 0.0:
 			_slow(0.30, clampf(amount * 0.016, 0.09, 0.20))
+	if amount > 7.0 and page == Page.FIGHT and rules.health[victim] > 0.0 and Time.get_ticks_msec() / 1000.0 - _last_shout > 2.5:
+		_last_shout = Time.get_ticks_msec() / 1000.0
+		_shouted = 0.3
+		sound.play(&"ooh", clampf(amount / 22.0, 0.35, 0.7))
 	if amount > 4.0:
 		sound.play(&"grunt", clampf(amount / 16.0, 0.25, 0.6), 1.05 if victim == 0 else 0.90)
 	if victim == 0 and amount > 0.0 and _hit:
@@ -1570,9 +1707,32 @@ func _listen_falls() -> void:
 		f.landed.connect(_on_landed.bind(f))
 
 
-func _on_knocked_down(_who: int) -> void:
-	sound.play(&"cheer", 0.45)
+func _on_knocked_down(who: int) -> void:
+	_shout(0.55 if who == 1 else 0.38)
 	match_node.arena.cheer(0.8)
+
+
+## The stand rises: a roar over the clapping, louder the finer the blow.
+func _shout(much: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _last_shout < 1.2 and much <= _shouted:
+		return
+	_last_shout = now
+	_shouted = much
+	sound.play(&"roar", much * 1.15, lerpf(0.94, 1.06, much))
+	sound.play(&"cheer", much * 0.55)
+
+
+func _chant_later() -> void:
+	var run := _run
+	await _pause_for(1.7)
+	if run == _run:
+		sound.play(&"chant", 0.6)
+
+
+var _last_shout := -9.0
+var _shouted := 0.0
+var _final := 0.0                 ## What the last blow was worth.
 
 
 # --- Settings ---------------------------------------------------------------------------------------------

@@ -31,6 +31,8 @@ var _turning := Vector3.ZERO           ## How fast that direction is changing.
 var _angle := 0.9                      ## The same in the plane of the fight: 0 = at him, PI/2 = up.
 var _wound := Vector2.ZERO             ## Where the hand was drawn back to.
 var thrusting := false
+var _bounce := 0.0                     ## Seconds since a blow without a point has landed, counting down.
+var _found := false                     ## This thrust has already gone in.
 var _rest: Transform3D                 ## Blade against hand, for the moments nobody steers it.
 
 signal pulled_out(victim: Fighter, seg: int)
@@ -181,6 +183,8 @@ func pierce(foe: Fighter, seg: int) -> void:
 	if inside or not pointed():
 		return
 	inside = foe
+	_found = true
+	fighter.arms.hold = 0.42          # It stays in there a moment. So does he.
 	inside_seg = seg
 	inside_time = 0.0
 	_sword_shape.disabled = true
@@ -197,9 +201,15 @@ func crosses(foe: Fighter) -> int:
 	return -1
 
 
-## Already past the skin before the engine could say so (too close, or the wrist was sliding).
-func slid_in() -> bool:
-	return thrusting and inside == null and _sword_shape.disabled and pointed()
+## The point is on its way and has not found anybody yet. While it is, nothing stops it: from
+## close up the blade already leans on him, and leaning is not a way of getting in.
+func seeking() -> bool:
+	return thrusting and inside == null and not _found and fighter.arms.offset[1].x > 0.08
+
+
+## It has just hit something hard: him.
+func rebound() -> void:
+	_bounce = 0.45
 
 
 ## The dead man keeps the blade.
@@ -244,11 +254,13 @@ func _steer(dt: float) -> void:
 	if active:
 		if off.x < 0.12:
 			_wound = off if off.x < _wound.x or absf(off.y) > absf(_wound.y) else _wound
-		var straight := absf(_wound.y) < 0.13
+		# With a point in his hand almost every gesture is a thrust: thumbs are never straight.
+		# Only an arm really raised, or really dropped, swings. What has no point always swings.
+		var straight := pointed() and absf(_wound.y) < 0.27
 		var u := smoothstep(-0.16, 0.44, off.x)
 		speed = 30.0
 		if not straight:
-			goal = lerpf(2.1, -0.55, u) if _wound.y > 0.0 else lerpf(-1.5, 1.2, u)
+			goal = lerpf(2.3, -0.40, u) if _wound.y > -0.20 else lerpf(-1.5, 1.2, u)
 		elif foe:
 			var at := foe.rig.pos[Seg.HEAD if off.y > 0.13 else (Seg.ABDOMEN if off.y < -0.08 else Seg.CHEST)] - hand
 			goal = clampf(atan2(at.y, maxf(at.dot(f.x), 0.35)), -0.7, 0.6)
@@ -264,6 +276,14 @@ func _steer(dt: float) -> void:
 	if foe:
 		aside = clampf((foe.rig.pos[Seg.CHEST] - hand).dot(f.z) / float(weapon.reach), -0.45, 0.45) * clampf(cos(_angle), 0.0, 1.0)
 	_aim = (f * Vector3(cos(_angle), sin(_angle), aside)).normalized()
+	_bounce = maxf(_bounce - dt, 0.0)
+	if not pointed() and foe and (_bounce > 0.0 or _sword_shape.disabled):
+		# It stops on him, it does not go through him.
+		for i in 10:
+			if crosses(foe) < 0:
+				break
+			_angle += 0.13
+			_aim = (f * Vector3(cos(_angle), sin(_angle), aside)).normalized()
 	_turning = (_aim - before) / dt if dt < 0.5 else Vector3.ZERO
 	var turned := Transform3D(_blade_basis(f), hand)
 	_rest = Transform3D(fighter.rig.rot[Seg.HAND_R], hand).affine_inverse() * turned
@@ -287,6 +307,8 @@ func _thrust(on: bool) -> void:
 	if on == thrusting or fighter.opponent == null:
 		return
 	thrusting = on
+	if on:
+		_found = false
 	var foe := fighter.opponent
 	for seg in range(Seg.UPPER_ARM_L, Seg.HAND_R + 1):
 		if seg == Seg.HAND_R and foe.bladed():
@@ -329,7 +351,7 @@ func _physics_process(dt: float) -> void:
 		var hand := Seg.HAND_L + side * 3
 		if fighter.rig.joint_position(hand).distance_to(fighter.rig.joint_position_from_parent(hand)) > 0.035:
 			_slip[side] = 0.10
-		if side == 1 and inside:
+		if side == 1 and (inside or thrusting and pointed() or _slip[1] > 0.0 and fighter.opponent and bladed() and crosses(fighter.opponent) >= 0):
 			_slip[1] = maxf(_slip[1], 0.06)
 		_slip[side] -= dt
 		if shape.disabled != (_slip[side] > 0.0):

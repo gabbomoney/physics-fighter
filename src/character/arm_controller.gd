@@ -49,6 +49,7 @@ var load: Array[float] = [0.0, 0.0]                             ## 0..1: wind-up
 ## Ground (m) the body gives forward: what the finger asks beyond the arm's length, plus
 ## the weight of a loaded punch. It moves the feet, never the path of the fist.
 var step_in := 0.0
+var hold := 0.0                       ## Seconds the right hand stays where it is, stuck in something.
 
 var _low: Array[float] = [0.0, 0.0]                             ## How low the fist was cocked, fading.
 var _bottom: Array[float] = [0.0, 0.0]                          ## Lowest point of that dip.
@@ -96,6 +97,7 @@ func reset() -> void:
 		_over[side] = 0.0
 		_finish[side] = 0.0
 	step_in = 0.0
+	hold = 0.0
 	_guard = 0.0
 	_fresh = true
 
@@ -173,8 +175,13 @@ func _update_hand(side: int, dt: float, intent: FighterIntent, facing: Basis, to
 		_muscles.aim_world(Seg.UPPER_ARM_L + side * 3, Basis(x, stump, x.cross(stump)).orthonormalized())
 		return
 	var active := intent.arm_active[side]
+	if side == 1 and hold > 0.0:
+		hold -= dt
+		active = true
 	var fist := to_local * (rig.pos[hand] - root)
-	if active:
+	if active and side == 1 and hold > 0.0:
+		_finish[side] = 0.0
+	elif active:
 		_asked[side] = Vector2(intent.arm_offset[side].x * facing_sign, intent.arm_offset[side].y)
 		_finish[side] = 0.13 if _commit[side] < 0.5 else 0.20
 	elif _finish[side] > 0.0:

@@ -78,3 +78,44 @@
 		};
 	}
 })();
+
+// Sending a picture made by the game. The phone's own sheet if it accepts, otherwise the
+// picture on the page, to be kept with a long press.
+window.PF_SHARE = function (base64, name, words, link) {
+	var raw = atob(base64), bytes = new Uint8Array(raw.length);
+	for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+	var file = new File([bytes], name, { type: 'image/jpeg' });
+	var what = { files: [file], text: words + ' ' + link };
+	function page() {
+		var old = document.getElementById('pf-card');
+		if (old) old.remove();
+		var box = document.createElement('div');
+		box.id = 'pf-card';
+		box.style.cssText = 'position:fixed;inset:0;z-index:50;background:rgba(8,7,7,.94);display:flex;align-items:center;justify-content:center;gap:28px;touch-action:auto';
+		var img = new Image();
+		img.src = URL.createObjectURL(file);
+		img.style.cssText = 'height:88%;max-width:60%;object-fit:contain;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto';
+		var side = document.createElement('div');
+		side.style.cssText = 'display:flex;flex-direction:column;gap:16px;font:600 17px system-ui;color:#e9e4d8;max-width:230px';
+		function add(tag, label, action) {
+			var b = document.createElement(tag);
+			b.textContent = label;
+			if (action) {
+				b.style.cssText = 'font:700 18px system-ui;padding:14px 20px;border:0;border-radius:4px;background:#b3231d;color:#e9e4d8';
+				b.onclick = action;
+			}
+			side.appendChild(b);
+		}
+		add('div', 'Tieni premuta la carta per salvarla.');
+		if (navigator.canShare && navigator.canShare(what)) add('button', 'Manda', function () { navigator.share(what).catch(function () {}); });
+		else add('button', 'Scarica', function () { var a = document.createElement('a'); a.href = img.src; a.download = name; a.click(); });
+		add('button', 'Chiudi', function () { URL.revokeObjectURL(img.src); box.remove(); });
+		box.appendChild(img);
+		box.appendChild(side);
+		['touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup'].forEach(function (e) { box.addEventListener(e, function (x) { x.stopPropagation(); }); });
+		document.body.appendChild(box);
+	}
+	if (navigator.canShare && navigator.canShare(what) && navigator.maxTouchPoints > 0) {
+		navigator.share(what).catch(function (e) { if (!e || e.name !== 'AbortError') page(); });
+	} else page();
+};

@@ -50,6 +50,10 @@ const CLOTH_COLORS: Array[Color] = [
 @export var socks := -1             ## Cloth colour, -1 = none.
 @export var sash := -1              ## Cloth round the waist with hanging ends, -1 = none.
 @export var glasses := false
+@export var crown := 0              ## Won in the arena, see Honours: 1 laurel, 2 gold laurel, 3 the sun.
+@export var cloak := 0              ## 1 red, 2 purple and gold, 3 white and gold.
+@export var scars := 0
+@export var ink := 0                ## Tattoos: 0 black, 1 gold.
 @export var chain := false
 @export var studs := false
 @export var dressed := false        ## Never shown bare-chested.
@@ -96,7 +100,8 @@ static func from_dict(d: Dictionary) -> Build:
 
 const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow", "upper", "neck", "arm_l", "arm_r", "head",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
-	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt"]
+	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt", "crown", "cloak", "scars", "ink"]
+const EARNED: Array[String] = ["crown", "cloak", "scars", "ink"]      ## Never taken from a code.
 
 
 ## Only known keys, only values that exist: saves and codes come from outside.
@@ -108,6 +113,9 @@ static func sanitize(d: Dictionary) -> Dictionary:
 	var low := {"top_accent": -1, "bottom_accent": -2, "socks": -1, "sash": -1}
 	var out := {}
 	for key: String in KEYS:
+		if key in EARNED and d.has(key):
+			out[key] = 0
+			continue
 		if not d.has(key) or not (d[key] is int or d[key] is float or d[key] is bool):
 			continue
 		if top.has(key):

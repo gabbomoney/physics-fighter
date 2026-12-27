@@ -74,6 +74,7 @@ func bind(r: FightRules, blades: BladeRules) -> void:
 	rules = r
 	rules.stoned.connect(func(who: int, _hit: HitEvent) -> void: _wear_out(who))
 	blades.opened.connect(func(_hit: HitEvent, victim: int, _q: float) -> void: _wear_out(1 - victim))
+	blades.crushed.connect(func(_hit: HitEvent, victim: int, _q: float) -> void: _wear_out(1 - victim))
 	rules.damaged.connect(func(victim: int, amount: float, _hit: HitEvent, _c: bool) -> void:
 		if amount > 0.5:
 			_let_be(victim, 0.30))
@@ -91,8 +92,12 @@ func clear() -> void:
 
 
 ## Decided before the fight begins: most of the time, nothing at all.
-func plan(depth: int) -> void:
+func plan(depth: int, sure := false) -> void:
 	var r := _rng.randf()
+	if sure:
+		_coming = BLADES[_rng.randi() % BLADES.size()] if _rng.randf() < 0.4 else "sasso"
+		_next = _rng.randf_range(6.0, 14.0)
+		return
 	var weapon := WEAPON_CHANCE + 0.02 * favour if depth >= FROM else 0.0
 	if r < weapon:
 		_coming = BLADES[_rng.randi() % BLADES.size()]

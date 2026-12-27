@@ -16,6 +16,7 @@ var thick := Vector2(0.012, 0.012)
 var color := Color.BLACK
 var away := Vector3.ZERO           ## Rest direction added to gravity, body axes.
 var stiffness := 0.0
+var flat := false                  ## A strip of cloth instead of a braid.
 
 var _p := PackedVector3Array()
 var _q := PackedVector3Array()
@@ -34,6 +35,10 @@ func _ready() -> void:
 	bead.radial_segments = 6
 	bead.rings = 2
 	_mesh.mesh = bead
+	if flat:
+		var strip := BoxMesh.new()
+		strip.size = Vector3(1.0, 1.45, 1.0)
+		_mesh.mesh = strip
 	_mesh.instance_count = strands * (links - 1)
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = _mesh
@@ -50,8 +55,7 @@ func _ready() -> void:
 
 
 func _anchor() -> Vector3:
-	var t := fighter.rig.bodies[seg].get_global_transform_interpolated()
-	return t * (root * fighter.profile.scale - fighter.rig.segments[seg].center)
+	return Honours.place(fighter.visual, seg) * (root * fighter.profile.scale - fighter.rig.segments[seg].center)
 
 
 func _process(dt: float) -> void:
@@ -61,8 +65,8 @@ func _process(dt: float) -> void:
 			_p[i] = at + Vector3.DOWN * link * i
 		_q = _p.duplicate()
 	_left = minf(_left + dt, 0.05)
-	var pull := Vector3.DOWN * 9.0 + fighter.rig.bodies[seg].global_basis * away
-	var body := fighter.rig.bodies[BodyProfile.Seg.CHEST].get_global_transform_interpolated()
+	var pull := Vector3.DOWN * 9.0 + Honours.place(fighter.visual, seg).basis * away
+	var body := Honours.place(fighter.visual, BodyProfile.Seg.CHEST)
 	while _left >= STEP:
 		_left -= STEP
 		for i in range(1, links):
@@ -107,6 +111,6 @@ func _draw() -> void:
 			var z := x.cross(y)
 			var open := spread * sin(PI * (i + 0.6) / links) if strands > 1 else 0.0
 			var off := (x * cos(turn) + z * sin(turn)) * open
-			var taper := lerpf(1.0, 0.45, float(i) / links)
+			var taper := 1.0 if flat else lerpf(1.0, 0.45, float(i) / links)
 			_mesh.set_instance_transform(k, Transform3D(Basis(x * thick.x * taper, y * length * 0.80, z * thick.y * taper), (a + b) * 0.5 + off))
 			k += 1

@@ -120,3 +120,18 @@ static func line(id: StringName, moment: String) -> String:
 		k = (k + 1) % said.size()
 	_last[key] = k
 	return said[k]
+
+
+## What they say when they see who is waiting for them.
+const FEAR: Array[String] = [
+	"Sei... sei Druso? Quel Druso?", "Mi avevano detto che era il giorno libero di Druso.", "Ho una famiglia. Volevo solo dirlo.", "La statua ti fa più basso.",
+	"Da vicino sei peggio che nei racconti.", "Mio figlio ha una tua statuina. Posso perdere piano?", "Hanno estratto a sorte. Ho perso io.", "Non mi tremano le gambe. È il vento.",
+	"Se ti batto, diventano matti. Se perdo, è normale. Va bene così.", "Ho già salutato tutti, stamattina.", "Dicono che non dormi mai. È vero?", "Gridano il tuo nome. Il mio nemmeno lo sanno."]
+
+
+static func fear() -> String:
+	var k := randi() % FEAR.size()
+	if k == int(_last.get("paura", -1)):
+		k = (k + 1) % FEAR.size()
+	_last["paura"] = k
+	return FEAR[k]

@@ -29,7 +29,7 @@ func begin(name: StringName) -> void:
 	_nap = 0.0
 	_timer = randf_range(5.0, 9.0)
 	_base = flow.rules.damage_scale[1]
-	flow.rules.last_word = _last_word if id == &"actor" else Callable()
+	flow.rules.last_word = _last_word
 	var brain := flow.match_node.brain
 	match id:
 		&"drunk": brain.tipsy = 1.0
@@ -141,7 +141,9 @@ func _once(moment: String) -> void:
 
 ## The first time he should stay down, he only pretends.
 func _last_word(who: int) -> bool:
-	if who != 1 or _done:
+	if who == 0:
+		return flow.not_yet()
+	if id != &"actor" or _done:
 		return false
 	_done = true
 	flow.rules.health[1] = 1.0

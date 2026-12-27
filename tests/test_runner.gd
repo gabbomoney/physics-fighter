@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours",
 ]
 
 var m: Match
@@ -889,6 +889,7 @@ func gladiators(first := 0) -> void:
 		g.rules.stoned.connect(func(_w: int, _h: HitEvent) -> void: total.stone += 1)
 		g.blades.opened.connect(func(_h: HitEvent, _v: int, _q: float) -> void: total.cut += 1)
 		g.blades.impaled.connect(func(_h: HitEvent, _v: int, _q: float) -> void: total.inside += 1)
+		g.blades.crushed.connect(func(_h: HitEvent, _v: int, _q: float) -> void: total.cut += 1)
 		g.blades.severed.connect(func(_v: int, _s: int, _h: HitEvent) -> void: total.limb += 1)
 		g.colosseum_fight()
 		g.drops._rng.seed = 7 + round_no
@@ -984,14 +985,16 @@ func saves() -> void:
 		var foe := s.foe()
 		kinds[foe.title] = true
 		check_quiet(Gladiators.is_giant(k) == Gladiators.GIANTS.any(func(g: Dictionary) -> bool: return g.id == foe.id))
-		var offers := Gladiators.offers(s.run.depth, s.run.seed, s.run.health)
+		var offers := s.offers()
 		check_quiet(offers.size() == 3 and offers[0] != offers[1] and offers[1] != offers[2] and offers[0] != offers[2])
 		check_quiet(s.won(60.0).stat >= 0)
-		s.take(Gladiators.offers(s.run.depth, s.run.seed, s.run.health)[k % 3])
+		s.take(s.offers()[k % 3])
 		s.take("pugni")                 # One gift each time, not two.
 		ranks[s.rank().name] = true
 	check("every man is a different one", kinds.size() == Gladiators.KINDS.size() + Gladiators.GIANTS.size(), "%d kinds" % kinds.size())
-	check("every rank is reached", ranks.size() == Gladiators.RANKS.size(), str(ranks.keys()))
+	check("a new name at each step", ranks.keys() == Gladiators.RANKS.slice(0, 9).map(func(r: Dictionary) -> String: return r.name), str(ranks.keys()))
+	for id: String in Gladiators.GIFTS:
+		check_quiet(s.run.gifts.count(id) <= int(Gladiators.GIFTS[id].get("most", 999)) and not Gladiators.GIFTS[id].has("next") or not id in s.run.gifts)
 	check("one gift for each man", s.run.gifts.size() <= 50 and not s.run.owed, str(s.run.gifts.size()))
 	var again := Story.new()
 	again.persist = false
@@ -1956,6 +1959,133 @@ func wits() -> void:
 
 
 ## Every role does what it says, and has something to say.
+## A thumb with a weapon: what has a point goes in, from close and from far, also when the
+## gesture is crooked. What has none is swung, breaks, and never goes through anybody.
+func arms() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+	g.persist = false
+	add_child(g)
+	g.story.run.seed = 5
+	g.colosseum_fight()
+	while g._busy:
+		await ticks(1)
+	g.match_node.router.enabled = false
+	g.match_node.brain.mode = OpponentBrain.Mode.PASSIVE
+	var p := g.match_node.player
+	var o := g.match_node.opponent
+	var got := {inside = 0, broken = 0}
+	g.blades.impaled.connect(func(_h: HitEvent, _v: int, _q: float) -> void: got.inside += 1)
+	g.blades.crushed.connect(func(_h: HitEvent, _v: int, _q: float) -> void: got.broken += 1)
+	var rate := Engine.physics_ticks_per_second / 90.0
+	for id: String in ["gladio", "sica", "mazza"]:
+		got.inside = 0
+		got.broken = 0
+		var tries := 0
+		var flat := 0
+		for gesture: Array in [[Vector2.ZERO, Vector2(0.55, 0.05), 2], [Vector2(-0.42, 0.0), Vector2(0.64, 0.12), 20], [Vector2(-0.30, -0.18), Vector2(0.55, 0.12), 12], [Vector2(-0.30, 0.18), Vector2(0.55, -0.10), 12]]:
+			for gap: float in [0.72, 1.0, 1.15]:
+				p.spawn_x = -gap * 0.5
+				o.spawn_x = gap * 0.5
+				g.match_node.reset()
+				g.rules.health = [100.0, 100.0]
+				g.blades.reset()
+				Gear.arm(p, {arma = id})
+				o.intent.guard = tries % 2 == 0
+				await secs(0.42)
+				tries += 1
+				p.intent.arm_active[1] = true
+				var back := int(gesture[2] * rate)
+				for i in back:
+					p.intent.arm_offset[1] = (gesture[0] as Vector2) * (i + 1.0) / back
+					await ticks(1)
+				if id == "mazza" and back > 8 and p.gear.blade_axis().dot(p.facing_basis().x) > 0.5:
+					flat += 1                # Held forward like a dagger before the blow.
+				for i in int(26 * rate):
+					p.intent.arm_offset[1] = (gesture[0] as Vector2).lerp(gesture[1], minf((i + 1.0) / (9.0 * rate), 1.0))
+					await ticks(1)
+					Engine.time_scale = 1.0
+				p.intent.arm_active[1] = false
+				await secs(0.25)
+		if id == "mazza":
+			check("the mace never goes in, it breaks", got.inside == 0 and got.broken >= tries * 0.7, "%d inside, %d broken of %d" % [got.inside, got.broken, tries])
+			check("and it is not held like a dagger", flat == 0, "%d times" % flat)
+		else:
+			check("the %s goes in" % id, got.inside >= tries * 0.85, "%d of %d" % [got.inside, tries])
+
+
+## What a man has won: worn, celebrated once, never more than its limit.
+func honours() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+	g.persist = false
+	add_child(g)
+	var s := g.story
+	for i in Gladiators.RANKS.size():
+		s.best = Gladiators.RANKS[i].at
+		check_quiet(Gladiators.rank_at(s.best) == i and (i == 0 or Gladiators.RANKS[i].gain != ""))
+		var look := Gladiators.build(s.hero())
+		check_quiet(look.top == 0 and look.barefoot)
+	check("the last one has everything", Gladiators.build(s.hero()).crown == 3 and Gladiators.build(s.hero()).cloak == 3 and Gladiators.build(s.hero()).ink == 1)
+	s.pride = 1
+	check("he may keep only what is on the skin", Gladiators.build(s.hero()).crown == 0 and Gladiators.build(s.hero()).cloak == 0 and Gladiators.build(s.hero()).scars == 3)
+	check("no code gives a crown", Build.sanitize({crown = 3, cloak = 2, skin = 1}) == {skin = 1, crown = 0, cloak = 0})
+	# The save of somebody who was far beyond the old last rank, with eight times the same gift.
+	s.from_dict({best = 92, stats = [10, 10, 10, 10], beaten = {"toro": 3}, run = {depth = 60, health = 80, seed = 7, gifts = ["sangue", "sangue", "sangue", "sangue", "sangue", "sangue", "sangue", "sangue", "pugni"]}})
+	check("eight become three, the others something else", s.run.gifts.count("sangue") == 3 and s.run.gifts.size() == 9 and s.crowned == 6, str(s.run.gifts))
+	g.open_colosseum()
+	await secs(0.3)
+	check("his ceremony was waiting", s.crowned == Gladiators.rank_at(92) and Gladiators.RANKS[s.crowned].name == "Semidio")
+	check("and it comes once", not g._ceremony(Callable()))
+	var arena := g.match_node.arena as ColosseumArena
+	check("the arena knows him", arena._fame.get_child_count() == 4)
+	for tab in 4:
+		g.open_hub_tab(tab)
+		await secs(0.05)
+	check("he keeps something of whom he beat", Mementos.found(s) == 1 and Mementos.all().all(func(k: Dictionary) -> bool: return Mementos.THINGS.has(k.id)), "%d %s" % [Mementos.found(s), s.beaten])
+	# Everything he could have: still three things to choose from, none wasted.
+	for id: String in Gladiators.GIFTS:
+		if Story.lasting(id):
+			while Gladiators.useful(id, s.run.gifts, s.stats):
+				s.run.gifts.append(id)
+	for k in 30:
+		s.run.seed = k
+		var three := s.offers()
+		check_quiet(three.size() == 3 and three.all(func(id: String) -> bool: return Gladiators.useful(id, s.run.gifts, s.stats)))
+	s.run.gifts = ["ancora", "furore", "radici", "radici"]
+	s.run.owed = true
+	s.take("vino")
+	g.colosseum_fight()
+	while g._busy:
+		await ticks(1)
+	check("wine is for the next man", is_equal_approx(g.rules.damage_scale[0], 1.22) and s.run.next == ["vino"], "%.2f" % g.rules.damage_scale[0])
+	check("roots hold him", is_equal_approx(g.rules.rooted[0], 0.52))
+	g.rules.hurt(0, 500.0)
+	check("he does not die the first time", g.rules.health[0] == 28.0 and g.rules.active and not "ancora" in s.run.gifts)
+	g.rules.hurt(0, 500.0)
+	await secs(0.2)
+	check("he does the second", g._busy and g.match_node.player.knocked_out)
+	s.won(50.0)
+	check("the wine is finished", s.run.next.is_empty())
+	# The band: never the same piece twice in a row.
+	var played := {}
+	for place: StringName in SoundKit.MOODS:
+		var last := ""
+		for k in 12:
+			g.sound._mood = &""
+			g.sound.mood(place)
+			check_quiet(g.sound._playing != last)
+			last = g.sound._playing
+			played[last] = true
+	check("a real repertoire", played.size() == 10, str(played.keys()))
+
+
 func roles_more() -> void:
 	await roles([&"thief", &"glass", &"coward", &"mocker", &"monk", &"noble"])
 

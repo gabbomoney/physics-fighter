@@ -71,6 +71,7 @@ func _ready() -> void:
 
 ## Soft things that follow the body late.
 func _hang() -> void:
+	Honours.wear(self)
 	if Build.HAIRS[build.hair] == &"trecce":
 		var tail := Dangle.new()
 		tail.seg = Seg.HEAD
@@ -88,6 +89,7 @@ func _hang() -> void:
 			var end := Dangle.new()
 			end.seg = Seg.PELVIS
 			end.root = Vector3(0.075 - 0.05 * i, 0.985, 0.165)
+			end.flat = true
 			end.links = 6 + i
 			end.link = 0.052
 			end.thick = Vector2(0.050, 0.013)
@@ -107,7 +109,10 @@ static var _paints := {}
 
 ## Sculpting takes a noticeable moment on phones: keep the last bodies around.
 func _sculpt() -> ArrayMesh:
-	var key := "%s|%.3f" % [build.to_dict(), fighter.profile.scale]
+	var plain := build.to_dict()
+	for name: String in Build.EARNED:
+		plain.erase(name)              # Worn or painted: the body under them is the same.
+	var key := "%s|%.3f" % [plain, fighter.profile.scale]
 	if not _sculpted.has(key):
 		if _sculpted.size() > 24:
 			_sculpted.clear()
@@ -116,7 +121,7 @@ func _sculpt() -> ArrayMesh:
 
 
 func _paint() -> ImageTexture:
-	var key := "%d|%d|%d|%s" % [build.skin, build.tattoo, roundi(build.carved() * 20.0) if build.top <= 1 else 0, [build.top, build.short_sleeves(), build.chain]]
+	var key := "%d|%d|%d|%d|%d|%s" % [build.skin, build.scars, build.ink, build.tattoo, roundi(build.carved() * 20.0) if build.top <= 1 else 0, [build.top, build.short_sleeves(), build.chain]]
 	if not _paints.has(key):
 		_paints[key] = BodyPaint.texture(build)
 	return _paints[key]

@@ -741,7 +741,10 @@ func _trophies(c: Career, room: Vector2) -> void:
 
 func show_colosseum() -> void:
 	_new_page(0.1)
-	_side_shades(flow.hub_tab != 1)
+	if flow.hub_tab == 3:
+		_new_page(4000)
+	else:
+		_side_shades(flow.hub_tab != 1)
 	var s := flow.story
 	var room := _room()
 	_turntable(Rect2(490, 0, room.x - 960.0, room.y - 90.0))
@@ -750,8 +753,9 @@ func show_colosseum() -> void:
 	match flow.hub_tab:
 		0: _arena_page(s, room)
 		1: _looks_page(s)
-		_: _deeds_page(s, room)
-	_tabs(["Arena", "Aspetto", "Gesta"], flow.hub_tab, flow.open_hub_tab)
+		2: _deeds_page(s, room)
+		_: _album_page(s, room)
+	_tabs(["Arena", "Aspetto", "Gesta", "Album"], flow.hub_tab, flow.open_hub_tab)
 
 
 func _arena_page(s: Story, room: Vector2) -> void:
@@ -786,7 +790,10 @@ func _arena_page(s: Story, room: Vector2) -> void:
 	var lines := []
 	for id: String in Gladiators.GIFTS:
 		if s.gift_count(id) and not Gladiators.GIFTS[id].has("stat"):
-			lines.append(Gladiators.GIFTS[id].name + (" x%d" % s.gift_count(id) if s.gift_count(id) > 1 else ""))
+			var most := int(Gladiators.GIFTS[id].get("most", 1))
+			lines.append(Gladiators.GIFTS[id].name + (" %d/%d" % [s.gift_count(id), most] if most > 1 else ""))
+	for id: String in s.run.get("next", []):
+		lines.append(Gladiators.GIFTS[id].name + ", per il prossimo")
 	if lines.size():
 		_text("\n".join(lines), 19, x, 300, Style.GOLD)
 	if s.starts().size() > 1 and s.run.depth in s.starts() and s.run.health >= 100.0:
@@ -800,21 +807,26 @@ func _arena_page(s: Story, room: Vector2) -> void:
 func _looks_page(s: Story) -> void:
 	var b := Gladiators.build(s.hero())
 	var set_key := func(key: String) -> Callable: return func(i: int) -> void: flow.restyle_hero(key, i)
-	var y := _chips("Capelli", Build.HAIR_NAMES, b.hair, 122.0, 5, set_key.call("hair")) - 8.0
-	y = _palette("Colore di capelli e barba", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color")) - 8.0
-	y = _chips("Barba e baffi", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard")) - 8.0
-	y = _palette("Pelle", Build.SKINS.slice(0, Build.SKINS_TO_CHOOSE), b.skin, y, set_key.call("skin")) - 8.0
-	_palette("Pantaloncini", Build.CLOTH_COLORS, b.bottom_color, y, set_key.call("bottom_color"))
+	var y := _chips("Capelli", Build.HAIR_NAMES, b.hair, 112.0, 5, set_key.call("hair")) - 20.0
+	y = _palette("Colore di capelli e barba", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color")) - 20.0
+	y = _chips("Barba e baffi", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard")) - 20.0
+	y = _palette("Pelle", Build.SKINS.slice(0, Build.SKINS_TO_CHOOSE), b.skin, y, set_key.call("skin")) - 20.0
+	y = _palette("Pantaloncini", Build.CLOTH_COLORS, b.bottom_color, y, set_key.call("bottom_color")) - 20.0
+	if s.best >= int(Gladiators.RANKS[1].at):
+		_chips("Onori", ["Tutti", "Solo sulla pelle", "Nessuno"], s.pride, y, 3, set_key.call("pride"))
 
 
 ## Three gifts, one hand.
 func _gifts(s: Story, x: float, y: float, width: float) -> void:
-	var offers := Gladiators.offers(s.run.depth, s.run.seed, s.run.health)
+	var offers := s.offers()
 	for i in 3:
 		var id: String = offers[i]
 		var b := _slab(Vector2(width, 84), func() -> void: flow.take_gift(id), x - 6.0 - i * 6.0, y + i * 98.0)
 		b.line = Style.GOLD if i == 0 and id == "ristoro" else b.line
 		b.put(Gladiators.GIFTS[id].name, 24, Vector2(44, 8), Style.CREAM, true)
+		var most := int(Gladiators.GIFTS[id].get("most", 1))
+		if most > 1:                   # How many he has and how many can add up.
+			b.put("%d/%d" % [s.gift_count(id), most], 18, Vector2(width - 74.0, 12), Style.GOLD, true)
 		b.put(Gladiators.GIFTS[id].text, 18, Vector2(39, 45), Style.DIM, false, width - 60.0, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_OFF)
 
 
@@ -822,12 +834,12 @@ func _deeds_page(s: Story, room: Vector2) -> void:
 	var now := Gladiators.rank_at(s.best)
 	for i in Gladiators.RANKS.size():
 		var r: Dictionary = Gladiators.RANKS[i]
-		var y := 130 + i * 44.0 + (52.0 if i > now else 0.0)
-		_text(r.name, 23, 0, y, Style.GOLD if i == now else (Style.CREAM if i < now else Color(1, 1, 1, 0.32)), true)
+		var y := 122 + i * 36.0 + (50.0 if i > now else 0.0)
+		_text(r.name, 21, 0, y, Style.GOLD if i == now else (Style.CREAM if i < now else Color(1, 1, 1, 0.32)), true)
 		if i > now:
 			_text("%d uomini" % r.at, 18, 250, y + 4, Color(1, 1, 1, 0.32))
 		if i == now:
-			_text(r.text, 18, 0, y + 32, Style.DIM, false, 400)
+			_text(r.text, 16, 0, y + 27, Style.DIM)
 	var x := room.x - 400.0
 	var rows := [["Record", s.best], ["Uomini battuti", s.wins], ["Morti", s.losses], ["Braccia tagliate", s.limbs]]
 	for i in 4:
@@ -835,9 +847,77 @@ func _deeds_page(s: Story, room: Vector2) -> void:
 		_title(str(rows[i][1]), 30, x + 230, 52 + i * 50.0, Style.GOLD)
 	_text("Ultimi scontri", 22, x, 264, Style.CREAM, true)
 	_text("\n".join(s.log) if s.log.size() else "Ancora nessuno.", 18, x, 298, Style.DIM)
+	var send := _slab(Vector2(400, 62), flow.open_card, x - 14.0, room.y - 288.0)
+	send.fill = Style.RED
+	send.put("La tua carta, da mandare", 22, Vector2(0, 14), Style.CREAM, true, 400, HORIZONTAL_ALIGNMENT_CENTER)
 	_put(_small("Codice", func() -> void: show_code("story"), false, 150), x, room.y - 210.0)
 	_put(_small("Ricomincia", show_story_restart, false, 180), x + 170, room.y - 210.0)
 	_saved_note(x + 6, room.y - 150.0)
+
+
+var _held := &""                  ## Memento being looked at.
+
+## One square for every kind of man: full once he has fallen.
+func _album_page(s: Story, room: Vector2) -> void:
+	var kinds := Mementos.all()
+	_text("%d ricordi su %d" % [Mementos.found(s), kinds.size()], 23, 420, 40, Style.GOLD, true)
+	if _held != &"":
+		var man: Dictionary = kinds.filter(func(k: Dictionary) -> bool: return k.id == _held)[0]
+		_text("%s, battuto %s. %s." % [man.title, "una volta" if s.beaten[String(_held)] == 1 else "%d volte" % s.beaten[String(_held)], Mementos.THINGS[_held]], 20, 420, 76, Style.CREAM, false, room.x - 470.0)
+	else:
+		_text("Di ogni tipo di uomo che batti tieni qualcosa. Tocca per vedere che cosa.", 20, 420, 76, Style.DIM, false, room.x - 470.0)
+	const COLUMNS := 7
+	var wide := (room.x - 30.0) / COLUMNS
+	var tall := (room.y - 90.0 - 138.0) / ceilf(kinds.size() / float(COLUMNS))
+	for i in kinds.size():
+		var kind: Dictionary = kinds[i]
+		var times := int(s.beaten.get(String(kind.id), 0))
+		var b := _slab(Vector2(wide - 8.0, tall - 8.0), (func() -> void:
+			_held = kind.id
+			show_colosseum()) if times else Callable(), (i % COLUMNS) * wide - 10.0, 138.0 + (i / COLUMNS) * tall)
+		b.lean = 12.0
+		b.pen = 2.0
+		b.fill = Color(0.42, 0.30, 0.08, 0.95) if times and i >= Gladiators.KINDS.size() else (Color(0.30, 0.075, 0.065, 0.95) if times else Color(1, 1, 1, 0.035))
+		b.line = Style.GOLD if kind.id == _held else (Color(1, 1, 1, 0.30) if times else Color(1, 1, 1, 0.10))
+		b.put(kind.title if times else "?", 17, Vector2(4, (tall - 8.0) * 0.5 - 13.0), Style.CREAM if times else Color(1, 1, 1, 0.25), times > 0, wide - 16.0, HORIZONTAL_ALIGNMENT_CENTER, TextServer.AUTOWRAP_OFF)
+
+
+## They have a new name for him.
+func show_ceremony(rank: Dictionary, gains: Array, after: Callable) -> void:
+	_new_page(760)
+	_text("%s in una vita sola" % _count(flow.story.best, "uomo", "uomini"), 23, 2, 66, Style.CREAM, true)
+	_text("Da oggi ti chiamano", 23, 2, 122, Style.DIM)
+	_title(rank.name, 78, 0, 164, Style.GOLD, 660.0)
+	_text(rank.text, 25, 2, 272, Style.CREAM, true, 600)
+	_text("Adesso sono tuoi" if gains.size() > 1 else "Adesso è tuo", 20, 2, 372, Style.DIM)
+	for i in gains.size():
+		var line := _text(gains[i], 23, 2, 404 + i * 42.0, Style.GOLD, true, 600)
+		line.modulate.a = 0.0
+		line.create_tween().tween_property(line, ^"modulate:a", 1.0, 0.45).set_delay(0.5 + i * 0.35)
+	_bottom([_button("Avanti", after, true, 30)])
+
+
+func show_card(picture: Texture2D) -> void:
+	_new_page(4000)
+	var room := _room()
+	if picture == null:
+		_text("Sto dipingendo...", 27, room.x * 0.5 - 140.0, room.y * 0.45, Style.GOLD, true)
+		return
+	var frame := TextureRect.new()
+	frame.texture = picture
+	frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	frame.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.size = Vector2((room.y - 40.0) * 0.8, room.y - 40.0)
+	_put(frame, 0, 20)
+	var x := frame.size.x + 60.0
+	_title("LA TUA CARTA", 46, x, 120, Style.CREAM, room.x - x - 30.0)
+	_text("Mandala a chi dice di essere più forte di te.", 24, x, 200, Style.DIM, false, room.x - x - 40.0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 22)
+	row.add_child(_button("Manda" if Platform.show_touch_controls else "Salva", flow.send_card, true, 32))
+	row.add_child(_button("Indietro", flow.open_colosseum, false, 28))
+	_put(row, x, 320)
 
 
 func show_story_restart() -> void:

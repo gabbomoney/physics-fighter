@@ -10,13 +10,25 @@ const TAKES := {
 	&"block": 6, &"swing": 6, &"swing_heavy": 6, &"step": 6, &"exhale": 6, &"grunt": 6,
 	&"clash": 5, &"shield": 5, &"clank": 5, &"slash": 5,
 	&"slip": 3, &"fall": 3, &"rattle": 3, &"cheer": 3, &"bell": 0,
+	&"roar": 4, &"ooh": 4, &"chant": 2,
 }
+## The same band in every place, never the same piece twice in a row (tools/make_music.py).
+const MOODS := {
+	&"menu": ["menu", "music"],
+	&"boxing": ["music", "music_1", "music_2", "music_3", "music_4"],
+	&"arena": ["arena_1", "arena_2", "arena_3"],
+	&"giant": ["giant", "arena_2"]}
+const LONG_ENOUGH := 100.0            ## Seconds of the same piece before the band changes it.
 
 var _bank := {}                       ## id -> Array[AudioStream]
 var _last := {}                       ## id -> take played last
 var _voices: Array[AudioStreamPlayer] = []
 var _next := 0
-var _music: AudioStreamPlayer
+var _music: Array[AudioStreamPlayer] = []      ## The one that plays and the one that fades.
+var _playing := ""
+var _mood := &""
+var _heard := 0.0
+var _tracks := {}
 
 const BUSES: Array[StringName] = [&"Master", &"Effetti", &"Musica"]
 ## 0..1 each: everything, blows and voices, music.
@@ -54,15 +66,50 @@ func _ready() -> void:
 		_bank[id] = takes
 	_bank[&"tick"] = [_click()] as Array[AudioStream]
 	_bank[&"alarm"] = [_alarm()] as Array[AudioStream]
-	var beat: AudioStreamWAV = load(DIR + "music.wav").duplicate()
-	beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	beat.loop_begin = 0
-	beat.loop_end = int(beat.get_length() * beat.mix_rate)
-	_music = AudioStreamPlayer.new()
-	_music.stream = beat
-	_music.bus = BUSES[2]
-	add_child(_music)
-	_music.play()
+	for i in 2:
+		var p := AudioStreamPlayer.new()
+		p.bus = BUSES[2]
+		p.volume_db = -60.0
+		add_child(p)
+		_music.append(p)
+	mood(&"menu")
+
+
+## Where we are. A new place, or a new fight, brings a new piece.
+func mood(which: StringName) -> void:
+	if which == _mood and which == &"menu":
+		return
+	_mood = which
+	_change()
+
+
+func _change() -> void:
+	var list: Array = MOODS[_mood].filter(func(name: String) -> bool: return name != _playing)
+	_playing = list.pick_random()
+	_heard = 0.0
+	if not _tracks.has(_playing):
+		var beat: AudioStreamWAV = load(DIR + _playing + ".wav").duplicate()
+		beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		beat.loop_begin = 0
+		beat.loop_end = int(beat.get_length() * beat.mix_rate)
+		_tracks[_playing] = beat
+	_music.reverse()
+	_music[0].stream = _tracks[_playing]
+	_music[0].volume_db = -60.0
+	_music[0].play()
+
+
+func _process(dt: float) -> void:
+	dt = minf(dt / maxf(Engine.time_scale, 0.01), 0.1)      # Slow motion is for the eyes.
+	_heard += dt
+	if _heard > LONG_ENOUGH:
+		_change()
+	for i in 2:
+		var p := _music[i]
+		if p.playing:
+			p.volume_linear = move_toward(p.volume_linear, 1.0 - i, dt * (1.6 if i == 0 else 0.9))
+			if i == 1 and p.volume_linear <= 0.001:
+				p.stop()
 
 
 func play(id: StringName, volume := 1.0, pitch := 1.0) -> void:

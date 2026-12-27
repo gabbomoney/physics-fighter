@@ -5,15 +5,20 @@ extends RefCounted
 const SIZE := 512
 const PIPING := Color("d9a520")
 const SILVER := Color("c9ced6")
-const INK := Color(0.045, 0.06, 0.075, 0.80)
+const BLACK_INK := Color(0.045, 0.06, 0.075, 0.80)
+const GOLD_INK := Color(0.93, 0.66, 0.16, 0.95)
+
+static var INK := BLACK_INK
 
 
 static func texture(b: Build) -> ImageTexture:
 	var size := SIZE * 2 if b.tattoo == 3 else SIZE
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var skin: Color = Build.SKINS[b.skin]
+	INK = GOLD_INK if b.ink == 1 else BLACK_INK
 	if b.top <= 1:
 		_carve(img, b)
+		_scars(img, b)
 	if b.top == 0:
 		for s: float in [-1.0, 1.0]:
 			var at := BodyMesh._uv(BodyMesh.TORSO, BodyMesh.TORSO_Y, deg_to_rad(s * 33.0), 1.352) * size
@@ -29,6 +34,38 @@ static func texture(b: Build) -> ImageTexture:
 		_chain(img)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+## Old cuts: a pale raised line with a dark edge, and the marks of the needle.
+static func _scars(img: Image, b: Build) -> void:
+	if b.scars <= 0:
+		return
+	var skin: Color = Build.SKINS[b.skin]
+	var pale := skin.lerp(Color(1.0, 0.80, 0.74), 0.55)
+	var dark := Color(skin.r * 0.62, skin.g * 0.34, skin.b * 0.32)
+	var cut := func(region: Rect2, tall: Vector2, points: Array, wide: float, stitches: bool) -> void:
+		_stroke(img, region, tall, points, wide * 1.9, Color(dark, 0.62))
+		_stroke(img, region, tall, points, wide, Color(pale, 0.95))
+		if stitches:
+			for i in points.size() - 1:
+				for k in 3:
+					var p: Vector2 = points[i].lerp(points[i + 1], (k + 0.5) / 3.0)
+					var way: Vector2 = (points[i + 1] - points[i]) * Vector2(0.0022, 1.0)
+					var across := Vector2(-way.y, way.x).normalized() * 0.011
+					across.x /= 0.0022
+					_stroke(img, region, tall, [p - across, p + across], wide * 0.7, Color(dark, 0.75))
+	var t := BodyMesh.TORSO
+	var ty := BodyMesh.TORSO_Y
+	cut.call(t, ty, [Vector2(14, 1.400), Vector2(30, 1.365), Vector2(50, 1.325)], 1.5, false)
+	if b.scars >= 2:
+		cut.call(t, ty, [Vector2(62, 1.205), Vector2(40, 1.165), Vector2(20, 1.130)], 1.6, true)
+		cut.call(t, ty, [Vector2(-28, 1.250), Vector2(-46, 1.200), Vector2(-58, 1.140)], 1.5, false)
+		cut.call(BodyMesh.ARM[1], BodyMesh.ARM_Y, [Vector2(62, 1.402), Vector2(88, 1.374), Vector2(112, 1.340)], 1.5, false)
+	if b.scars >= 3:
+		cut.call(t, ty, [Vector2(-10, 1.420), Vector2(-26, 1.350), Vector2(-36, 1.290)], 1.7, true)
+		cut.call(t, ty, [Vector2(150, 1.400), Vector2(172, 1.330), Vector2(196, 1.250)], 2.0, true)
+		cut.call(BodyMesh.ARM[0], BodyMesh.ARM_Y, [Vector2(-60, 1.390), Vector2(-90, 1.355), Vector2(-118, 1.330)], 1.5, false)
+		cut.call(BodyMesh.HEAD, BodyMesh.HEAD_RANGE, [Vector2(38, 0.052), Vector2(45, 0.012), Vector2(48, -0.040)], 1.2, false)
 
 
 ## Shadows between the muscles, as deep as the training behind them.

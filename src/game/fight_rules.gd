@@ -31,6 +31,7 @@ const STRIKE_FLIGHT := 0.16       ## After this long a thrown punch has either l
 var match_node: Match
 var blades: BladeRules            ## Set in the Colosseum only.
 var active := false
+var rooted: Array[float] = [1.0, 1.0]         ## How much of a push each of them feels.
 var last_word := Callable()       ## who -> true: he does not go down for good this time (see Quirk).
 var mortal := false               ## Nobody counts: whoever goes down stays down.
 var health: Array[float] = [100.0, 100.0]
@@ -299,7 +300,7 @@ func _send(hit: HitEvent, speed: float, effort: float) -> void:
 	speed *= clampf(1.0 / sqrt(ratio), 0.6, 1.25) * clampf(hit.attacker.profile.power, 0.95, 1.3) * lerpf(1.0, 0.55, heavy)
 	if speed > 1.8 and hit.defender.wall.room() < 1.8:
 		speed *= lerpf(1.95, 1.2, heavy) # With a wall that close, a good blow is meant to get him there.
-	hit.defender.wall.send(hit.attacker.facing_basis().x.x, speed)
+	hit.defender.wall.send(hit.attacker.facing_basis().x.x, speed * rooted[0 if hit.defender == fighter(0) else 1])
 
 
 func _on_hit(hit: HitEvent) -> void:

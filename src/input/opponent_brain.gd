@@ -361,8 +361,10 @@ func _with_blade(kind: int) -> int:
 		return kind if kind >= PUSH else (CROSS if not fighter.rig.severed[0] and _rng.randf() < 0.5 else PUSH)
 	if kind >= PUSH:
 		return PUSH if _rng.randf() < 0.35 else CUT_LEG
+	if not fighter.gear.pointed():
+		return CUT_DOWN if _rng.randf() < 0.65 else CUT_UP      # A club is swung, never poked.
 	var r := _rng.randf()
-	return CUT_DOWN if r < 0.28 else (THRUST if r < 0.70 else (CUT_UP if r < 0.86 else CUT_LEG))
+	return CUT_DOWN if r < 0.16 else (THRUST if r < 0.70 else (CUT_UP if r < 0.86 else CUT_LEG))
 
 
 ## What he loves, bent by what he sees in front of him.

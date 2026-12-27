@@ -3,7 +3,7 @@ extends RefCounted
 ## Survival in the arena. A run is one life: man after man, wounds stay, every victory
 ## earns a gift. Death ends the run, never what was learned. Saved at every change.
 
-const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run", "look", "beaten"]
+const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run", "look", "beaten", "pride", "crowned"]
 ## What can be chosen: chest and feet stay bare.
 const LOOKS: Array[String] = ["hair", "hair_color", "beard", "skin", "bottom_color"]
 const GROWS: Array[int] = [0, 3, 1, 2]        ## Which quality each new record improves, in turn.
@@ -19,8 +19,10 @@ var owned: Array = ["rudis"]          ## Armour won in the first version, kept f
 var worn := {"arma": "rudis"}
 var log: Array = []
 var beaten := {}                      ## Kind of man -> how many of them he has put down.
+var pride := 0                        ## Honours he wears: 0 all, 1 only what is on the skin, 2 none.
+var crowned := 0                      ## Highest rank already celebrated.
 var look := {}                        ## How the player wants him: only what he changed.
-var run := {}                         ## { depth, health, gifts, seed }
+var run := {}                         ## { depth, health, gifts, seed, owed, next: gifts that only last for the next man }
 var persist := true
 
 
@@ -38,10 +40,36 @@ func reset() -> void:
 ## A new life. Whoever has already beaten five, ten... men may start from there.
 func begin(from := 0) -> void:
 	from = clampi(from, 0, best / 5 * 5) / 5 * 5
-	run = {depth = from, health = 100.0, gifts = [], owed = false, seed = randi() % 1000000}
+	run = {depth = from, health = 100.0, gifts = [], owed = false, seed = randi() % 1000000, next = []}
 	for i in from * 3 / 5:
-		var got: Array = Gladiators.offers(i, run.seed, 100.0)
-		run.gifts.append(got.filter(func(id: String) -> bool: return id != "ristoro")[0])
+		_some_gift(i)
+
+
+## Something that stays, chosen by chance. Nothing when he already has everything.
+func _some_gift(salt: int) -> void:
+	for k in 12:
+		for id: String in Gladiators.offers(salt + k * 1000, run.seed, 100.0, run.gifts, stats):
+			if lasting(id):
+				run.gifts.append(id)
+				return
+
+
+static func lasting(id: String) -> bool:
+	return id != "ristoro" and not Gladiators.GIFTS[id].has("next")
+
+
+## The three he can choose from now.
+func offers() -> Array:
+	return Gladiators.offers(run.depth, run.seed, run.health, run.gifts, stats)
+
+
+## He was about to die and did not. It works once.
+func not_yet() -> bool:
+	if not "ancora" in run.gifts:
+		return false
+	run.gifts.erase("ancora")
+	save()
+	return true
 
 
 func starts() -> Array:
@@ -67,7 +95,7 @@ func foe() -> Dictionary:
 
 
 func gift_count(id: String) -> int:
-	return run.gifts.count(id)
+	return mini(run.gifts.count(id), int(Gladiators.GIFTS[id].get("most", 999)))
 
 
 ## Skin and bone the first day, a statue later: records and gifts both show.
@@ -76,8 +104,12 @@ func hero() -> Dictionary:
 	e.stats = stats.duplicate()
 	for id: String in run.gifts:
 		if Gladiators.GIFTS[id].has("stat"):
-			e.stats[Gladiators.GIFTS[id].stat] = mini(e.stats[Gladiators.GIFTS[id].stat] + 1, 14)
+			e.stats[Gladiators.GIFTS[id].stat] = mini(e.stats[Gladiators.GIFTS[id].stat] + 1, Gladiators.TOP_STAT)
 	e.look.merge(look, true)
+	var worn_now := Gladiators.honours(Gladiators.rank_at(best))
+	for key: String in worn_now:
+		if pride == 0 or pride == 1 and key in ["scars", "tattoo", "ink"]:
+			e.look[key] = worn_now[key]
 	e.look["muscle"] = clampf(0.42 + best * 0.035 + run.gifts.size() * 0.025, 0.42, 1.0)
 	return e
 
@@ -91,7 +123,8 @@ func won(health: float, limb := 0) -> Dictionary:
 	var kind := String(beaten_man.id)
 	beaten[kind] = int(beaten.get(kind, 0)) + 1
 	run.depth += 1
-	run.health = minf(health + REST, 100.0)
+	run.health = minf(health + REST + 6.0 * gift_count("carne"), 100.0)
+	run.next = []
 	run.owed = true                   # A gift not chosen yet is not lost.
 	if run.depth > best:
 		var before: String = rank().name
@@ -121,6 +154,10 @@ func take(id: String) -> void:
 	run.owed = false
 	if id == "ristoro":
 		run.health = minf(run.health + 45.0, 100.0)
+	elif Gladiators.GIFTS[id].has("next"):
+		run.next = [id]
+	elif not Gladiators.useful(id, run.gifts, stats):
+		pass
 	else:
 		run.gifts.append(id)
 	save()
@@ -167,6 +204,9 @@ func from_dict(d: Dictionary) -> void:
 		for kind: Variant in d.beaten:
 			if kind is String and Voices.LINES.has(StringName(kind)):
 				beaten[kind] = maxi(int(d.beaten[kind]), 0)
+	pride = clampi(int(d.get("pride", 0)), 0, 2)
+	# Whoever was already beyond the old last rank has a ceremony waiting for him.
+	crowned = clampi(int(d.get("crowned", mini(Gladiators.rank_at(best), 6))), 0, Gladiators.RANKS.size() - 1)
 	look = {}
 	if d.get("look") is Dictionary:
 		var clean := Build.sanitize(d.look)
@@ -182,7 +222,20 @@ func from_dict(d: Dictionary) -> void:
 		run.owed = r.get("owed", false) == true
 		run.gifts = []
 		if r.get("gifts") is Array:
-			run.gifts = r.gifts.filter(func(v: Variant) -> bool: return v is String and v != "ristoro" and Gladiators.GIFTS.has(v)).slice(0, run.depth)
+			run.gifts = r.gifts.filter(func(v: Variant) -> bool: return v is String and Gladiators.GIFTS.has(v) and lasting(v)).slice(0, run.depth)
+			# Eight times the same gift was too much: what is over the limit becomes something else.
+			var had: Array = run.gifts
+			run.gifts = []
+			var over := 0
+			for id: String in had:
+				if Gladiators.useful(id, run.gifts, stats):
+					run.gifts.append(id)
+				else:
+					over += 1
+			for i in over:
+				_some_gift(i + 500)
+		if r.get("next") is Array:
+			run.next = r.next.filter(func(v: Variant) -> bool: return v is String and Gladiators.GIFTS.has(v) and Gladiators.GIFTS[v].has("next")).slice(0, 1)
 
 
 func save() -> void:

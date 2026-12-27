@@ -7,15 +7,30 @@ extends RefCounted
 const HERO := {name = "Druso", tall = 1.01, kg = 82,
 	look = {skin = 1, hair = 1, beard = 1, fat = 0.04, jaw = 0.5, brow = 0.5, bottom = 0, bottom_color = 1, bottom_accent = -2, hands = 2, barefoot = true}}
 
-## Most men beaten in one go -> what they call you.
+## Most men beaten in one go -> what they call you. gain: what everybody can see from then on;
+## look: the same thing on the body (see Build and Honours). Every rank keeps the older ones.
 const RANKS: Array[Dictionary] = [
-	{at = 0, name = "Schiavo", text = "Non hai niente, nemmeno il tuo nome."},
-	{at = 2, name = "Carne", text = "Due sono caduti prima di te. Nessuno se lo aspettava."},
-	{at = 5, name = "Sopravvissuto", text = "Hai abbattuto il primo gigante. La folla ha chiesto chi sei."},
-	{at = 8, name = "Belva", text = "I nuovi pregano di non trovare te."},
-	{at = 12, name = "Campione", text = "Scrivono il tuo nome sui muri di Roma."},
-	{at = 16, name = "Uomo libero", text = "Ti hanno tolto le catene. Torni sulla sabbia per scelta tua."},
-	{at = 20, name = "Leggenda", text = "Raccontano di te ai bambini, per farli dormire o per tenerli svegli."}]
+	{at = 0, name = "Schiavo", text = "Non hai niente, nemmeno il tuo nome.", gain = "", look = {}},
+	{at = 2, name = "Carne", text = "Due sono caduti prima di te. Nessuno se lo aspettava.", gain = "La prima cicatrice", look = {scars = 1}},
+	{at = 5, name = "Sopravvissuto", text = "Hai abbattuto il primo gigante. La folla ha chiesto chi sei.", gain = "Le cicatrici del gigante", look = {scars = 2}},
+	{at = 8, name = "Belva", text = "I nuovi pregano di non trovare te.", gain = "Il braccio tatuato", look = {tattoo = 1}},
+	{at = 12, name = "Campione", text = "Scrivono il tuo nome sui muri di Roma.", gain = "Il tuo nome sui drappi dell'arena", look = {}},
+	{at = 16, name = "Uomo libero", text = "Ti hanno tolto le catene. Torni sulla sabbia per scelta tua.", gain = "La fascia rossa degli uomini liberi", look = {sash = 2}},
+	{at = 20, name = "Leggenda", text = "Raccontano di te ai bambini, per farli dormire o per tenerli svegli.", gain = "La corona d'alloro, e un coro col tuo nome", look = {crown = 1}},
+	{at = 30, name = "Flagello", text = "Quando il cancello si apre, qualcuno dall'altra parte piange.", gain = "Il mantello rosso, i tatuaggi sul petto", look = {cloak = 1, tattoo = 2, scars = 3}},
+	{at = 50, name = "Immortale", text = "Cinquanta uomini. Lo scultore ha lavorato tutta la notte.", gain = "La tua statua nell'arena, e l'alloro d'oro", look = {crown = 2}},
+	{at = 75, name = "Semidio", text = "L'imperatore si alza in piedi quando entri. Non lo fa per nessuno.", gain = "Il mantello di porpora degli imperatori", look = {cloak = 2}},
+	{at = 100, name = "Dio della sabbia", text = "Cento uomini. Al mercato vendono piccole statue con la tua faccia.", gain = "I tatuaggi d'oro", look = {ink = 1}},
+	{at = 150, name = "Eterno", text = "Roma cadrà. Il tuo nome no.", gain = "La corona del sole e il mantello bianco", look = {crown = 3, cloak = 3}}]
+
+
+## Everything a rank and the ones before it have put on him.
+static func honours(rank: int) -> Dictionary:
+	var look := {}
+	for i in rank + 1:
+		look.merge(RANKS[i].look, true)
+	return look
+
 
 ## tall, kg: ranges. add: power, speed, wind, toughness on top of what his turn gives him.
 ## temper: how he fights (see Temper). wits: how much he thinks while he does it (see
@@ -130,15 +145,23 @@ const NAMES: Array[String] = ["Brenno", "Ostio", "Ursio", "Tarasio", "Gemino", "
 	"Aquilio", "Barea", "Cinna", "Dorso", "Ebuzio", "Flacco", "Glauco", "Ilario", "Kroto", "Lurco", "Milone", "Norbano", "Otone", "Pansa", "Regolo", "Strabo", "Tigrane", "Ulpio", "Vopisco", "Zoilo"]
 
 ## What can be asked of the gods between one man and the next.
+## most: how many of the same can add up. next: it only lasts for the next man.
 const GIFTS := {
 	"ristoro": {name = "Acqua e bende", text = "Riprendi quasi metà della vita"},
 	"pugni": {name = "Nocche di pietra", text = "Potenza +1", stat = 0},
 	"gambe": {name = "Mani svelte", text = "Velocità +1", stat = 1},
 	"polmoni": {name = "Polmoni di ferro", text = "Fiato +1", stat = 2},
 	"pelle": {name = "Pelle dura", text = "Resistenza +1", stat = 3},
-	"folla": {name = "La folla ti ama", text = "Un po' più spesso ti lanciano qualcosa, e più vicino"},
-	"sangue": {name = "Sete di sangue", text = "Quando fai sanguinare, un po' di vita torna a te"},
-	"occhio": {name = "Occhio di falco", text = "Dopo una schivata hai più tempo per colpire"}}
+	"folla": {name = "La folla ti ama", text = "Ti lanciano qualcosa un po' più spesso", most = 2},
+	"sangue": {name = "Sete di sangue", text = "Quando fai sanguinare, un po' di vita torna a te", most = 3},
+	"occhio": {name = "Occhio di falco", text = "Dopo una schivata hai più tempo per colpire", most = 3},
+	"furore": {name = "Furore", text = "Quando stai per morire colpisci più forte", most = 2},
+	"radici": {name = "Radici", text = "I suoi colpi ti spostano meno", most = 2},
+	"carne": {name = "Carne buona", text = "Tra un uomo e l'altro guarisci di più", most = 3},
+	"ancora": {name = "Non ancora", text = "Una volta sola: invece di morire resti in piedi", most = 1},
+	"vino": {name = "Vino forte", text = "Solo contro il prossimo: colpi più pesanti", next = true},
+	"favore": {name = "Favore del popolo", text = "Solo contro il prossimo: ti lanciano di sicuro qualcosa", next = true}}
+const TOP_STAT := 14
 
 
 static func is_giant(depth: int) -> bool:
@@ -188,11 +211,19 @@ static func _kind(depth: int, run_seed: int) -> Dictionary:
 	return KINDS[bag[turn % KINDS.size()]]
 
 
-## Three different gifts to choose from after a victory.
-static func offers(depth: int, run_seed: int, health: float) -> Array:
+## Would one more of this still be worth something?
+static func useful(id: String, gifts: Array, stats: Array) -> bool:
+	var it: Dictionary = GIFTS[id]
+	if it.has("stat"):
+		return stats.is_empty() or int(stats[it.stat]) + gifts.count(id) < TOP_STAT
+	return gifts.count(id) < int(it.get("most", 999))
+
+
+## Three different gifts to choose from after a victory, none of them wasted.
+static func offers(depth: int, run_seed: int, health: float, gifts := [], stats := []) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, depth, "doni"])
-	var all := GIFTS.keys()
+	var all := GIFTS.keys().filter(func(id: String) -> bool: return useful(id, gifts, stats))
 	var out := []
 	if health < 55.0:
 		out.append("ristoro")          # Never leave a dying man without water.

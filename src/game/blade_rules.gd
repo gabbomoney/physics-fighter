@@ -23,6 +23,7 @@ var _drop: Array[float] = [0.0, 0.0]
 signal parried(hit: HitEvent, by_shield: bool)
 signal armour_struck(hit: HitEvent, broke: bool)
 signal opened(hit: HitEvent, victim: int, quality: float)
+signal crushed(hit: HitEvent, victim: int, quality: float)       ## Something heavy without an edge.
 signal impaled(hit: HitEvent, victim: int, quality: float)
 signal severed(victim: int, side: int, hit: HitEvent)
 
@@ -68,7 +69,7 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		return true
 	if not hit.blade:
 		return false
-	if _pause[attacker] > 0.0:
+	if _pause[attacker] > 0.0 and not hit.stab:
 		return true
 	var man := hit.attacker
 	if man.gear == null or not man.gear.bladed():
@@ -86,6 +87,8 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		* clampf(man.profile.power / hit.defender.profile.toughness, 0.7, 1.15)      # Steel does the work: a giant adds little.
 	if hit.stab:
 		quality = clampf(quality + 0.35, 0.0, 1.3)
+	elif not man.gear.pointed() and man.arms.effort[1] > 0.5 and man.arms.offset[1].x > 0.0:
+		quality = maxf(quality, lerpf(0.42, 0.85, man.arms.load[1]))      # Weight does the rest.
 	if quality < 0.05:
 		return true
 	_pause[attacker] = 0.80                      # The way back of the same swing is not another one.
@@ -107,7 +110,16 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 	depth[victim][hit.target] = depth[victim].get(hit.target, 0.0) + quality
 	bleeding[victim] += quality * (0.5 if hit.stab else 0.3)
 	hit.defender.receive_shock(hit.target, 13.0 * quality)
-	opened.emit(hit, victim, quality)
+	if not man.gear.pointed():
+		man.gear.rebound()
+	if not man.gear.weapon.cuts:
+		# It does not cut, it breaks: breath gone, legs gone, and he flies.
+		bleeding[victim] *= 0.5
+		rules.stamina[victim] = maxf(rules.stamina[victim] - 0.35 * quality, 0.0)
+		hit.defender.receive_shock(hit.target, 16.0 * quality)
+		crushed.emit(hit, victim, quality)
+	else:
+		opened.emit(hit, victim, quality)
 	if hit.stab:
 		impaled.emit(hit, victim, quality)
 	var side := -1

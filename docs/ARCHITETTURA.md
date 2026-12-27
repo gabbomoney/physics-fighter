@@ -25,7 +25,7 @@ scrivono la stessa struttura.
 | `src/game` | il gioco: pagine e round (`GameFlow`), salute, fiato e giudici (`FightRules`), carriera (`Career`) |
 | `src/look` | corpi scolpiti (`Sculptor`, `BodyMesh`), shader della pelle, vestiti (`Build`), elenco (`Roster`) |
 | `src/gore` | sangue: gocce, macchie a terra, ferite, colate dipinte sul corpo |
-| `src/audio` | suoni di `assets/sound`, costruiti da `tools/make_sounds.py` |
+| `src/audio` | suoni di `assets/sound`, costruiti da `tools/make_sounds.py` e `tools/make_music.py` |
 | `src/camera`, `src/world`, `src/ui`, `src/debug` | camera, arena e assemblaggio, interfaccia, strumenti |
 | `tests` | suite headless |
 
@@ -152,3 +152,15 @@ Semplificazioni dichiarate:
 
 ## Corporature
 - `Build.upper` (+1 petto e braccia, -1 gambe), `Build.neck`, `fat` da -0,4 (scheletro) a 1,6. La pancia è nella tabella del busto, più piena all'ombelico.
+
+## Armi: punta e peso
+Chi ha una punta (`Gear.pointed`) affonda con quasi ogni gesto: il pollice non va mai dritto, quindi solo un braccio davvero alzato o abbassato (oltre 0,27) taglia. Finché la punta non ha trovato nessuno (`Gear.seeking`) l'affondo non viene fermato, nemmeno da vicinissimo, dove la lama è già appoggiata e il motore non segnala un colpo. La mano resta ferma 0,42 s dentro (`ArmController.hold`). Chi non ha punta gira sempre dall'alto; la mazza non taglia, rompe (`BladeRules.crushed`) e rimbalza (`Gear.rebound`). Prova: scenario `arms`, con gesti storti e distanze da 0,72 a 1,15 m.
+
+## Musica e folla
+`tools/make_music.py` costruisce nove brani (stessa banda, tempi e giri diversi) e le voci della folla; `make_sounds.py` resta per gli effetti. `SoundKit.mood` sceglie per luogo, mai due volte di fila lo stesso, e cambia da solo dopo 100 s. `GameFlow._shout` è l'urlo: più bello il colpo, più forte.
+
+## Gradi e onori
+`Gladiators.RANKS` ha dodici gradi; `look` è ciò che si vede addosso (chiavi `Build.EARNED`, mai accettate da un codice). `Honours` disegna corona e mantello: una griglia di 5 x 8 punti a 40 Hz, interpolata, senza toccare la fisica. Più punti costano caro sul telefono. `Story.crowned` ricorda l'ultimo grado festeggiato, `Story.pride` cosa vuole mostrare. `ColosseumArena.honour` mette drappi e statua. `HeroCard` è la carta, `window.PF_SHARE` (`web/head.js`) la consegna al telefono. `Mementos` è l'album.
+
+## Doni
+Ogni dono ha un massimo (`most`) o vale solo per il prossimo (`next`). I salvataggi con troppe copie vengono convertiti in altri doni in `Story.from_dict`.
