@@ -77,6 +77,13 @@ func build(p_profile: BodyProfile, team: int) -> void:
 		var shape := CollisionShape3D.new()
 		shape.shape = segments[i].shape
 		body.add_child(shape)
+		if i == Seg.ABDOMEN and profile.fat > Flesh.LEAST:
+			# Fists stop where the belly begins, not at the spine. The weight stays where it was.
+			var belly := CollisionShape3D.new()
+			belly.shape = Flesh.shape(profile.fat, profile.scale, segments[i].center)
+			body.add_child(belly)
+			body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+			body.center_of_mass = Vector3.ZERO
 		if striker or is_foot(i) or i == Seg.SHIN_L or i == Seg.SHIN_R:
 			body.contact_monitor = true
 			body.max_contacts_reported = 6

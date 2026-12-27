@@ -24,6 +24,46 @@ var _skeleton: Skeleton3D
 var _body: MeshInstance3D
 
 
+# --- Flesh that gives ---------------------------------------------------------------------
+## Per place (head, trunk): the segment it belongs to, the point on it, which way, how deep, seconds.
+var _blows: Array[Dictionary] = [{}, {}]
+
+
+## A blow has just landed here. force 0..1.
+func dent(seg: int, at: Vector3, way: Vector3, force: float) -> void:
+	var head := seg in [Seg.HEAD, Seg.NECK]
+	var t := fighter.rig.bodies[seg].global_transform
+	_blows[0 if head else 1] = {seg = seg, at = t.affine_inverse() * at, way = way.normalized(), force = force, t = 0.0, head = head}
+
+
+func _update_dents(dt: float) -> void:
+	if _blows[0].is_empty() and _blows[1].is_empty():
+		return
+	var at := [Vector4.ZERO, Vector4.ZERO]
+	var way := [Vector4.ZERO, Vector4.ZERO]
+	var wave := [Vector2.ZERO, Vector2.ZERO]
+	for i in 2:
+		var b := _blows[i]
+		if b.is_empty():
+			continue
+		b.t += dt
+		var soft := clampf(fighter.profile.fat, 0.0, 1.6)
+		var life := 0.34 if b.head else 0.50 + 0.35 * soft
+		if b.t > life:
+			_blows[i] = {}
+			continue
+		var p := fighter.rig.bodies[b.seg].get_global_transform_interpolated() * (b.at as Vector3)
+		var most: float = b.force * (0.046 if b.head else 0.048 + 0.050 * soft)
+		# In at once, out like something with water in it.
+		var depth := most * minf(b.t / 0.008, 1.0) * exp(-b.t * (10.0 if b.head else 8.0)) * cos(b.t * (25.0 if b.head else 20.0))
+		at[i] = Vector4(p.x, p.y, p.z, 0.080 if b.head else 0.125 + 0.05 * soft)
+		way[i] = Vector4(b.way.x, b.way.y, b.way.z, depth)
+		wave[i] = Vector2(b.force * (0.0045 if b.head else 0.004 + 0.013 * soft) * smoothstep(life, life * 0.3, b.t), b.t * 38.0)
+	material.set_shader_parameter(&"blow_at", at)
+	material.set_shader_parameter(&"blow_way", way)
+	material.set_shader_parameter(&"blow_wave", wave)
+
+
 static func dress(f: Fighter, b: Build) -> BodyVisual:
 	var v := BodyVisual.new()
 	v.name = "BodyVisual"
@@ -158,6 +198,7 @@ func _process(dt: float) -> void:
 		material.set_shader_parameter(&"rim_color", rim[0])
 		material.set_shader_parameter(&"rim_power", rim[1])
 	_follow()
+	_update_dents(dt)
 	_upload -= dt
 	if _dirty and _upload <= 0.0:
 		_marks_texture.update(marks)
@@ -178,6 +219,99 @@ func _follow() -> void:
 		var t := fighter.rig.bodies[i].get_global_transform_interpolated()
 		_skeleton.set_bone_pose_position(i, t.origin)
 		_skeleton.set_bone_pose_rotation(i, t.basis.get_rotation_quaternion())
+	if fighter.profile.fat > Flesh.LEAST:
+		for side in 2:
+			if not fighter.rig.severed[side]:
+				_ease_arm(side)
+
+
+var _swing: Array[float] = [0.0, 0.0]      ## How far each elbow is turned out to clear the belly.
+
+## The last word on heavy bodies: whatever the physics did in this instant, the arm that is
+## seen passes outside the flesh. The hand moves to the surface, the elbow turns around the
+## line from shoulder to wrist until it is clear.
+func _ease_arm(side: int) -> void:
+	var rig := fighter.rig
+	var p := fighter.profile
+	var a := Seg.UPPER_ARM_L + side * 3
+	var outward := -1.0 if side == 0 else 1.0
+	var upper := _skeleton.get_bone_pose(a)
+	var fore := _skeleton.get_bone_pose(a + 1)
+	var hand := _skeleton.get_bone_pose(a + 2)
+	var shoulder := upper * (rig.joint_defs[a].anchor - rig.segments[a].center)
+	var elbow := fore * (rig.joint_defs[a + 1].anchor - rig.segments[a + 1].center)
+	var wrist := hand * (rig.joint_defs[a + 2].anchor - rig.segments[a + 2].center)
+	var thick := (0.040 + 0.010 * p.fat)
+	var moved := _clear(hand.origin, thick + 0.018, outward) - hand.origin
+	var goal := _clear(wrist + moved, thick, outward)
+	var l1 := p.upper_arm * p.scale
+	var l2 := p.forearm * p.scale
+	var line := goal - shoulder
+	var far := clampf(line.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.002)
+	line = line.normalized()
+	goal = shoulder + line * far
+	var along := (l1 * l1 + far * far - l2 * l2) / (2.0 * far)
+	var radius := sqrt(maxf(l1 * l1 - along * along, 0.0))
+	var middle := shoulder + line * along
+	var pole := elbow - middle
+	pole -= line * pole.dot(line)
+	if pole.length_squared() < 1e-6:
+		pole = Vector3.DOWN - line * Vector3.DOWN.dot(line)
+	pole = pole.normalized()
+	# Out and up is where there is room.
+	var out := _skeleton.get_bone_pose(Seg.CHEST).basis.z * outward
+	var way := signf(line.dot(pole.cross(out)))
+	if way == 0.0:
+		way = 1.0
+	var most := pole.angle_to((out - line * out.dot(line)).normalized())      # Further than straight out is in again.
+	var turn_by := minf(_swing[side], most)
+	for k in 5:
+		if turn_by >= most or not _buried(shoulder, middle + pole.rotated(line, way * turn_by) * radius, goal, thick, outward):
+			break
+		turn_by = minf(turn_by + 0.14, most)
+	if turn_by > 0.0 and turn_by <= _swing[side]:
+		var less := maxf(turn_by - 0.07, 0.0)
+		if not _buried(shoulder, middle + pole.rotated(line, way * less) * radius, goal, thick, outward):
+			turn_by = less
+	_swing[side] = turn_by
+	if turn_by == 0.0 and goal.distance_squared_to(wrist) < 1e-6:
+		return
+	var bend := middle + pole.rotated(line, way * turn_by) * radius
+	_place(a, upper, elbow - shoulder, bend - shoulder, shoulder)
+	_place(a + 1, fore, wrist - elbow, goal - bend, bend)
+	var turned := _skeleton.get_bone_pose(a + 1).basis * fore.basis.transposed()
+	var b := turned * hand.basis
+	_skeleton.set_bone_pose_position(a + 2, goal + b * (rig.segments[a + 2].center - rig.joint_defs[a + 2].anchor))
+	_skeleton.set_bone_pose_rotation(a + 2, b.get_rotation_quaternion())
+
+
+## Turns a bone by the smallest rotation that brings one direction on the other.
+func _place(bone: int, was: Transform3D, from: Vector3, to: Vector3, pivot: Vector3) -> void:
+	var b := Basis(Quaternion(from.normalized(), to.normalized())) * was.basis
+	_skeleton.set_bone_pose_position(bone, pivot + b * (fighter.rig.segments[bone].center - fighter.rig.joint_defs[bone].anchor))
+	_skeleton.set_bone_pose_rotation(bone, b.get_rotation_quaternion())
+
+
+func _clear(point: Vector3, margin: float, outward: float) -> Vector3:
+	var s := fighter.profile.scale
+	var seg := Seg.ABDOMEN
+	var t := _skeleton.get_bone_pose(seg)
+	var q := (t.basis.transposed() * (point - t.origin) + fighter.rig.segments[seg].center) / s
+	if q.y > 1.27:
+		seg = Seg.CHEST
+		t = _skeleton.get_bone_pose(seg)
+		q = (t.basis.transposed() * (point - t.origin) + fighter.rig.segments[seg].center) / s
+	var r := Flesh.outside(q, fighter.profile.fat, margin, outward)
+	return point if r == q else point + t.basis * ((r - q) * s)
+
+
+## Elbow or forearm under the skin. Closer to the armpit arm and body are one thing.
+func _buried(shoulder: Vector3, elbow: Vector3, wrist: Vector3, thick: float, outward: float) -> bool:
+	return _inside(elbow, thick, outward) or _inside(elbow.lerp(wrist, 0.5), thick, outward) or _inside(shoulder.lerp(elbow, 0.72), 0.0, outward)
+
+
+func _inside(point: Vector3, margin: float, outward: float) -> bool:
+	return _clear(point, margin * 0.8, outward).distance_squared_to(point) > 1e-5
 
 
 func sever_arm(side: int) -> void:

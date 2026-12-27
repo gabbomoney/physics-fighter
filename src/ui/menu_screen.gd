@@ -741,7 +741,7 @@ func _trophies(c: Career, room: Vector2) -> void:
 
 func show_colosseum() -> void:
 	_new_page(0.1)
-	if flow.hub_tab == 3:
+	if flow.hub_tab >= 3:
 		_new_page(4000)
 	else:
 		_side_shades(flow.hub_tab != 1)
@@ -754,14 +754,15 @@ func show_colosseum() -> void:
 		0: _arena_page(s, room)
 		1: _looks_page(s)
 		2: _deeds_page(s, room)
-		_: _album_page(s, room)
-	_tabs(["Arena", "Aspetto", "Gesta", "Album"], flow.hub_tab, flow.open_hub_tab)
+		3: _album_page(s, room)
+		_: _gifts_page(s, room)
+	_tabs(["Arena", "Aspetto", "Gesta", "Album", "Doni"], flow.hub_tab, flow.open_hub_tab)
 
 
 func _arena_page(s: Story, room: Vector2) -> void:
 	var foe := flow.arena_foe
-	if s.run.get("owed", false):
-		_text("Prima scegli il dono che hai vinto", 21, 0, 134, Style.CREAM, true)
+	if s.owed() > 0:
+		_text("Prima scegli il dono che hai vinto" if s.owed() == 1 else "Per un gigante, due doni", 21, 0, 134, Style.CREAM, true)
 		_gifts(s, 0, 176, 440.0)
 	else:
 		var giant := Gladiators.is_giant(s.run.depth)
@@ -792,8 +793,14 @@ func _arena_page(s: Story, room: Vector2) -> void:
 		if s.gift_count(id) and not Gladiators.GIFTS[id].has("stat"):
 			var most := int(Gladiators.GIFTS[id].get("most", 1))
 			lines.append(Gladiators.GIFTS[id].name + (" %d/%d" % [s.gift_count(id), most] if most > 1 else ""))
+	if lines.size() > 3:               # The rest is in their own room.
+		var more := lines.size() - 2
+		lines.resize(2)
+		lines.append("e altri %d, vedi Doni" % more)
 	for id: String in s.run.get("next", []):
-		lines.append(Gladiators.GIFTS[id].name + ", per il prossimo")
+		lines.push_front(Gladiators.GIFTS[id].name + ", per il prossimo")
+		if lines.size() > 3:
+			lines.remove_at(lines.size() - 2)
 	if lines.size():
 		_text("\n".join(lines), 19, x, 300, Style.GOLD)
 	if s.starts().size() > 1 and s.run.depth in s.starts() and s.run.health >= 100.0:
@@ -816,18 +823,52 @@ func _looks_page(s: Story) -> void:
 		_chips("Onori", ["Tutti", "Solo sulla pelle", "Nessuno"], s.pride, y, 3, set_key.call("pride"))
 
 
-## Three gifts, one hand.
+## Several gifts, one hand.
 func _gifts(s: Story, x: float, y: float, width: float) -> void:
 	var offers := s.offers()
-	for i in 3:
+	for i in offers.size():
 		var id: String = offers[i]
-		var b := _slab(Vector2(width, 84), func() -> void: flow.take_gift(id), x - 6.0 - i * 6.0, y + i * 98.0)
-		b.line = Style.GOLD if i == 0 and id == "ristoro" else b.line
-		b.put(Gladiators.GIFTS[id].name, 24, Vector2(44, 8), Style.CREAM, true)
-		var most := int(Gladiators.GIFTS[id].get("most", 1))
+		var it: Dictionary = Gladiators.GIFTS[id]
+		var b := _slab(Vector2(width, 68), func() -> void: flow.take_gift(id), x - 6.0 - i * 5.0, y + i * 76.0)
+		b.lean = 22.0
+		if it.has("heal"):
+			b.line = Style.RED.lightened(0.25)
+			b.fill = Color(0.30, 0.075, 0.065, 0.95)
+			b.pen = 5.0
+		b.put(it.name, 22, Vector2(40, 5), Style.CREAM, true)
+		var most := int(it.get("most", 1))
 		if most > 1:                   # How many he has and how many can add up.
-			b.put("%d/%d" % [s.gift_count(id), most], 18, Vector2(width - 74.0, 12), Style.GOLD, true)
-		b.put(Gladiators.GIFTS[id].text, 18, Vector2(39, 45), Style.DIM, false, width - 60.0, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_OFF)
+			b.put("%d/%d" % [s.gift_count(id), most], 18, Vector2(width - 74.0, 9), Style.GOLD, true)
+		b.put(it.text, 17, Vector2(36, 36), Style.CREAM if it.has("heal") else Style.DIM, false, width - 56.0, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_OFF)
+
+
+## Everything the gods may give, and what they have given him already.
+func _gifts_page(s: Story, room: Vector2) -> void:
+	var kept := Gladiators.GIFTS.keys().filter(func(id: String) -> bool: return Story.lasting(id))
+	var mine := kept.filter(func(id: String) -> bool: return s.run.gifts.has(id)).size()
+	_text("%d doni diversi su %d in questa vita" % [mine, kept.size()], 23, 420, 40, Style.GOLD, true)
+	var held: String = _gift if _gift != "" else ""
+	_text("%s: %s." % [Gladiators.GIFTS[held].name, (Gladiators.GIFTS[held].text as String).to_lower()] if held != "" else "Se ne sceglie uno dopo ogni uomo, due dopo un gigante. Tocca per leggere.", 20, 420, 76, Style.CREAM if held != "" else Style.DIM, false, room.x - 470.0)
+	const COLUMNS := 4
+	var wide := (room.x - 30.0) / COLUMNS
+	var tall := (room.y - 90.0 - 138.0) / ceilf(kept.size() / float(COLUMNS))
+	for i in kept.size():
+		var id: String = kept[i]
+		var it: Dictionary = Gladiators.GIFTS[id]
+		var have: int = s.run.gifts.count(id) if it.has("stat") else s.gift_count(id)
+		var b := _slab(Vector2(wide - 8.0, tall - 8.0), func() -> void:
+			_gift = id
+			show_colosseum(), (i % COLUMNS) * wide - 10.0, 138.0 + (i / COLUMNS) * tall)
+		b.lean = 14.0
+		b.pen = 2.0
+		b.fill = Color(0.42, 0.30, 0.08, 0.95) if have else Color(1, 1, 1, 0.04)
+		b.line = Style.GOLD if id == held else Color(1, 1, 1, 0.30 if have else 0.12)
+		b.put(it.name, 18, Vector2(24, (tall - 8.0) * 0.5 - 14.0), Style.CREAM if have else Color(1, 1, 1, 0.45), have > 0, wide - 90.0, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_OFF)
+		var count := "+%d" % have if it.has("stat") else "%d/%d" % [have, int(it.most)]
+		b.put(count, 18, Vector2(wide - 74.0, (tall - 8.0) * 0.5 - 14.0), Style.GOLD if have else Color(1, 1, 1, 0.30), true)
+
+
+var _gift := ""
 
 
 func _deeds_page(s: Story, room: Vector2) -> void:
@@ -943,8 +984,8 @@ func show_spoils(foe: Dictionary, prize: Dictionary, s: Story, words := "") -> v
 	_text(note, 21, x, 88, Style.GOLD, true, 560)
 	_text("Vita", 19, 2, 160, Style.DIM)
 	_bar(60, 172, 420, s.run.health / 100.0, Style.RED.lightened(0.15) if s.run.health < 35.0 else Style.GOLD)
-	_text("Scegli un dono: poi il cancello si riapre", 21, 2, 206, Style.CREAM, true)
-	_gifts(s, 0, 248, 560.0)
+	_text("Scegli un dono: poi il cancello si riapre" if s.owed() == 1 and not s.giant_behind() else ("Un gigante vale due doni. Il primo" if s.owed() == 2 else "E il secondo: poi il cancello si riapre"), 21, 2, 204, Style.CREAM, true)
+	_gifts(s, 0, 240, 560.0)
 	var next := s.foe()
 	_text("Dopo: %s" % next.title, 20, 2, 552, Color("e0857c") if Gladiators.is_giant(s.run.depth) else Style.DIM, true)
 	_bottom([_button("Esci, continuo dopo", flow.show_title, false, 23)])

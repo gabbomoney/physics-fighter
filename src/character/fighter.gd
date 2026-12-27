@@ -52,6 +52,20 @@ var control_usec := 0.0               ## Smoothed cost of this controller per ti
 
 var _state_time := 0.0
 var _breather := 0.9                  ## Time spent on the canvas before trying to get up (s).
+## A gesture (see Mime): how much of it, and what it asks of trunk and head.
+var act := 0.0
+var act_yaw := 0.0
+var act_lean := 0.0
+var act_sink := 0.0
+var act_nod := 0.0
+var act_look := 0.0
+## What the last blow does to the posture, on top of what the solver already did: how far
+## the shoulders are thrown back (+) or folded over the belly (-), turned, and sunk. A spring.
+var _whip := Vector3.ZERO
+var _whip_goal := Vector3.ZERO
+var _whip_left := 0.0
+var _loose_neck := 0.0
+var _clutch := 0.0                     ## Seconds an idle hand stays on the place that hurts.
 var _crouch := 0.0
 var _lean := 0.0
 var _carry_lean := 0.0
@@ -113,6 +127,12 @@ func reset() -> void:
 	arms.vigor = 1.0
 	shock = 0.0
 	leg_shock = 0.0
+	_whip = Vector3.ZERO
+	_whip_goal = Vector3.ZERO
+	_whip_left = 0.0
+	_loose_neck = 0.0
+	_clutch = 0.0
+	act = 0.0
 	_crouch = 0.0
 	_lean = 0.0
 	_dodge = Vector2.ZERO
@@ -284,22 +304,62 @@ func _update_posture_inputs(dt: float) -> void:
 			var phase := _life * 2.3 + side * 2.1
 			arms.sway[side] = Vector3(0.022 * sin(phase), 0.018 * sin(phase * 1.7 + 0.6) - 0.05 * tired, 0.010 * cos(phase))
 	# Dodges are reflexes: no smoothing on the way in.
+	_update_whip(dt)
+	crouch_goal += _whip.z + act * act_sink
+	lean_goal += act * act_lean
 	_crouch = lerpf(_crouch, crouch_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.08)))
 	_lean = lerpf(_lean, lean_goal, 1.0 - exp(-dt / (0.02 if dodging else 0.07)))
+
+
+## Takes a blow with the whole body. force 0..1, dip 0..1: from below, side: which way the
+## fist was crossing. Whoever is steering keeps his hands: only the trunk and the neck go.
+func flinch(seg: int, way: Vector3, force: float, dip: float, side: float) -> void:
+	if force < 0.08 or state >= State.FALLING:
+		return
+	var f := facing_basis()
+	var own := 0.55 if team == 0 else 1.0       # The player sees through his own eyes: less.
+	if seg in [Seg.HEAD, Seg.NECK]:
+		_whip_goal = Vector3(0.15 + 0.17 * dip, 0.42 * side * (1.0 - dip), 0.0) * force * own
+		_whip_left = 0.07 + 0.09 * force
+		_loose_neck = maxf(_loose_neck, 0.10 + 0.22 * force)
+		# The chin goes first: back, round, or up.
+		var spin := f * Vector3(0.0, -side * (1.0 - dip) * 9.0, 7.0 + 6.0 * dip) * force
+		rig.bodies[Seg.HEAD].angular_velocity += spin
+		rig.bodies[Seg.NECK].angular_velocity += spin * 0.4
+		rig.bodies[Seg.HEAD].apply_central_impulse((way * 0.9 + Vector3.UP * 0.8 * dip) * rig.masses[Seg.HEAD] * force)
+	elif seg in [Seg.ABDOMEN, Seg.CHEST, Seg.PELVIS]:
+		var low := 1.0 if seg == Seg.ABDOMEN else 0.45
+		_whip_goal = Vector3(-0.50 * low, 0.16 * side, 0.085 * low) * force * own
+		_whip_left = 0.12 + 0.20 * force * low
+		_loose_neck = maxf(_loose_neck, 0.12 * force)
+		if team == 1 and low == 1.0 and force > 0.55:
+			_clutch = 0.25 + 0.30 * force
+
+
+func _update_whip(dt: float) -> void:
+	_whip_left -= dt
+	_loose_neck = maxf(_loose_neck - dt, 0.0)
+	_clutch = maxf(_clutch - dt, 0.0)
+	if _whip_left > 0.0:
+		_whip = _whip.lerp(_whip_goal, 1.0 - exp(-dt / 0.022))
+	elif _whip != Vector3.ZERO:
+		_whip = _whip.lerp(Vector3.ZERO, 1.0 - exp(-dt / 0.13))
+		if _whip.length_squared() < 1e-6:
+			_whip = Vector3.ZERO
 
 
 func _update_spine() -> void:
 	var facing := facing_basis()
 	# Leaning forward is a negative rotation about the fighter's right axis.
-	var pitch := Basis(Vector3.BACK, -_lean)
-	var pelvis := facing * Basis(Vector3.BACK, -_lean * 0.55) * Basis(Vector3.UP, _pelvis_yaw())
-	var chest := facing * pitch * Basis(Vector3.UP, _chest_yaw())
+	var pitch := Basis(Vector3.BACK, -_lean + _whip.x)
+	var pelvis := facing * Basis(Vector3.BACK, -_lean * 0.55 - _whip.x * 0.25) * Basis(Vector3.UP, lerpf(_pelvis_yaw(), act_yaw * 0.45, act) + _whip.y * 0.25)
+	var chest := facing * pitch * Basis(Vector3.UP, lerpf(_chest_yaw(), act_yaw, act) + _whip.y)
 	# Slipping off the line tilts the whole torso toward the background.
 	var slip := Basis(Vector3.RIGHT, -0.42 * maxf(_dodge.y, 0.0))
 	pelvis = slip * pelvis
 	chest = slip * chest
 	torso_target = pelvis.slerp(chest, 0.5)
-	var head := facing * Basis(Vector3.BACK, -0.10 - _guard_tuck())
+	var head := facing * Basis(Vector3.UP, act * act_look) * Basis(Vector3.BACK, -0.10 - _guard_tuck() + act * act_nod)
 	if state == State.FALLING or state == State.DOWN:
 		# Relaxed, slightly curled body relative to itself: no world reference.
 		for seg: int in [Seg.ABDOMEN, Seg.CHEST, Seg.NECK, Seg.HEAD]:
@@ -332,6 +392,12 @@ func _update_arms(dt: float) -> void:
 		var way := Vector3(rig.com_vel.x, 0.0, rig.com_vel.z).limit_length(1.0)
 		arms.let_go(facing_basis(), not knocked_out and state == State.FALLING, way, _plank and _limp < 0.5)
 	else:
+		if _clutch > 0.0 and act <= 0.0:
+			# Where it hurts, for as long as it hurts.
+			arms.pose = [Vector3(0.17, 0.20, -0.05), Vector3(0.17, 0.17, 0.07)]
+			arms.pose_weight = smoothstep(0.0, 0.12, _clutch)
+		elif act <= 0.0:
+			arms.pose_weight = 0.0
 		arms.update(dt, intent, facing_basis(), foe, opponent != null and opponent._dodge.length() > 0.2)
 		if grab != Vector3.INF and not rig.severed[1]:
 			var shoulder := rig.joint_position(Seg.UPPER_ARM_R)
@@ -491,7 +557,7 @@ func _update_tone(dt: float) -> void:
 	# A stunned fighter hits weakly, but his hands still obey.
 	var control := 1.0 - 0.35 * shock
 	muscles.tone[Group.SPINE] = body * (1.0 - 0.6 * shock)
-	muscles.tone[Group.NECK] = body * (1.0 - 0.7 * shock)
+	muscles.tone[Group.NECK] = body * (1.0 - 0.7 * shock) * (1.0 - 0.75 * smoothstep(0.0, 0.10, _loose_neck))
 	# Hands out to meet the floor, if he still knows there is one.
 	var brace := 0.42 if falling and not knocked_out and state == State.FALLING else body
 	muscles.tone[Group.ARM_L] = brace * control

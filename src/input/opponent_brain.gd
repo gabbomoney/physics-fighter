@@ -90,6 +90,12 @@ var tipsy := 0.0               ## Never where he should be, never when he should
 var patient := false           ## He does not strike first.
 var mocking := 0.0             ## Seconds left with his hands down, on purpose.
 var still := 0.0               ## Seconds in which he does nothing at all.
+var dazed := 0.0               ## Seconds left with sand in his eyes.
+## What he does with his body when he is not fighting (see Mime), and how soon again.
+var mime := Mime.new()
+var manners: Array = []
+var _show_in := 4.0
+signal performed(gesture: StringName)
 var moves: Array = []          ## His own series, tried before the ones everybody knows.
 const SERIES: Array[Array] = [
 	[JAB, CROSS, HOOK], [JAB, JAB, CROSS], [JAB, BODY, HOOK], [BODY, UPPERCUT], [CROSS, HOOK, BODY],
@@ -132,6 +138,9 @@ func become(id: Variant, remembers := -1) -> void:
 	patient = false
 	mocking = 0.0
 	still = 0.0
+	dazed = 0.0
+	manners = Mime.OF.get(StringName(str(id)), [])
+	_show_in = _rng.randf_range(2.0, 5.0)
 	hurt = 0.0
 	_legs = 0.0
 	ahead = 0.0
@@ -140,6 +149,37 @@ func become(id: Variant, remembers := -1) -> void:
 ## The blow that beat him last time.
 func remember(kind: int) -> void:
 	_grudge = kind
+
+
+## Shows himself, if he can afford it. Nobody does it with a fist in front of his nose.
+func show_off(which: StringName = &"") -> void:
+	if manners.is_empty() and which == &"" or fighter == null or fighter.gear != null:
+		return
+	if which == &"":
+		# His own twice as often as the others, never the same twice in a row.
+		var pool := manners.filter(func(m: StringName) -> bool: return m != _shown)
+		which = manners[0] if _shown != manners[0] and _rng.randf() < 0.4 else pool[_rng.randi() % pool.size()]
+	_shown = which
+	_show_in = _rng.randf_range(4.5, 9.0)
+	mime.play(which)
+	performed.emit(which)
+
+
+var _shown: StringName = &""
+
+
+## Between one attack and the next. A gesture is also an opening: he sees less, and later.
+func _mannerisms(dt: float, distance: float, busy: bool) -> void:
+	if mime.playing():
+		if busy or phase != Phase.STALK or distance < inside + 0.08:
+			mime.stop()
+		else:
+			_wait = maxf(_wait, 0.12)
+			fighter.intent.guard = false
+		return
+	_show_in -= dt
+	if _show_in < 0.0 and not busy and phase == Phase.STALK and distance > inside + 0.24 and still <= 0.0 and mocking <= 0.0:
+		show_off()
 
 
 ## Something useful has landed. Not everybody runs for it. NAN = gone.
@@ -176,6 +216,7 @@ func calm() -> void:
 	_crowded = 0.0
 	_taken = 0.0
 	_song = []
+	mime.stop()
 	_saw.fill(false)
 	_enter(Phase.STALK)
 
@@ -188,6 +229,8 @@ func skill() -> float:
 func _physics_process(dt: float) -> void:
 	if fighter == null or fighter.opponent == null:
 		return
+	mime.fighter = fighter
+	mime.tick(dt)
 	var intent := fighter.intent
 	match mode:
 		Mode.PASSIVE:
@@ -291,6 +334,8 @@ func on_landed() -> void:
 
 func on_was_hit(low := false) -> void:
 	_pressure = minf(_pressure + 0.34, 1.0)
+	mime.stop()
+	_show_in = maxf(_show_in, 1.5)
 	_taken += 1.0
 	if low:
 		_legs = minf(_legs + 0.12, 0.8)
@@ -423,6 +468,8 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		intent.dodge = Vector2.ZERO
 		intent.move.x = -toward * 0.5 if distance < outside + 0.28 and fighter.state < Fighter.State.FALLING else 0.0
 		_enter(Phase.STALK)
+		if foe.state >= Fighter.State.FALLING and fighter.state == Fighter.State.STABLE and not mime.playing() and _show_in < 6.0:
+			show_off()                    # Over somebody who is on the ground, always.
 		return
 
 	if still > 0.0:
@@ -432,6 +479,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		intent.arm_offset = [Vector2(-0.10 * toward, -0.45), Vector2(-0.10 * toward, -0.45)]
 		_enter(Phase.STALK)
 		return
+	dazed = maxf(dazed - dt, 0.0)
 	_react(dt, foe, distance, toward, s)
 	if tipsy > 0.0 and phase == Phase.STALK and _dodge_left <= 0.0 and _rng.randf() < dt * 0.9 * tipsy:
 		_dodge_to([Vector2(-toward, 0), Vector2(0, -1), Vector2(0, 1), Vector2(toward * 0.5, 0)][_rng.randi() % 4], _rng.randf_range(0.2, 0.5))
@@ -531,6 +579,10 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	var shell := float(temper.cover) * (1.0 if hurt < 0.5 or fire > 0.4 else 1.5)
 	var behind_gloves := phase == Phase.STALK and distance < outside + 0.10 and fposmod(_phase_time * 0.37 + 0.13, 1.0) < shell
 	intent.guard = (_guard_left > 0.0 or behind_gloves) and phase != Phase.STRIKE and phase != Phase.OPEN and _dodge_left <= 0.0
+	_mannerisms(dt, distance, _guard_left > 0.0 or _dodge_left > 0.0 or _reaction >= 0.0 or _punish >= 0.0 or fetching or foe.bladed())
+	if mime.playing():
+		wanted = maxf(wanted, distance)      # Feet still while he is at it.
+		intent.guard = false
 	var error := distance - wanted
 	var step := clampf(error * 4.0, -1.0, 1.0) * pace if absf(error) > 0.04 else 0.0
 	if _dodge_left > 0.0 and _dodge_dir.x != 0.0:
@@ -654,6 +706,10 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 		return
 	var read := lerpf(0.34, 0.80, s) + 0.20 * wits + float(temper.read) + known(_incoming) + maxf(_mash - 1.5, 0.0) * 0.12
 	read *= 1.0 - 0.5 * fighter.shock
+	if dazed > 0.0:
+		read *= 0.35
+	if mime.playing():
+		read *= 0.75
 	if mocking > 0.0:
 		read += 0.35                 # He was waiting for exactly that.
 	if phase == Phase.OPEN:

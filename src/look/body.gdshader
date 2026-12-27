@@ -28,6 +28,13 @@ float vest(vec2 uv) {
 	return min(arm, neck);
 }
 
+// Two fresh blows, one on the head and one on the trunk, in the space of the world: where
+// (w = how wide), which way (w = how deep), and the wave that runs away from there
+// (x = height, y = phase). Skin gives, then comes back.
+uniform vec4 blow_at[2];
+uniform vec4 blow_way[2];
+uniform vec2 blow_wave[2];
+
 varying float is_skin;
 varying float gloss;
 
@@ -35,6 +42,24 @@ varying float gloss;
 // they should look (tone) or as physical amounts (ink) and brought to the right space.
 vec3 tone(vec3 c, bool srgb) { return srgb ? c : pow(c, vec3(2.2)); }
 vec3 ink(vec3 c, bool srgb) { return srgb ? pow(c, vec3(0.4545)) : c; }
+
+void vertex() {
+	for (int i = 0; i < 2; i++) {
+		if (blow_at[i].w <= 0.0) continue;
+		vec3 off = VERTEX - blow_at[i].xyz;
+		float r = blow_at[i].w;
+		float d2 = dot(off, off) / (r * r);
+		if (d2 > 9.0) continue;
+		float w = exp(-d2);
+		float d = sqrt(d2);
+		// A dent under the knuckles, a swelling around it.
+		float deep = blow_way[i].w * w * (1.0 - 0.45 * d2);
+		float wave = blow_wave[i].x * exp(-0.55 * d2) * sin(d * 5.0 - blow_wave[i].y) * smoothstep(0.0, 0.6, d);
+		vec3 slope = -2.0 * off / (r * r) * w * blow_way[i].w;
+		VERTEX += blow_way[i].xyz * deep + NORMAL * wave;
+		NORMAL = normalize(NORMAL - slope * dot(blow_way[i].xyz, NORMAL) + off / r * wave * 6.0);
+	}
+}
 
 void fragment() {
 	float inside = 1.0;

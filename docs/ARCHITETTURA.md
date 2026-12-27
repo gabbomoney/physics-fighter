@@ -163,4 +163,13 @@ Chi ha una punta (`Gear.pointed`) affonda con quasi ogni gesto: il pollice non v
 `Gladiators.RANKS` ha dodici gradi; `look` è ciò che si vede addosso (chiavi `Build.EARNED`, mai accettate da un codice). `Honours` disegna corona e mantello: una griglia di 5 x 8 punti a 40 Hz, interpolata, senza toccare la fisica. Più punti costano caro sul telefono. `Story.crowned` ricorda l'ultimo grado festeggiato, `Story.pride` cosa vuole mostrare. `ColosseumArena.honour` mette drappi e statua. `HeroCard` è la carta, `window.PF_SHARE` (`web/head.js`) la consegna al telefono. `Mementos` è l'album.
 
 ## Doni
-Ogni dono ha un massimo (`most`) o vale solo per il prossimo (`next`). I salvataggi con troppe copie vengono convertiti in altri doni in `Story.from_dict`.
+`Gladiators.GIFTS`: ogni dono ha un massimo (`most`), vale solo per il prossimo (`next`) oppure cura (`heal`). Quattro scelte, due doni dopo un gigante (`Story.owed`). Chi ha meno di `DYING` trova sempre per primo il medico, sotto `HURT` l'acqua. Gli effetti fissi sono in `Story.arm`, quelli che cambiano durante lo scontro in `GameFlow._might`; `FightRules` ha per questo `craft`, `guarded`, `effort`, `agility`, `bruise`, `rhythm`. I salvataggi con troppe copie vengono convertiti in altri doni in `Story.from_dict`.
+
+## Corpi grossi
+Lo scheletro è uguale per tutti: `src/character/flesh.gd` sa quanto la pelle è lontana dalle ossa. Lo usano le mani (`ArmController._around_belly`), il corpo contro cui si fermano i pugni (`Flesh.shape`, sull'addome) e, per ultimo, il braccio che si vede (`BodyVisual._ease_arm`). Se cambi le misure del busto in `BodyMesh._torso_table`, cambia anche `Flesh.ROWS`. Prova: `flesh`.
+
+## Impatto
+`GameFlow._savour`: un colpo buono ferma il tempo, infossa la carne (`BodyVisual.dent`, nel vertex shader, coordinate del mondo), piega il corpo (`Fighter.flinch`: molla `_whip` sul busto, collo molle, una mano sulla pancia) e sposta l'occhio (`FightCamera.kick`). Il giocatore si piega la metà e non perde mai le mani. Il primo fotogramma dopo aver cambiato `Engine.time_scale` porta ancora il passo vecchio: mai dividere `dt` senza un tetto.
+
+## Movenze e chiacchiere
+`src/character/mime.gd`: 39 gesti, da due a quattro per ruolo (`OF`; il primo è il suo). `OpponentBrain._mannerisms` li fa solo quando può permetterselo e li interrompe appena arriva qualcosa. `src/game/banter.gd`: le frasi durante lo scontro; `GameFlow.chat` decide quando. Ogni ruolo nuovo deve avere gesti e frasi: lo controlla `roles`. Prova: `manners`.

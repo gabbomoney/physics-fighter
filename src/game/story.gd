@@ -40,7 +40,7 @@ func reset() -> void:
 ## A new life. Whoever has already beaten five, ten... men may start from there.
 func begin(from := 0) -> void:
 	from = clampi(from, 0, best / 5 * 5) / 5 * 5
-	run = {depth = from, health = 100.0, gifts = [], owed = false, seed = randi() % 1000000, next = []}
+	run = {depth = from, health = 100.0, gifts = [], owed = 0, seed = randi() % 1000000, next = []}
 	for i in from * 3 / 5:
 		_some_gift(i)
 
@@ -55,12 +55,48 @@ func _some_gift(salt: int) -> void:
 
 
 static func lasting(id: String) -> bool:
-	return id != "ristoro" and not Gladiators.GIFTS[id].has("next")
+	return not Gladiators.GIFTS[id].has("heal") and not Gladiators.GIFTS[id].has("next")
 
 
-## The three he can choose from now.
+## What he can choose from now. A second choice is made among different things.
 func offers() -> Array:
-	return Gladiators.offers(run.depth, run.seed, run.health, run.gifts, stats)
+	return Gladiators.offers(run.depth, int(run.seed) + (7919 if giant_behind() and owed() == 1 else 0), run.health, run.gifts, stats)
+
+
+## Gifts still to be chosen: one for a man, two for a giant.
+func owed() -> int:
+	return int(run.get("owed", 0))
+
+
+func giant_behind() -> bool:
+	return run.depth > 0 and Gladiators.is_giant(run.depth - 1)
+
+
+## Everything he has been given, put to work in the fight that is about to begin. The part
+## that changes while they fight is in GameFlow._might.
+func arm(rules: FightRules, brain: OpponentBrain, drops: SkyDrops) -> void:
+	var n := gift_count
+	var next: Array = run.get("next", [])
+	rules.counter_time += 0.35 * n.call("occhio")
+	rules.rooted[0] = 1.0 - 0.24 * n.call("radici")
+	rules.craft[0] = [1.0 + 0.10 * n.call("diretto"), 1.0 + 0.10 * n.call("catapulta"), 1.0 + 0.10 * n.call("montante"), 1.0 + 0.10 * n.call("fegato"), 1.0 + 0.10 * n.call("mulo")]
+	rules.rhythm[0] = 0.06 + 0.03 * n.call("serie")
+	var chin: float = 1.0 - 0.09 * n.call("mento")
+	rules.softness[0] = {"head": chin, "chin": chin, "body": 1.0 - 0.10 * n.call("costato"), "legs": 1.0 - 0.25 * n.call("stinchi")}
+	rules.effort[0] = 1.0 - 0.09 * n.call("braccia")
+	rules.agility[0] = 1.0 - 0.28 * n.call("passo")
+	rules.bruise = [1.0 - 0.30 * n.call("muro"), 1.0 + 0.40 * n.call("muro")]
+	rules.breath[0] = 1.55 if "notte" in next else 1.0
+	drops.favour = n.call("folla")
+	drops.firm = n.call("presa")
+	brain.dazed = 7.0 if "sabbia" in next else 0.0
+	if "anfora" in next:
+		brain.tipsy = maxf(brain.tipsy, 0.8)
+
+
+## Life his name has already taken from whoever comes in.
+func dread() -> float:
+	return 5.0 * gift_count("nome")
 
 
 ## He was about to die and did not. It works once.
@@ -125,7 +161,7 @@ func won(health: float, limb := 0) -> Dictionary:
 	run.depth += 1
 	run.health = minf(health + REST + 6.0 * gift_count("carne"), 100.0)
 	run.next = []
-	run.owed = true                   # A gift not chosen yet is not lost.
+	run.owed = 2 if Gladiators.is_giant(run.depth - 1) else 1      # A gift not chosen yet is not lost.
 	if run.depth > best:
 		var before: String = rank().name
 		prize.stat = GROWS[best % 4]
@@ -149,13 +185,15 @@ func died() -> int:
 
 
 func take(id: String) -> void:
-	if not Gladiators.GIFTS.has(id) or not run.get("owed", false):
+	if not Gladiators.GIFTS.has(id) or owed() <= 0:
 		return
-	run.owed = false
+	run.owed = owed() - 1
 	if id == "ristoro":
 		run.health = minf(run.health + 45.0, 100.0)
+	elif id == "medico":
+		run.health = maxf(run.health, 90.0)
 	elif Gladiators.GIFTS[id].has("next"):
-		run.next = [id]
+		run.next = (run.get("next", []) as Array).filter(func(v: String) -> bool: return v != id) + [id]
 	elif not Gladiators.useful(id, run.gifts, stats):
 		pass
 	else:
@@ -219,10 +257,11 @@ func from_dict(d: Dictionary) -> void:
 		run.depth = clampi(int(r.get("depth", 0)), 0, best)
 		run.health = clampf(float(r.get("health", 100.0)), 1.0, 100.0)
 		run.seed = absi(int(r.get("seed", run.seed))) % 1000000
-		run.owed = r.get("owed", false) == true
+		var due: Variant = r.get("owed", 0)      # It was yes or no, once.
+		run.owed = clampi(int(due), 0, 2) if due is bool or due is int or due is float else 0
 		run.gifts = []
 		if r.get("gifts") is Array:
-			run.gifts = r.gifts.filter(func(v: Variant) -> bool: return v is String and Gladiators.GIFTS.has(v) and lasting(v)).slice(0, run.depth)
+			run.gifts = r.gifts.filter(func(v: Variant) -> bool: return v is String and Gladiators.GIFTS.has(v) and lasting(v)).slice(0, run.depth + run.depth / 5)
 			# Eight times the same gift was too much: what is over the limit becomes something else.
 			var had: Array = run.gifts
 			run.gifts = []
@@ -235,7 +274,7 @@ func from_dict(d: Dictionary) -> void:
 			for i in over:
 				_some_gift(i + 500)
 		if r.get("next") is Array:
-			run.next = r.next.filter(func(v: Variant) -> bool: return v is String and Gladiators.GIFTS.has(v) and Gladiators.GIFTS[v].has("next")).slice(0, 1)
+			run.next = r.next.filter(func(v: Variant) -> bool: return v is String and Gladiators.GIFTS.has(v) and Gladiators.GIFTS[v].has("next")).slice(0, 2)
 
 
 func save() -> void:

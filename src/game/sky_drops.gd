@@ -28,6 +28,7 @@ signal broken(who: int, id: String)
 
 var rules: FightRules
 var favour := 0                    ## The crowd's love: more often, and nearer to the player.
+var firm := 0                      ## In the player's hand things last longer.
 var item := {}                     ## { id, uses, node, v, lying, turn }
 var holding: Array[Dictionary] = [{}, {}]
 var _next := INF                   ## Seconds to the only thing that will fall, if any.
@@ -206,7 +207,7 @@ func _reach_for(who: int, dt: float) -> void:
 	f.grab = item.at + Vector3.UP * 0.06
 	if _bend[who] < BEND:
 		return
-	var got := {id = item.id, uses = item.uses, left = HELD}
+	var got := {id = item.id, uses = item.uses + (firm if who == 0 else 0), left = HELD + (5.0 * firm if who == 0 else 0.0)}
 	_forget_item()
 	_let_be(who, 0.0)
 	_let_be(1 - who, 0.0)

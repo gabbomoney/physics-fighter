@@ -118,6 +118,8 @@ func _ready() -> void:
 	blood.level = gore
 	match_node.add_child(blood)
 	blood.bind([match_node.player, match_node.opponent])
+	match_node.brain.performed.connect(func(_which: StringName) -> void: chat("mid", 0.75))
+	match_node.brain.mime.stamped.connect(_on_stamped)
 	_make_blades()
 	quirk = Quirk.new(self)
 	rules.damaged.connect(func(victim: int, amount: float, _h: HitEvent, _c: bool) -> void: quirk.on_damage(victim, amount))
@@ -782,12 +784,21 @@ func _listen_drops() -> void:
 		if in_colosseum and victim == 1 and rules.active:
 			rules.health[0] = minf(rules.health[0] + amount * 0.12 * story.gift_count("sangue"), 100.0)
 		if in_colosseum:
+			if victim == 0 and amount > 4.0:
+				_wronged = 2.0
 			_might())
 
 
 ## How hard he hits now: wine, and what is left of him.
 func _might() -> void:
-	rules.damage_scale[0] = (1.22 if "vino" in story.run.get("next", []) else 1.0) * (1.0 + 0.20 * story.gift_count("furore") if rules.health[0] < 35.0 else 1.0)
+	var next: Array = story.run.get("next", [])
+	var dying := rules.health[0] < 35.0
+	rules.damage_scale[0] = (1.22 if "vino" in next else 1.0) * (1.30 if "scommessa" in next else 1.0) * (1.0 + 0.20 * story.gift_count("furore") if dying else 1.0) \
+		* (1.0 + 0.15 * story.gift_count("grazia") if rules.health[1] < 22.0 else 1.0) * (1.0 + 0.20 * story.gift_count("vendetta") if _wronged > 0.0 else 1.0)
+	rules.guarded[0] = (0.84 if "fasce" in next else 1.0) * (1.15 if "scommessa" in next else 1.0) * (1.0 - 0.14 * story.gift_count("cicatrice") if dying else 1.0)
+
+
+var _wronged := 0.0               ## Seconds left to pay him back.
 
 
 ## He should be dead. The gods, or his stubbornness, say no.
@@ -929,12 +940,17 @@ func start_from(depth: int) -> void:
 	open_colosseum()
 
 
+var _spoils := []
+
 ## A gift from the gods, then the next man.
 func take_gift(id: String) -> void:
 	story.take(id)
 	sound.play(&"bell", 0.5)
 	if page == Page.RESULT:
-		colosseum_fight()
+		if story.owed() > 0:
+			menu.show_spoils(_spoils[0], _spoils[1], story, _spoils[2])      # A giant is worth two.
+		else:
+			colosseum_fight()
 	else:
 		open_colosseum()
 
@@ -994,13 +1010,11 @@ func _begin(which: int, level: int) -> void:
 	_heat = 0.0
 	match_node.brain.level = level
 	_said = {}
+	_quiet = randf_range(3.0, 6.0)
 	foe_name = match_node.opponent_profile.display_name
 	foe_words = Voices.line(arena_foe.id, "hello") if in_colosseum else Temper.line(foe_temper, "hello")
 	rules.toll = ARENA_TOLL if in_colosseum else TOLL
-	rules.softness = [{}, {}]
-	rules.breath = [1.0, 1.0]
-	rules.rooted = [1.0, 1.0]
-	rules.counter_time = FightRules.COUNTER_TIME
+	rules.level_field()
 	var skill := match_node.brain.skill()
 	rules.damage_scale = [1.0, lerpf(0.66, 1.42, skill)]
 	if in_colosseum:
@@ -1011,15 +1025,19 @@ func _begin(which: int, level: int) -> void:
 		match_node.brain.tempt(NAN)
 		# The first men are as green as he is; the last ones forgive nothing.
 		rules.damage_scale[1] = lerpf(0.56, 1.22, skill) + 0.14 * arena_foe.wits
-		rules.counter_time += 0.35 * story.gift_count("occhio")
-		drops.favour = story.gift_count("folla")
+		# Beyond the fortieth they have heard how he fights: harder to break, heavier hands.
+		var fame := maxf(story.run.depth - 40.0, 0.0)
+		rules.damage_scale[1] *= 1.0 + minf(fame * 0.004, 0.30)
+		rules.guarded[1] = 1.0 / (1.0 + minf(fame * 0.006, 0.45))
+		match_node.brain.manners = Mime.OF.get(arena_foe.id, [])
+		_wronged = 0.0
 		drops.clear()
 		drops.plan(story.run.depth, "favore" in story.run.get("next", []))
-		rules.rooted[0] = 1.0 - 0.24 * story.gift_count("radici")
 		rules.health[0] = story.run.health
 		_might()
 		match_node.brain.strong = arena_foe.get("strong", -1)
 		quirk.begin(arena_foe.get("quirk", &""))
+		story.arm(rules, match_node.brain, drops)
 		# Some of them have heard the stories, and for a moment they wish they were elsewhere.
 		_scared = Gladiators.rank_at(story.best) >= 6 and not arena_foe.has("quirk") and not Gladiators.is_giant(story.run.depth) and randf() < 0.34
 		if _scared:
@@ -1072,6 +1090,7 @@ func _next_round() -> void:
 	if in_colosseum:
 		rules.health[0] = story.run.health
 		quirk.on_start()
+		rules.health[1] -= story.dread()
 	clock = f.time
 	hud.clock = clock
 	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else ("UOMO %d" % (story.run.depth + 1) if in_colosseum else "ULTIMO SANGUE")
@@ -1201,6 +1220,8 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	else:
 		sound.play(&"cheer", 0.6)
 	match_node.arena.cheer(1.0)
+	if by_ko and winner == 1:
+		match_node.brain.show_off()       # His moment.
 	await _pause_for(3.4 if by_ko else 2.4)
 	if run != _run:
 		return
@@ -1276,6 +1297,7 @@ func _after_arena(won: bool) -> void:
 	match_node.opponent.visible = true
 	if won:
 		var words := Voices.line(foe.id, "lost")
+		_spoils = [foe, prize, words]
 		if not _ceremony(func() -> void:
 				_portrait(0)
 				menu.show_spoils(foe, prize, story, words)):
@@ -1310,9 +1332,11 @@ func _present_foe() -> void:
 		menu.show_versus("%s" % foe_name, {name = "%d   %s" % [story.run.depth + 1, arena_foe.title], text = arena_foe.text, weak = arena_foe.weak}, foe_words, "")
 	else:
 		menu.show_versus(foe_name, Temper.of(foe_temper), words, task.get("text", "") if in_career else "")
+	match_node.brain.show_off(match_node.brain.manners[0] if match_node.brain.manners.size() else &"")
 	await _until_chosen(7.0)
 	if run != _run:
 		return
+	match_node.brain.mime.stop()
 	_back_to_ring()
 
 
@@ -1402,10 +1426,52 @@ func _comment() -> void:
 		_speak("ahead")
 
 
+var _quiet := 4.0                 ## Seconds before he opens his mouth again.
+var _air := 0.0                   ## Seconds since the last thing he said.
+const BREATH := 3.6               ## Time to read one line before the next.
+
+
+## Small talk. sure: how likely, it depends on what has just happened.
+func chat(moment: String, sure := 1.0) -> void:
+	if page != Page.FIGHT or _busy or not rules.active or _air < BREATH or randf() > sure or rules.health[1] <= 0.0:
+		return
+	if quirk.id == &"sleeper" and match_node.brain.still > 0.0:
+		return
+	var words := Banter.line(arena_foe.id if in_colosseum else foe_temper, moment)
+	if words == "":
+		return
+	hud.speak(words)
+	_air = 0.0
+	_quiet = randf_range(6.0, 10.5)
+
+
+## Every now and then he has something to say, and it depends on how things are going.
+func _small_talk(dt: float) -> void:
+	_air += dt
+	_quiet -= dt
+	if rules.health[1] < 16.0 and not _said.has("brink"):
+		if _air > 1.5:
+			_said["brink"] = true
+			_air = BREATH
+			chat("brink")
+		return
+	if _quiet > 0.0:
+		return
+	var gap := absf(match_node.player.rig.com.x - match_node.opponent.rig.com.x)
+	if rules.health[0] < 26.0 and randf() < 0.45:
+		chat("low")
+	elif gap > 2.0 and randf() < 0.7:
+		chat("far")
+	else:
+		chat("mid")
+
+
 func _speak(moment: String) -> void:
 	if _said.has(moment):
 		return
 	_said[moment] = true
+	_air = 0.0
+	_quiet = randf_range(5.0, 9.0)
 	hud.speak(Voices.line(arena_foe.id, moment) if in_colosseum else Temper.line(foe_temper, moment))
 
 
@@ -1413,6 +1479,7 @@ func _speak(moment: String) -> void:
 func speak_now(moment: String) -> void:
 	var words := Voices.line(arena_foe.id, moment)
 	if words != "" and page == Page.FIGHT:
+		_air = 0.0
 		hud.speak(words)
 
 
@@ -1492,6 +1559,11 @@ func _process(dt: float) -> void:
 			match_node.brain.hurt = 1.0 - rules.health[1] / 100.0
 			_show_way_out(dt)
 			quirk.tick(dt)
+			_small_talk(dt)
+			if in_colosseum and _wronged > 0.0:
+				_wronged -= dt
+				if _wronged <= 0.0:
+					_might()
 			if in_colosseum:
 				match_node.brain.tempt(drops.prize())
 			if not hud.endless:
@@ -1554,13 +1626,43 @@ func _set_time(scale: float) -> void:
 	Engine.time_scale = scale
 
 
-## Brief slow-down in real seconds; the latest request wins.
+## Brief slow-down in real seconds; the latest request wins. Time does not snap back: it
+## picks up speed again, so that a blow is stopped, then released.
 func _slow(scale: float, seconds: float) -> void:
 	_set_time(scale)
 	var token := _slow_token
 	await get_tree().create_timer(seconds, true, false, true).timeout
-	if token == _slow_token:
-		Engine.time_scale = 1.0
+	for i in 4:
+		if token != _slow_token:
+			return
+		Engine.time_scale = lerpf(scale, 1.0, [0.25, 0.5, 0.75, 1.0][i])
+		if i < 3:
+			await get_tree().create_timer(0.022, true, false, true).timeout
+
+
+## A good one has landed. The picture stops on it, longer the better it was; the flesh gives,
+## the man goes with it, and the eye goes with him.
+var _savoured: Array[float] = [-9.0, -9.0]
+
+func _savour(hit: HitEvent, power: float, weight: float) -> void:
+	var limb := RagdollRig.limb_of(hit.striker)
+	var man := hit.defender
+	var head := hit.target in [Seg.HEAD, Seg.NECK]
+	var force := clampf(0.42 * power + 0.72 * weight, 0.0, 1.0) * clampf(sqrt(hit.attacker.profile.total_mass / man.profile.total_mass), 0.55, 1.2)
+	var way := hit.cut.normalized() if hit.cut.length() > 0.5 else hit.normal
+	var dip := hit.attacker.arms.dip(limb) if limb < 2 else 0.0
+	var side := 1.0 if limb % 2 == 0 else -1.0
+	var target := hit.target
+	if target == Seg.CHEST and hit.point.y < man.rig.pos[target].y - 0.03:
+		target = Seg.ABDOMEN
+	if man.visual:
+		man.visual.dent(target, hit.point, way, clampf(0.35 + force, 0.0, 1.1))
+	man.flinch(target, way, force, dip, side)
+	if force < 0.34 or page != Page.FIGHT or not rules.active:
+		return
+	air.burst(hit.point, way, force, head)
+	match_node.camera.kick(way, lerpf(0.012, 0.055, force) * (1.0 if head else 0.8))
+	_slow(lerpf(0.10, 0.03, force), lerpf(0.030, 0.115, smoothstep(0.34, 1.0, force)))
 
 
 ## Sound at the very instant of contact.
@@ -1594,10 +1696,13 @@ func _on_impact(hit: HitEvent) -> void:
 		target = BodyProfile.Seg.ABDOMEN
 	sound.blow(target, power, weight, limb < 2 and look != null and Build.HANDS[look.build.hands] == &"guantoni", volume)
 	if page == Page.FIGHT and rules.active:
-		match_node.camera.shake(0.008 + power * 0.028)
+		match_node.camera.shake(0.006 + power * 0.016)
 		if head and speed > 5.5:
-			_slow(0.08, lerpf(0.030, 0.075, power))
 			match_node.arena.cheer(power * 0.5)
+	# In the time of the fight, not of the clock: a stopped fist is still the same blow.
+	if hit.target < Seg.UPPER_ARM_L and match_node.tracker._time - _savoured[who] > 0.20:
+		_savoured[who] = match_node.tracker._time
+		_savour(hit, power, weight)
 
 
 ## Air and effort: a jab hisses, a loaded swing is heard coming.
@@ -1638,6 +1743,11 @@ func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> 
 	if victim == 1:
 		match_node.brain.on_was_hit(_hit != null and _hit.target >= Seg.THIGH_L)
 	_comment()
+	if amount > 6.0 and rules.health[victim] > 0.0:
+		if victim == 1:
+			chat("ouch", 0.65)
+		else:
+			chat("stood" if rules.health[0] < 30.0 and randf() < 0.5 else "hit", 0.60)
 	if amount > 0.0:
 		hud.flash(victim)
 
@@ -1645,6 +1755,8 @@ func _on_damaged(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> 
 func _on_perfect_dodge(who: int) -> void:
 	if who == 0:
 		_slow(0.35, 0.28)
+	else:
+		chat("miss", 0.5)
 
 
 ## The floor is heard when he gets there, not when he starts falling.
@@ -1658,6 +1770,21 @@ func _on_landed(speed: float, f: Fighter) -> void:
 
 var _trapped := 0.0
 var _taught := 0                  ## Times the way out of a corner has been shown.
+
+## Fists on a chest, on an anvil that is not there, on the sand.
+func _on_stamped(force: float) -> void:
+	if not page in [Page.FIGHT, Page.TITLE] or match_node.opponent == null:
+		return
+	var man := match_node.opponent
+	if force >= 0.9:
+		air.dust(man.rig.pos[Seg.HAND_L], 1.0)
+		sound.play(&"fall", 0.55, 0.8)
+		match_node.camera.shake(0.020)
+	elif force <= 0.0:
+		sound.play(&"grunt", 0.65, 0.62)
+	else:
+		sound.play(&"block", force * 0.55, 0.85)
+
 
 ## With his back to the wall somebody tells him how to get out. A few times, then he knows.
 func _show_way_out(dt: float) -> void:

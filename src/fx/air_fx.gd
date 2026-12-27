@@ -12,6 +12,7 @@ var fighters: Array[Fighter] = []
 
 var _trails: Array[Array] = [[], [], [], [], [], [], [], []]       ## Per hand and foot: [position, time, strength].
 var _ribbon := ImmediateMesh.new()
+var _burst := ImmediateMesh.new()
 var _drops: MultiMesh
 var _drop := []                                    ## [position, velocity, age, life, size]
 var _puffs: MultiMesh
@@ -30,6 +31,11 @@ func _ready() -> void:
 	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	line.custom_aabb = AABB(Vector3(-12, -1, -6), Vector3(24, 6, 12))
 	add_child(line)
+	var star := line.duplicate() as MeshInstance3D
+	star.mesh = _burst
+	star.material_override = _material(null, BaseMaterial3D.BLEND_MODE_MIX)
+	(star.material_override as StandardMaterial3D).no_depth_test = true
+	add_child(star)
 	var bead := SphereMesh.new()
 	bead.radius = 1.0
 	bead.height = 2.0
@@ -83,6 +89,7 @@ func clear() -> void:
 	for t in _trails:
 		t.clear()
 	_flash_age = 1.0
+	_rays.clear()
 
 
 # --- Events ------------------------------------------------------------------------------
@@ -93,11 +100,66 @@ func impact(at: Vector3, normal: Vector3, power: float, weight: float) -> void:
 	_flash.position = at
 	_flash_age = 0.0
 	_flash_size = lerpf(0.16, 0.48, force)
-	for i in int(lerpf(3.0, 30.0, force)):
+	for i in int(lerpf(3.0, 16.0, force)):
 		if _drop.size() >= MAX_DROPS:
 			_drop.pop_front()
 		var around := Vector3(randfn(0.0, 0.55), randfn(0.35, 0.55), randfn(0.0, 0.45))
-		_drop.append([at + around * 0.04, (normal * randf_range(0.6, 2.4) + around) * lerpf(0.9, 2.1, force) * randf_range(0.5, 1.3), 0.0, randf_range(0.35, 0.95), randf_range(0.0035, 0.0105)])
+		_drop.append([at + around * randf_range(0.03, 0.12), (normal * randf_range(0.6, 2.4) + around) * lerpf(0.9, 2.1, force) * randf_range(0.5, 1.3), 0.0, randf_range(0.35, 0.95), randf_range(0.0035, 0.0105)])
+
+
+## A clean one. Thin strokes of light open around the fist, and from a face the sweat leaves
+## all together, the way the fist was going; from a belly it jumps off in a ring.
+func burst(at: Vector3, way: Vector3, force: float, head: bool) -> void:
+	_rays.clear()
+	_rays_at = at + Vector3(0, 0, 0.10)
+	_rays_age = 0.0
+	_rays_size = lerpf(0.16, 0.42, force)
+	var main := atan2(way.y, way.x)
+	var n := int(lerpf(6.0, 12.0, force))
+	for i in n:
+		var a := main + TAU * (i + randf_range(-0.3, 0.3)) / n
+		# Longer behind the head than in front of it.
+		_rays.append([a, lerpf(0.55, 1.0, 0.5 + 0.5 * cos(a - main)) * randf_range(0.75, 1.15), randf_range(0.6, 1.2)])
+	var spit := int(lerpf(8.0, 26.0, force))
+	for i in spit:
+		if _drop.size() >= MAX_DROPS:
+			_drop.pop_front()
+		var v: Vector3
+		if head:
+			v = way * randf_range(1.6, 5.2) * lerpf(0.7, 1.15, force) + Vector3(randfn(0, 0.35), randfn(0.7, 0.45), randfn(0, 0.45))
+		else:
+			var a := randf() * TAU
+			v = Vector3(0, sin(a), cos(a)) * randf_range(0.8, 2.4) + way * randf_range(0.2, 0.9) + Vector3.UP * 0.4
+		_drop.append([at + v * randf_range(0.01, 0.06), v, 0.0,      # Already on their way when the picture stops.
+			randf_range(0.30, 0.75), randf_range(0.004, 0.011)])
+
+
+var _rays := []                    ## [angle, length, width]
+var _rays_at := Vector3.ZERO
+var _rays_age := 1.0
+var _rays_size := 0.3
+const RAYS_LIFE := 0.15
+
+
+func _draw_rays(cam: Camera3D, dt: float) -> void:
+	_burst.clear_surfaces()
+	_rays_age += minf(dt / maxf(Engine.time_scale, 0.02), 0.033)      # The frame in which time slows still carries the old step.
+	if _rays.is_empty() or _rays_age > RAYS_LIFE:
+		_rays.clear()
+		return
+	var u := _rays_age / RAYS_LIFE
+	var right := cam.global_basis.x
+	var up := cam.global_basis.y
+	_burst.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ray: Array in _rays:
+		var way: Vector3 = right * cos(ray[0]) + up * sin(ray[0])
+		var side: Vector3 = (right * -sin(ray[0]) + up * cos(ray[0])) * 0.012 * ray[2] * (1.0 - 0.8 * u)
+		var from: float = _rays_size * lerpf(0.22, 0.75, 1.0 - pow(1.0 - u, 3.0))
+		var to: float = from + _rays_size * ray[1] * lerpf(0.75, 0.10, u)
+		for p: Array in [[from, 0.0], [lerpf(from, to, 0.35), 1.0], [lerpf(from, to, 0.35), -1.0], [to, 0.0], [lerpf(from, to, 0.35), -1.0], [lerpf(from, to, 0.35), 1.0]]:
+			_burst.surface_set_color(Color(1.0, 0.95, 0.84, 0.85 * (1.0 - u * u)))
+			_burst.surface_add_vertex(_rays_at + way * p[0] + side * p[1])
+	_burst.surface_end()
 
 
 ## Bronze on steel: short, hot, falling.
@@ -137,9 +199,10 @@ func _process(dt: float) -> void:
 	if cam == null:
 		return
 	_draw_trails(cam)
+	_draw_rays(cam, dt)
 	_move_drops(dt, cam)
 	_move_puffs(dt, cam)
-	_flash_age += dt / maxf(Engine.time_scale, 0.05)
+	_flash_age += minf(dt / maxf(Engine.time_scale, 0.02), 0.033)
 	var f := clampf(_flash_age / 0.11, 0.0, 1.0)
 	_flash.scale = Vector3.ONE * (_flash_size * lerpf(0.6, 1.25, f) if f < 1.0 else 0.001)
 	(_flash.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.93, 0.80, 0.62 * (1.0 - f) * (1.0 - f))

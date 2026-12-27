@@ -145,9 +145,11 @@ const NAMES: Array[String] = ["Brenno", "Ostio", "Ursio", "Tarasio", "Gemino", "
 	"Aquilio", "Barea", "Cinna", "Dorso", "Ebuzio", "Flacco", "Glauco", "Ilario", "Kroto", "Lurco", "Milone", "Norbano", "Otone", "Pansa", "Regolo", "Strabo", "Tigrane", "Ulpio", "Vopisco", "Zoilo"]
 
 ## What can be asked of the gods between one man and the next.
-## most: how many of the same can add up. next: it only lasts for the next man.
+## most: how many of the same can add up. next: it only lasts for the next man. heal: it is
+## offered when he needs it, and then always. What each one does is in Story.arm.
 const GIFTS := {
-	"ristoro": {name = "Acqua e bende", text = "Riprendi quasi metà della vita"},
+	"medico": {name = "Il medico dell'arena", text = "Stavi morendo: torni quasi come nuovo", heal = true},
+	"ristoro": {name = "Acqua e bende", text = "Riprendi quasi metà della vita", heal = true},
 	"pugni": {name = "Nocche di pietra", text = "Potenza +1", stat = 0},
 	"gambe": {name = "Mani svelte", text = "Velocità +1", stat = 1},
 	"polmoni": {name = "Polmoni di ferro", text = "Fiato +1", stat = 2},
@@ -159,8 +161,33 @@ const GIFTS := {
 	"radici": {name = "Radici", text = "I suoi colpi ti spostano meno", most = 2},
 	"carne": {name = "Carne buona", text = "Tra un uomo e l'altro guarisci di più", most = 3},
 	"ancora": {name = "Non ancora", text = "Una volta sola: invece di morire resti in piedi", most = 1},
+	"diretto": {name = "Pugno pulito", text = "I diretti veloci fanno più male", most = 3},
+	"catapulta": {name = "Braccio di catapulta", text = "I colpi caricati fanno più male", most = 3},
+	"montante": {name = "Montante d'oro", text = "Il montante fa più male", most = 3},
+	"fegato": {name = "Cercafegato", text = "I pugni al corpo fanno più male", most = 3},
+	"mulo": {name = "Calcio di mulo", text = "I calci fanno più male", most = 3},
+	"serie": {name = "Mano calda", text = "Ogni colpo di una serie pesa più di quello prima", most = 2},
+	"grazia": {name = "Colpo di grazia", text = "Chi è quasi finito, lo finisci prima", most = 2},
+	"vendetta": {name = "Vendetta", text = "Dopo un brutto colpo, per due secondi picchi più forte", most = 2},
+	"mento": {name = "Mento di granito", text = "I pugni in testa ti fanno meno male", most = 3},
+	"costato": {name = "Costato di ferro", text = "I colpi al corpo ti fanno meno male", most = 3},
+	"stinchi": {name = "Stinchi duri", text = "I calci alle gambe quasi non li senti", most = 2},
+	"cicatrice": {name = "Vecchia cicatrice", text = "Quando stai per morire incassi meglio", most = 2},
+	"passo": {name = "Piede leggero", text = "Schivare costa meno fiato", most = 2},
+	"braccia": {name = "Braccia instancabili", text = "Pugni e calci costano meno fiato", most = 3},
+	"muro": {name = "Amico del muro", text = "Contro il muro lui si fa più male, tu meno", most = 2},
+	"presa": {name = "Mano ferma", text = "Armi e sassi durano di più, se li hai tu", most = 2},
+	"nome": {name = "Un nome che pesa", text = "Entrano già spaventati, con un po' meno vita", most = 3},
 	"vino": {name = "Vino forte", text = "Solo contro il prossimo: colpi più pesanti", next = true},
-	"favore": {name = "Favore del popolo", text = "Solo contro il prossimo: ti lanciano di sicuro qualcosa", next = true}}
+	"favore": {name = "Favore del popolo", text = "Solo contro il prossimo: ti lanciano di sicuro qualcosa", next = true},
+	"fasce": {name = "Fasce strette", text = "Solo contro il prossimo: ogni colpo ti fa meno male", next = true},
+	"sabbia": {name = "Sabbia negli occhi", text = "Solo contro il prossimo: comincia mezzo accecato", next = true},
+	"anfora": {name = "Un'anfora per lui", text = "Solo contro il prossimo: arriva ubriaco", next = true},
+	"notte": {name = "Una notte intera", text = "Solo contro il prossimo: il fiato torna molto prima", next = true},
+	"scommessa": {name = "Scommessa", text = "Solo contro il prossimo: più male a lui, un po' anche a te", next = true}}
+const CHOICES := 4
+const DYING := 50.0                ## Life with which a man needs a surgeon...
+const HURT := 80.0                 ## ...and with which he needs water.
 const TOP_STAT := 14
 
 
@@ -219,18 +246,24 @@ static func useful(id: String, gifts: Array, stats: Array) -> bool:
 	return gifts.count(id) < int(it.get("most", 999))
 
 
-## Three different gifts to choose from after a victory, none of them wasted.
+## Four different gifts to choose from after a victory, none of them wasted. Whoever is
+## dying always finds first the one that saves him; whoever is only hurt, water.
 static func offers(depth: int, run_seed: int, health: float, gifts := [], stats := []) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, depth, "doni"])
-	var all := GIFTS.keys().filter(func(id: String) -> bool: return useful(id, gifts, stats))
+	var lasting := GIFTS.keys().filter(func(id: String) -> bool: return useful(id, gifts, stats) and not GIFTS[id].has("heal") and not GIFTS[id].has("next"))
+	var brief := GIFTS.keys().filter(func(id: String) -> bool: return GIFTS[id].has("next"))
 	var out := []
-	if health < 55.0:
-		out.append("ristoro")          # Never leave a dying man without water.
-	while out.size() < 3:
-		var id: String = all[rng.randi() % all.size()]
-		if not id in out:
-			out.append(id)
+	if health < DYING:
+		out.append("medico")
+	elif health < HURT:
+		out.append("ristoro")
+	# One that burns quickly, the others for life, as long as there are any left to want.
+	if rng.randf() < 0.55:
+		out.append(brief.pop_at(rng.randi() % brief.size()))
+	while out.size() < CHOICES:
+		var from: Array = lasting if lasting.size() else brief
+		out.append(from.pop_at(rng.randi() % from.size()))
 	return out
 
 

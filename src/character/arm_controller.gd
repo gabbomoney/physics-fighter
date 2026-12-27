@@ -49,6 +49,9 @@ var load: Array[float] = [0.0, 0.0]                             ## 0..1: wind-up
 ## Ground (m) the body gives forward: what the finger asks beyond the arm's length, plus
 ## the weight of a loaded punch. It moves the feet, never the path of the fist.
 var step_in := 0.0
+## Hands that say something instead of fighting (see Mime): from the pelvis, facing axes.
+var pose: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var pose_weight := 0.0
 var hold := 0.0                       ## Seconds the right hand stays where it is, stuck in something.
 
 var _low: Array[float] = [0.0, 0.0]                             ## How low the fist was cocked, fading.
@@ -98,6 +101,7 @@ func reset() -> void:
 		_finish[side] = 0.0
 	step_in = 0.0
 	hold = 0.0
+	pose_weight = 0.0
 	_guard = 0.0
 	_fresh = true
 
@@ -202,6 +206,9 @@ func _update_hand(side: int, dt: float, intent: FighterIntent, facing: Basis, to
 	var rest := REST[side] * size + carry
 	var goal := rest.lerp(guard_hands[side] * size + carry, _guard) + sway[side] * (1.0 - 0.6 * _guard)
 	var top_speed := lerpf(5.0, 9.0, _guard)
+	if pose_weight > 0.0:
+		goal = goal.lerp(pose[side] * size + carry, pose_weight * (1.0 - _guard))
+		top_speed = maxf(top_speed, 7.0)
 	if active:
 		offset[side] = _asked[side]
 		var y := offset[side].y
@@ -233,6 +240,8 @@ func _update_hand(side: int, dt: float, intent: FighterIntent, facing: Basis, to
 	var smooth := before.lerp(goal, 1.0 - exp(-dt / maxf(Tuning.arm_smoothing, 0.001)))
 	_command[side] = before.move_toward(smooth, top_speed * dt)
 	_velocity[side] = _velocity[side].lerp((_command[side] - before) / dt, 0.55)
+	if rig.profile.fat > Flesh.LEAST:
+		_command[side] = _around_belly(side, _command[side], facing, to_local, root, outward)
 	hand_target[side] = root + facing * _command[side]
 
 	_describe(side, dt, to_local, size)
@@ -247,6 +256,13 @@ func _depth(p: Vector3, rest_z: float, outward: float, size: float) -> float:
 	var ahead := lerpf(rest_z, _line_z, smoothstep(0.17, 0.36, x) * Tuning.depth_assist)
 	var in_front := smoothstep(-0.04, 0.17, x)
 	return lerpf(outward * BESIDE * size, ahead, in_front)
+
+
+## A heavy man's hands go around his own belly, never through it.
+func _around_belly(_side: int, p: Vector3, facing: Basis, to_local: Basis, root: Vector3, outward: float) -> Vector3:
+	var world := root + facing * p
+	var free := Flesh.clear(rig, world, 0.062, outward)
+	return p if free == world else to_local * (free - root)
 
 
 ## Height is kept as asked; only distance gives way when the arm is fully stretched.
@@ -284,7 +300,7 @@ func _describe(side: int, dt: float, to_local: Basis, size: float) -> void:
 func _pull(side: int, dt: float, facing: Basis, root: Vector3) -> void:
 	_spent[side] = maxf(_spent[side] - dt, 0.0)
 	_touching[side] = maxf(_touching[side] - dt, 0.0)
-	var drive := RESTING.lerp(GUARDING, _guard).lerp(DRIVEN, effort[side])
+	var drive := RESTING.lerp(GUARDING, maxf(_guard, pose_weight * 0.8)).lerp(DRIVEN, effort[side])
 	var force := drive.z * rig.profile.strength
 	if _touching[side] > 0.0:
 		force = minf(force, 300.0)       # Leaning on somebody is not hitting him.
@@ -318,7 +334,8 @@ func _shape_arm(side: int, facing: Basis, shoulder: Vector3, outward: float) -> 
 	# Low for straights and uppercuts, lifted and open for hooks and high hands.
 	var open := smoothstep(0.02, 0.24, local.z * outward)
 	var lift := clampf(0.75 * open * smoothstep(-0.25, 0.05, local.y) + 0.6 * smoothstep(0.05, 0.35, local.y), 0.0, 0.95)
-	var pole := facing * Vector3(-0.45, -1.0 + lift, outward * (0.30 + lift)).normalized()
+	var wide := maxf(p.fat - Flesh.LEAST, 0.0)      # Elbows rest on the sides, not inside them.
+	var pole := facing * Vector3(-0.45, -1.0 + lift, outward * (0.30 + lift + 0.9 * wide)).normalized()
 	# Closed: from every other pose the elbows come in as the guard goes up.
 	var closed := _guard * (1.0 - effort[side])
 	if closed > 0.0:

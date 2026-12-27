@@ -34,6 +34,7 @@ const MASS_FRACTION: Array[float] = [
 @export var quickness := 1.0          ## Arm speed multiplier.
 @export var toughness := 1.0          ## Divides damage and shock received.
 @export var wind := 1.0               ## Stamina recovery multiplier.
+var fat := 0.0                        ## Of the Build he wears: how much there is around the skeleton (see Flesh).
 @export var color := Color(0.62, 0.66, 0.72)
 @export var accent := Color(0.30, 0.46, 0.68)
 

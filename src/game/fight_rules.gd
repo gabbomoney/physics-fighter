@@ -48,6 +48,13 @@ const HAND_EFFECT := {&"guantoni": [0.94, 1.15, 0.55], &"mma": [1.0, 1.0, 1.0], 
 var damage_scale: Array[float] = [1.0, 1.0]   ## Dealt by each fighter (difficulty).
 var breath: Array[float] = [1.0, 1.0]         ## Recovery of the wind in this round (the corner).
 var counter_time := COUNTER_TIME
+## What makes one man different from another in the same fight, [player, opponent].
+var craft: Array[Array] = [[1.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 1.0]]      ## Damage by kind of blow (Temper.habit).
+var rhythm: Array[float] = [0.06, 0.06]       ## What each blow of a series adds to the next.
+var effort: Array[float] = [1.0, 1.0]         ## Breath a blow costs...
+var agility: Array[float] = [1.0, 1.0]        ## ...and a dodge.
+var bruise: Array[float] = [1.0, 1.0]         ## How much the wall hurts him.
+var guarded: Array[float] = [1.0, 1.0]        ## Everything he takes is multiplied by this.
 var toll := 1.0                               ## What every fist and kick costs: lower = longer fights.
 var softness: Array[Dictionary] = [{}, {}]    ## Per victim: part of the body -> how much more it hurts.
 
@@ -133,6 +140,20 @@ func reset_stats() -> void:
 	blows = [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]
 
 
+## Two men like any other: nobody has gifts, nobody has soft spots.
+func level_field() -> void:
+	softness = [{}, {}]
+	breath = [1.0, 1.0]
+	rooted = [1.0, 1.0]
+	craft = [[1.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 1.0]]
+	rhythm = [0.06, 0.06]
+	effort = [1.0, 1.0]
+	agility = [1.0, 1.0]
+	bruise = [1.0, 1.0]
+	guarded = [1.0, 1.0]
+	counter_time = COUNTER_TIME
+
+
 ## The kind of blow that did most of the work.
 func best_blow(who: int) -> int:
 	return blows[who].find(blows[who].max())
@@ -168,6 +189,7 @@ func rise(who: int) -> void:
 func wound(attacker: int, victim: int, amount: float, hit: HitEvent) -> void:
 	amount *= minf(damage_scale[attacker], 1.0) * (1.2 if counter_left[attacker] > 0.0 else 1.0)
 	counter_left[attacker] = 0.0
+	_loaded[attacker * 4 + 1] = false      # The fist behind the blade is the same blow, not a second one.
 	landed[attacker] += 1
 	dealt[attacker] += amount
 	round_damage[attacker] += amount
@@ -218,7 +240,7 @@ func _physics_process(dt: float) -> void:
 				_fresh[arm] = lerpf(0.55, 1.0, maxf(rhythm, _weight[arm])) * lerpf(0.55, 1.0, f.arms.vigor)
 				_threat[who] = 0.0
 				_rest[who] = 0.0
-				stamina[who] = maxf(stamina[who] - (KICK_COST if leg else PUNCH_COST), 0.0)
+				stamina[who] = maxf(stamina[who] - (KICK_COST if leg else PUNCH_COST) * effort[who], 0.0)
 				thrown[who] += 1
 				strike_thrown.emit(who)
 			_was_thrust[arm] = forward
@@ -232,7 +254,7 @@ func _physics_process(dt: float) -> void:
 		var dodging := f.intent.dodge != Vector2.ZERO
 		if dodging and not _was_dodging[who]:
 			_rest[who] = 0.0
-			stamina[who] = maxf(stamina[who] - DODGE_COST, 0.0)
+			stamina[who] = maxf(stamina[who] - DODGE_COST * agility[who], 0.0)
 			dodge_started.emit(who)
 			# A punch that already went by does not count.
 			var late := _threat[1 - who] > 0.10 and _threat[1 - who] < 0.45
@@ -280,7 +302,7 @@ static func _part(target: int, dip: float) -> String:
 func _on_crash(who: int, speed: float, side: float, soft: bool) -> void:
 	var amount := 0.0
 	if active and not soft:
-		amount = minf(clampf((speed - 0.9) * 3.4, 0.0, 9.0) * toll, health[who] - 1.0)
+		amount = minf(clampf((speed - 0.9) * 3.4, 0.0, 9.0) * toll * bruise[who], health[who] - 1.0)
 		health[who] -= amount
 		round_damage[1 - who] += amount
 		dealt[1 - who] += amount
@@ -346,7 +368,8 @@ func _on_hit(hit: HitEvent) -> void:
 	if hit.target in [Seg.HEAD, Seg.NECK]:
 		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
 	amount *= softness[victim].get(_part(hit.target, _dip[arm]), 1.0)
-	amount *= toll * damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
+	amount *= toll * damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + rhythm[attacker] * mini(combo[attacker], 5)) * guarded[victim]
+	amount *= craft[attacker][Temper.habit(limb, _dip[arm], _weight[arm], hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS])]
 	var stone := hit.attacker.gear != null and not hit.attacker.gear.bladed() and hit.striker == Seg.HAND_R
 	if stone:
 		amount *= 1.35

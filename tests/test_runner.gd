@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours", "flesh", "manners",
 ]
 
 var m: Match
@@ -986,16 +986,18 @@ func saves() -> void:
 		kinds[foe.title] = true
 		check_quiet(Gladiators.is_giant(k) == Gladiators.GIANTS.any(func(g: Dictionary) -> bool: return g.id == foe.id))
 		var offers := s.offers()
-		check_quiet(offers.size() == 3 and offers[0] != offers[1] and offers[1] != offers[2] and offers[0] != offers[2])
+		check_quiet(offers.size() == Gladiators.CHOICES and offers.all(func(id: String) -> bool: return offers.count(id) == 1))
 		check_quiet(s.won(60.0).stat >= 0)
-		s.take(s.offers()[k % 3])
-		s.take("pugni")                 # One gift each time, not two.
+		check_quiet(s.owed() == (2 if Gladiators.is_giant(k) else 1))
+		while s.owed() > 0:
+			s.take(s.offers()[k % Gladiators.CHOICES])
+		s.take("pugni")                 # One gift each time, two for a giant, and no more.
 		ranks[s.rank().name] = true
 	check("every man is a different one", kinds.size() == Gladiators.KINDS.size() + Gladiators.GIANTS.size(), "%d kinds" % kinds.size())
 	check("a new name at each step", ranks.keys() == Gladiators.RANKS.slice(0, 9).map(func(r: Dictionary) -> String: return r.name), str(ranks.keys()))
 	for id: String in Gladiators.GIFTS:
 		check_quiet(s.run.gifts.count(id) <= int(Gladiators.GIFTS[id].get("most", 999)) and not Gladiators.GIFTS[id].has("next") or not id in s.run.gifts)
-	check("one gift for each man", s.run.gifts.size() <= 50 and not s.run.owed, str(s.run.gifts.size()))
+	check("one gift for each man, two for a giant", s.run.gifts.size() <= 60 and s.run.owed == 0, str(s.run.gifts.size()))
 	var again := Story.new()
 	again.persist = false
 	again.from_dict(SaveStore.from_code(SaveStore.to_code("story", s.to_dict())).data)
@@ -2017,6 +2019,153 @@ func arms() -> void:
 			check("the %s goes in" % id, got.inside >= tries * 0.85, "%d of %d" % [got.inside, tries])
 
 
+## The round ones: hands, elbows and other people's fists stay out of the belly.
+func flesh() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	for kind: StringName in [&"botte", &"colosso"]:
+		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+		g.persist = false
+		add_child(g)
+		g.story.best = 60
+		g.story.run.seed = 5
+		while g.story.foe().id != kind:
+			g.story.run.depth += 1
+		g.colosseum_fight()
+		while g._busy:
+			await ticks(1)
+		g.match_node.router.enabled = false
+		var p := g.match_node.player
+		var o := g.match_node.opponent
+		var brain := g.match_node.brain
+		var sunk := func(f: Fighter, point: Vector3) -> float: return f.visual._clear(point, 0.0, 1.0).distance_to(point)
+		brain.mode = OpponentBrain.Mode.PASSIVE
+		var worst := 0.0
+		for pose: Vector2 in [Vector2(-0.1, -0.5), Vector2(-0.35, 0.0), Vector2(-0.06, -0.36), Vector2(0.55, -0.28)]:
+			o.intent.arm_active = [true, true]
+			o.intent.arm_offset = [Vector2(-pose.x, pose.y), Vector2(-pose.x, pose.y)]
+			await secs(0.6)
+			o.visual._follow()
+			for side in 2:
+				var bone := func(i: int) -> Vector3: return o.visual._skeleton.get_bone_pose(i) * (o.rig.joint_defs[i].anchor - o.rig.segments[i].center)
+				var elbow: Vector3 = bone.call(Seg.FOREARM_L + side * 3)
+				var hand := o.visual._skeleton.get_bone_pose(Seg.HAND_L + side * 3).origin
+				for k in 4:
+					worst = maxf(worst, sunk.call(o, elbow.lerp(hand, k / 3.0)))
+		o.intent.clear()
+		check("%s: arms outside the belly" % kind, worst < 0.02, "%.0f mm" % (worst * 1000.0))
+		p.spawn_x = -0.40
+		o.spawn_x = 0.40
+		g.match_node.reset()
+		await secs(0.4)
+		var got := [0]
+		g.match_node.tracker.hit_started.connect(func(h: HitEvent) -> void: got[0] += int(h.attacker == p and not h.blocked and h.target in [Seg.CHEST, Seg.ABDOMEN]))
+		var deep := 0.0
+		p.intent.arm_active[1] = true
+		for i in 80:
+			p.intent.arm_offset[1] = Vector2(-0.24, -0.12).lerp(Vector2(0.62, -0.28), clampf((i - 24) / 14.0, 0.0, 1.0))
+			await ticks(1)
+			o.visual._follow()
+			deep = maxf(deep, sunk.call(o, p.rig.pos[Seg.HAND_R]))
+		check("%s: a fist stops at the skin" % kind, got[0] > 0 and deep < 0.05, "%d hits, %.0f mm" % [got[0], deep * 1000.0])
+		get_tree().paused = false
+		Engine.time_scale = 1.0
+		g.queue_free()
+		await get_tree().process_frame
+
+
+## Gestures, small talk and gifts: they happen, they stop when they must, they work.
+func manners() -> void:
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+	g.persist = false
+	add_child(g)
+	g.story.best = 60
+	g.story.run.seed = 5
+	while g.story.foe().id != &"ercole":
+		g.story.run.depth += 1
+	g.colosseum_fight()
+	while g._busy:
+		await ticks(1)
+	g.match_node.router.enabled = false
+	var brain := g.match_node.brain
+	var o := g.match_node.opponent
+	var p := g.match_node.player
+	var shown := []
+	brain.performed.connect(func(w: StringName) -> void: shown.append(w))
+	var said := {}
+	brain.level = 3
+	for i in 28 * Engine.physics_ticks_per_second:
+		await ticks(1)
+		g.rules.health = [100.0, 100.0]
+		if absf(p.rig.com.x - o.rig.com.x) < 1.5:
+			p.intent.move.x = -0.7
+		else:
+			p.intent.move.x = 0.0
+		if g.hud._words_age < 1.0:
+			said[g.hud._words] = true
+	check("he shows himself", shown.size() >= 2 and shown.all(func(w: StringName) -> bool: return w in Mime.OF[&"ercole"]), str(shown))
+	check("and talks", said.size() >= 2, str(said.keys()))
+	brain.mode = OpponentBrain.Mode.PASSIVE
+	p.intent.clear()
+	g.match_node.reset()
+	brain.mime.play(&"bicipiti")
+	await secs(0.9)
+	check("arms up", o.rig.pos[Seg.HAND_L].y > o.rig.pos[Seg.HEAD].y - 0.05 * o.profile.scale and o.rig.pos[Seg.HAND_R].y > o.rig.pos[Seg.HEAD].y - 0.05 * o.profile.scale, "%.2f %.2f %.2f" % [o.rig.pos[Seg.HAND_L].y, o.rig.pos[Seg.HAND_R].y, o.rig.pos[Seg.HEAD].y])
+	brain.on_was_hit()
+	await secs(0.35)
+	check("a blow ends the show", o.act == 0.0 and o.arms.pose_weight == 0.0)
+	for w: StringName in Mime.LONG:
+		brain.mime.play(w)
+		await secs(float(Mime.LONG[w]) * 0.5)
+		check_quiet(o.state < Fighter.State.FALLING)
+	check("no gesture makes him fall", o.state == Fighter.State.STABLE)
+	# Whoever is dying always finds what saves him, first of all.
+	var s := g.story
+	for k in 200:
+		var gifts := ["mento", "ferro"] if k % 2 else []
+		check_quiet(Gladiators.offers(k % 90, k * 31, 5.0 + k % 44, gifts, s.stats)[0] == "medico")
+		check_quiet(Gladiators.offers(k % 90, k * 31, 51.0 + k % 28, gifts, s.stats)[0] == "ristoro")
+		check_quiet(not "medico" in Gladiators.offers(k % 90, k * 31, 90.0, gifts, s.stats))
+	s.run.gifts = []
+	s.run.next = []
+	s.run.health = 24.0
+	s.run.owed = 1
+	s.take("medico")
+	check("the surgeon saves him", s.run.health == 90.0 and s.owed() == 0, str(s.run))
+	s.run.depth = 4
+	s.won(30.0)
+	check("a giant is worth two", s.owed() == 2)
+	var first := s.offers()
+	s.take(first[1])
+	check("the second time, other things", s.owed() == 1 and s.offers() != first)
+	s.take(s.offers()[1])
+	check("and no more", s.owed() == 0)
+	s.run.gifts = ["mento", "mento", "costato", "mulo", "serie", "passo", "passo", "braccia", "muro", "presa", "nome", "nome", "vendetta", "grazia", "cicatrice"]
+	s.run.next = ["sabbia", "anfora", "notte"]
+	g.colosseum_fight()
+	var r := g.rules
+	check("gifts are at work", is_equal_approx(r.softness[0].chin, 0.82) and is_equal_approx(r.softness[0].body, 0.90) and is_equal_approx(r.craft[0][4], 1.10) and is_equal_approx(r.rhythm[0], 0.09)
+		and is_equal_approx(r.agility[0], 0.44) and is_equal_approx(r.effort[0], 0.91) and r.bruise[1] > 1.3 and g.drops.firm == 1 and r.breath[0] > 1.5 and brain.dazed > 5.0 and brain.tipsy > 0.5)
+	while g._busy:
+		await ticks(1)
+	var full := 48.0 if g.quirk.id == &"glass" else 100.0
+	check("his name has already hurt him", is_equal_approx(r.health[1], full - 10.0), str(r.health[1]))
+	r.health[0] = 20.0
+	g._might()
+	check("an old scar", is_equal_approx(r.guarded[0], 0.86), str(r.guarded[0]))
+	r.health = [90.0, 15.0]
+	g._wronged = 1.0
+	g._might()
+	check("no mercy, and revenge", is_equal_approx(r.damage_scale[0], 1.15 * 1.20), str(r.damage_scale[0]))
+	check("a lot to say", Banter.count() > 450, str(Banter.count()))
+
+
 ## What a man has won: worn, celebrated once, never more than its limit.
 func honours() -> void:
 	m.queue_free()
@@ -2049,7 +2198,7 @@ func honours() -> void:
 		g.open_hub_tab(tab)
 		await secs(0.05)
 	check("he keeps something of whom he beat", Mementos.found(s) == 1 and Mementos.all().all(func(k: Dictionary) -> bool: return Mementos.THINGS.has(k.id)), "%d %s" % [Mementos.found(s), s.beaten])
-	# Everything he could have: still three things to choose from, none wasted.
+	# Everything he could have: still four things to choose from, none wasted.
 	for id: String in Gladiators.GIFTS:
 		if Story.lasting(id):
 			while Gladiators.useful(id, s.run.gifts, s.stats):
@@ -2057,7 +2206,7 @@ func honours() -> void:
 	for k in 30:
 		s.run.seed = k
 		var three := s.offers()
-		check_quiet(three.size() == 3 and three.all(func(id: String) -> bool: return Gladiators.useful(id, s.run.gifts, s.stats)))
+		check_quiet(three.size() == Gladiators.CHOICES and three[0] != three[1] and three[2] != three[3] and three.all(func(id: String) -> bool: return Gladiators.useful(id, s.run.gifts, s.stats)))
 	s.run.gifts = ["ancora", "furore", "radici", "radici"]
 	s.run.owed = true
 	s.take("vino")
@@ -2098,6 +2247,9 @@ func roles(only := [&"vampire", &"fuse", &"sleeper", &"actor", &"medic", &"mirro
 	for kind: Dictionary in Gladiators.KINDS + Gladiators.GIANTS:
 		for moment: String in ["hello", "hurt", "ahead", "won", "lost"]:
 			check_quiet(Voices.line(kind.id, moment) != "")
+		for moment: String in ["mid", "hit", "ouch", "brink"]:
+			check_quiet(Banter.line(kind.id, moment) != "")
+		check_quiet(Mime.OF.has(kind.id) and (Mime.OF[kind.id] as Array).all(func(m: StringName) -> bool: return Mime.LONG.has(m)))
 		check_quiet((Voices.LINES[kind.id].hello as Array).size() >= 3 and not (kind.has("quirk") and Voices.LINES[kind.id].get("quirk", ["x"]).is_empty()))
 	for quirk: StringName in only:
 		var g: GameFlow = load("res://scenes/main.tscn").instantiate()

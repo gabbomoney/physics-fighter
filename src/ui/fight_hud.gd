@@ -113,11 +113,15 @@ func _draw() -> void:
 		# A slanted strip under his name, as if he said it through the gumshield.
 		var a := smoothstep(0.0, 0.14, _words_age) * smoothstep(3.2, 2.8, _words_age)
 		var said := "«%s»" % _words
-		var wide := _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 52.0
+		var letters := 24
+		var wide := _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x + 52.0
+		if wide > width:      # Never over the button that stops the fight.
+			letters = maxi(int(24.0 * (width - 52.0) / (wide - 52.0)), 17)
+			wide = _font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, letters).x + 52.0
 		var x := mid + CLOCK_ROOM + width - wide + 30.0 * (1.0 - a)
 		var y := top + HEIGHT + 50.0
 		draw_colored_polygon(PackedVector2Array([Vector2(x + 14, y), Vector2(x + wide + 14, y), Vector2(x + wide, y + 42), Vector2(x, y + 42)]), Color(Style.CREAM, a))
-		draw_string(_font, Vector2(x + 28, y + 30), said, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(Style.INK, a))
+		draw_string(_font, Vector2(x + 28, y + 30), said, HORIZONTAL_ALIGNMENT_LEFT, -1, letters, Color(Style.INK, a))
 	if tip != "":
 		var wide := _font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 56.0
 		var x := mid - wide * 0.5

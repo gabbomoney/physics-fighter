@@ -106,6 +106,8 @@ func _untangle_feet() -> void:
 
 
 func _spawn(fighter_name: String, profile: BodyProfile, team: int, x: float, build: Build) -> Fighter:
+	if build:
+		profile.fat = build.fat
 	var f := Fighter.new()
 	f.name = fighter_name
 	f.profile = profile
