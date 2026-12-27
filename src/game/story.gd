@@ -1,19 +1,27 @@
 class_name Story
 extends RefCounted
-## From slave to legend: how far he got, what he owns, what he wears. Saved at every change.
+## Survival in the arena. A run is one life: man after man, wounds stay, every victory
+## earns a gift. Death ends the run, never what was learned. Saved at every change.
 
-const KEYS: Array[String] = ["step", "wins", "losses", "limbs", "stats", "owned", "worn", "log"]
-const GROWS: Array[int] = [0, 3, 1, 2]        ## Which quality each victory improves, in turn.
+const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run"]
+const GROWS: Array[int] = [0, 3, 1, 2]        ## Which quality each new record improves, in turn.
+const REST := 22.0                            ## Life that comes back on its own between two men.
+const DEEPEST := 999
 
-var step := 0                         ## Chapters completed.
+var best := 0                         ## Most men beaten in one life.
 var wins := 0
 var losses := 0
 var limbs := 0
 var stats: Array = [4, 4, 4, 4]
-var owned: Array = ["rudis"]
+var owned: Array = ["rudis"]          ## Armour won in the first version, kept for when it returns.
 var worn := {"arma": "rudis"}
 var log: Array = []
+var run := {}                         ## { depth, health, gifts, seed }
 var persist := true
+
+
+func _init() -> void:
+	begin(0)
 
 
 func reset() -> void:
@@ -23,76 +31,93 @@ func reset() -> void:
 	save()
 
 
+## A new life. Whoever has already beaten five, ten... men may start from there.
+func begin(from := 0) -> void:
+	from = clampi(from, 0, best / 5 * 5) / 5 * 5
+	run = {depth = from, health = 100.0, gifts = [], owed = false, seed = randi() % 1000000}
+	for i in from * 3 / 5:
+		var got: Array = Gladiators.offers(i, run.seed, 100.0)
+		run.gifts.append(got.filter(func(id: String) -> bool: return id != "ristoro")[0])
+
+
+func starts() -> Array:
+	return range(0, best / 5 * 5 + 1, 5)
+
+
 func rank() -> Dictionary:
-	return Gladiators.RANKS[Gladiators.rank_at(step)]
+	return Gladiators.RANKS[Gladiators.rank_at(best)]
 
 
-## Wins left before the next name, 0 when there is none.
+## Men left before the next name, 0 when there is none.
 func to_next_rank() -> int:
-	var r := Gladiators.rank_at(step)
-	return 0 if r == Gladiators.RANKS.size() - 1 else int(Gladiators.RANKS[r + 1].at) - step
+	var r := Gladiators.rank_at(best)
+	return 0 if r == Gladiators.RANKS.size() - 1 else int(Gladiators.RANKS[r + 1].at) - best
 
 
-func finished() -> bool:
-	return step >= Gladiators.CHAPTERS.size()
+func foe() -> Dictionary:
+	return Gladiators.foe(run.depth, run.seed)
 
 
-## The slave is skin and bone; the champion is not.
+func gift_count(id: String) -> int:
+	return run.gifts.count(id)
+
+
+## Skin and bone the first day, a statue later: records and gifts both show.
 func hero() -> Dictionary:
 	var e: Dictionary = Gladiators.HERO.duplicate(true)
 	e.stats = stats.duplicate()
-	e.look["muscle"] = lerpf(0.30, 1.0, minf(step / 11.0, 1.0))
+	for id: String in run.gifts:
+		if Gladiators.GIFTS[id].has("stat"):
+			e.stats[Gladiators.GIFTS[id].stat] = mini(e.stats[Gladiators.GIFTS[id].stat] + 1, 14)
+	e.look["muscle"] = clampf(0.42 + best * 0.035 + run.gifts.size() * 0.025, 0.42, 1.0)
 	return e
 
 
-func kit() -> Dictionary:
-	var k := worn.duplicate()
-	k.crest = Color("9c211c")
-	return k
-
-
-func has_item(id: String) -> bool:
-	return id in owned
-
-
-func items_for(slot: String) -> Array:
-	return owned.filter(func(id: String) -> bool: return Armoury.ITEMS[id].slot == slot)
-
-
-## An empty id takes the piece off. A weapon is always in hand.
-func wear(slot: String, id: String) -> void:
-	if id == "":
-		if slot != "arma":
-			worn.erase(slot)
-	elif has_item(id) and Armoury.ITEMS[id].slot == slot:
-		worn[slot] = id
-	save()
-
-
-## Returns what was won: { items: [...], stat: -1 or index, rank: name or "" }.
-func record(chapter: int, won: bool, limb := 0) -> Dictionary:
-	var prize := {items = [], stat = -1, rank = ""}
-	var foe := Gladiators.CHAPTERS[chapter]
+## He is still standing. Returns what the records gave: { stat: -1 or index, rank: name or "" }.
+func won(health: float, limb := 0) -> Dictionary:
+	var prize := {stat = -1, rank = ""}
+	var beaten := foe()
 	limbs += limb
-	if won:
-		wins += 1
-		if chapter == step:
-			var before: String = rank().name
-			prize.stat = GROWS[step % 4]
-			stats[prize.stat] = mini(stats[prize.stat] + 1, 10)
-			step += 1
-			for id: String in foe.reward:
-				if not has_item(id):
-					owned.append(id)
-					prize.items.append(id)
-			if rank().name != before:
-				prize.rank = rank().name
-	else:
-		losses += 1
-	log.push_front("%s  %s" % ["V" if won else "S", foe.name])
-	log.resize(mini(log.size(), 6))
+	wins += 1
+	run.depth += 1
+	run.health = minf(health + REST, 100.0)
+	run.owed = true                   # A gift not chosen yet is not lost.
+	if run.depth > best:
+		var before: String = rank().name
+		prize.stat = GROWS[best % 4]
+		stats[prize.stat] = mini(stats[prize.stat] + 1, 10)
+		best = run.depth
+		if rank().name != before:
+			prize.rank = rank().name
+	_note("V  %s, %s" % [beaten.name, beaten.title])
 	save()
 	return prize
+
+
+## Dead. Returns how many he had beaten in this life.
+func died() -> int:
+	var depth: int = run.depth
+	losses += 1
+	_note("S  %s, %s" % [foe().name, foe().title])
+	begin(0)
+	save()
+	return depth
+
+
+func take(id: String) -> void:
+	if not Gladiators.GIFTS.has(id) or not run.get("owed", false):
+		return
+	run.owed = false
+	if id == "ristoro":
+		run.health = minf(run.health + 45.0, 100.0)
+	else:
+		run.gifts.append(id)
+	save()
+
+
+func _note(line: String) -> void:
+	log.push_front(line)
+	log.resize(mini(log.size(), 6))
 
 
 func to_dict() -> Dictionary:
@@ -102,9 +127,10 @@ func to_dict() -> Dictionary:
 	return d
 
 
-## Accepts only what makes sense: codes are typed by people.
+## Accepts only what makes sense: codes are typed by people. "step" is what the first
+## version called the record.
 func from_dict(d: Dictionary) -> void:
-	step = clampi(int(d.get("step", 0)), 0, Gladiators.CHAPTERS.size())
+	best = clampi(int(d.get("best", d.get("step", 0))), 0, DEEPEST)
 	wins = maxi(int(d.get("wins", 0)), 0)
 	losses = maxi(int(d.get("losses", 0)), 0)
 	limbs = maxi(int(d.get("limbs", 0)), 0)
@@ -114,7 +140,7 @@ func from_dict(d: Dictionary) -> void:
 	owned = ["rudis"]
 	if d.get("owned") is Array:
 		for id: Variant in d.owned:
-			if id is String and Armoury.ITEMS.has(id) and not id in owned:
+			if id is String and Armoury.ITEMS.has(id) and Armoury.ITEMS[id].slot in Armoury.SLOTS and not id in owned:
 				owned.append(id)
 	worn = {"arma": "rudis"}
 	if d.get("worn") is Dictionary:
@@ -125,6 +151,16 @@ func from_dict(d: Dictionary) -> void:
 	log = []
 	if d.get("log") is Array:
 		log = d.log.filter(func(v: Variant) -> bool: return v is String).slice(0, 6)
+	begin(0)
+	var r: Variant = d.get("run")
+	if r is Dictionary:
+		run.depth = clampi(int(r.get("depth", 0)), 0, best)
+		run.health = clampf(float(r.get("health", 100.0)), 1.0, 100.0)
+		run.seed = absi(int(r.get("seed", run.seed))) % 1000000
+		run.owed = r.get("owed", false) == true
+		run.gifts = []
+		if r.get("gifts") is Array:
+			run.gifts = r.gifts.filter(func(v: Variant) -> bool: return v is String and v != "ristoro" and Gladiators.GIFTS.has(v)).slice(0, run.depth)
 
 
 func save() -> void:

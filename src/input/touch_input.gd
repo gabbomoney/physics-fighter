@@ -26,6 +26,7 @@ var stick := Vector2.ZERO       ## -1..1, y up.
 var stick_origin := Vector2.ZERO
 var arms: Array[ArmDrag] = [ArmDrag.new(), ArmDrag.new()]
 var guard := false
+var kicks := true                 ## Off: the switch is neither shown nor pressed.
 var kicking := false              ## SX and DX drive the legs instead of the arms.
 var dodge := Vector2.ZERO        ## Unit direction while dodging, y up.
 var _dodge_time := 0.0
@@ -95,7 +96,7 @@ func _press(index: int, at: Vector2) -> void:
 func _role_at(at: Vector2) -> Role:
 	var view := get_viewport().get_visible_rect().size
 	# Above the stick, a tap away for the left thumb. The two areas do not touch.
-	if at.distance_to(centers[Role.SWITCH]) < SWITCH_RADIUS * 1.25:
+	if kicks and at.distance_to(centers[Role.SWITCH]) < SWITCH_RADIUS * 1.25:
 		return Role.SWITCH
 	if at.distance_to(centers[Role.STICK]) < STICK_RADIUS * STICK_REACH and at.y > centers[Role.STICK].y - STICK_RADIUS * 1.12:
 		return Role.STICK

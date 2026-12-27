@@ -11,6 +11,7 @@ const FORMATS: Array[Dictionary] = [
 	{name = "5 round", rounds = 5, time = 90.0, text = "La distanza dei titoli: qui conta il fiato."},
 	{name = "Ultimo sangue", rounds = 1, time = 0.0, text = "Niente round, niente tempo, niente giudici. Finisce quando uno non si rialza."}]
 const TOLL := 0.55                ## Fists and kicks on the street: a fight must have time to be one.
+const ARENA_TOLL := 0.80      ## In the arena every blow counts more.
 const LEVELS: Array[Dictionary] = [
 	{name = "Dilettante", level = 2}, {name = "Pro", level = 7}, {name = "Campione", level = 14}, {name = "Spietato", level = 26}]
 
@@ -36,7 +37,6 @@ var career: Career:
 var story := Story.new()
 var portraits := {}               ## Look of a career -> its photograph.
 var hub_tab := 0                  ## Room open in the gym or in the barracks.
-var shelf := "arma"               ## Shelf open in the armoury.
 
 # --- Free fight choices
 var picks: Array[int] = [0, 6]
@@ -48,8 +48,10 @@ var gore := 2
 
 # --- Colosseum
 var in_colosseum := false
-var arena_foe := 0
+var arena_foe := {}               ## The man in front of him (see Gladiators.foe).
 var blades: BladeRules
+var drops: SkyDrops
+var _marks: Image                 ## The blood he carries from one man to the next.
 
 # --- Current fight
 var in_career := false
@@ -115,6 +117,11 @@ func _ready() -> void:
 	match_node.add_child(blood)
 	blood.bind([match_node.player, match_node.opponent])
 	_make_blades()
+	drops = SkyDrops.new()
+	drops.process_mode = Node.PROCESS_MODE_PAUSABLE
+	match_node.add_child(drops)
+	drops.bind(rules, blades)
+	_listen_drops()
 	air = AirFx.new()
 	air.process_mode = Node.PROCESS_MODE_PAUSABLE
 	match_node.add_child(air)
@@ -483,8 +490,6 @@ func erase_career() -> void:
 func open_hub_tab(which: int) -> void:
 	if page == Page.COLOSSEUM:
 		hub_tab = which
-		if which == 0:
-			arena_foe = mini(story.step, Gladiators.CHAPTERS.size() - 1)
 		menu.show_colosseum()
 	elif which == 2:
 		open_outfit()
@@ -686,6 +691,15 @@ func _make_blades() -> void:
 			match_node.arena.cheer(0.5)
 			if page == Page.FIGHT:
 				_slow(0.35, 0.18))
+	blades.impaled.connect(func(hit: HitEvent, victim: int, quality: float) -> void:
+		blood.impale(hit, victim, quality)
+		air.mist(hit.point, hit.cut)
+		sound.play(&"slash", 1.2, 0.7)
+		sound.play(&"belly", 0.9, 0.8)
+		sound.play(&"grunt", 0.9, 0.8)
+		match_node.arena.cheer(1.0)
+		match_node.camera.push_in(hit.point, 1.0)
+		_slow(0.12, 0.75))
 	blades.severed.connect(_on_severed)
 
 
@@ -712,29 +726,67 @@ func _on_severed(victim: int, side: int, hit: HitEvent) -> void:
 	_slow(0.14, 1.0)
 
 
+## What the crowd throws, and what becomes of it.
+func _listen_drops() -> void:
+	drops.thrown.connect(func(shout: String) -> void:
+		say(shout, 0.8, Style.GOLD, 56.0)
+		sound.play(&"cheer", 0.55)
+		match_node.arena.cheer(0.6))
+	drops.landed.connect(func(at: Vector3) -> void:
+		air.dust(at, 1.0)
+		sound.play(&"clank" if drops.item.id != "sasso" else &"fall", 0.6))
+	drops.taken.connect(func(who: int, _id: String) -> void:
+		sound.play(&"clash", 0.5)
+		match_node.brain.tempt(NAN)
+		match_node.camera.push_in(rules.fighter(who).rig.pos[Seg.HAND_R], 0.5)
+		_slow(0.30, 0.25))
+	drops.broken.connect(func(who: int, id: String) -> void:
+		var at := rules.fighter(who).rig.pos[Seg.HAND_R]
+		sound.play(&"block" if id in ["sasso", "mazza"] else &"clash", 0.9, 0.8)
+		air.dust(at, 0.8)
+		if id != "sasso":
+			air.sparks(at, Vector3.UP, 0.8))
+	rules.stoned.connect(func(_who: int, hit: HitEvent) -> void:
+		sound.play(&"heavy", 1.0, 0.85)
+		air.mist(hit.point, hit.normal)
+		_slow(0.16, 0.22))
+	rules.damaged.connect(func(victim: int, amount: float, _hit: HitEvent, _counter: bool) -> void:
+		if in_colosseum and victim == 1 and rules.active:
+			rules.health[0] = minf(rules.health[0] + amount * 0.13 * story.gift_count("sangue"), 100.0))
+
+
 func _stage_colosseum() -> void:
-	var foe := Gladiators.CHAPTERS[arena_foe]
+	arena_foe = story.foe()
 	var hero := story.hero()
 	if match_node.arena_id != &"colosseum":
 		match_node.set_arena(&"colosseum")
-	match_node.set_fighters(Gladiators.profile(hero), Gladiators.profile(foe), Gladiators.build(hero), Gladiators.build(foe))
-	Gear.arm(match_node.player, story.kit())
-	var kit: Dictionary = (foe.kit as Dictionary).duplicate()
-	kit.crest = foe.crest
-	Gear.arm(match_node.opponent, kit)
+	match_node.set_fighters(Gladiators.profile(hero), Gladiators.profile(arena_foe), Gladiators.build(hero), Gladiators.build(arena_foe))
 	in_colosseum = true
 	in_career = false
+	foe_temper = arena_foe.temper
 	rules.blades = blades
+	rules.mortal = true
 	blades.reset()
+	blood.savage = true
 	blood.set_sand(true)
+	drops.clear()
+	match_node.router.kicks = false
+	match_node.router.touch.kicks = false
 
 
 func _leave_colosseum() -> void:
+	drops.clear()
 	if not in_colosseum:
 		return
 	in_colosseum = false
+	_marks = null
 	rules.blades = null
+	rules.mortal = false
+	blood.savage = false
 	blood.set_sand(false)
+	match_node.router.kicks = true
+	match_node.router.touch.kicks = true
+	match_node.brain.fists = false
 	hud.badge = "KO"
 	match_node.set_arena(Arena.IDS[place])
 
@@ -742,7 +794,7 @@ func _leave_colosseum() -> void:
 func open_colosseum() -> void:
 	if page != Page.COLOSSEUM:
 		hub_tab = 0
-		arena_foe = mini(story.step, Gladiators.CHAPTERS.size() - 1)
+	_marks = null
 	_stage_colosseum()
 	_enter(Page.COLOSSEUM)
 	blood.clear()
@@ -754,29 +806,25 @@ func open_colosseum() -> void:
 
 ## Hands down, so that his face can be seen.
 func _stand_easy() -> void:
-	match_node.player.intent.arm_active[0] = true
-	match_node.player.intent.arm_offset[0] = Vector2(-0.10, -0.42)
-	match_node.player.intent.arm_active[1] = true
-	match_node.player.intent.arm_offset[1] = Vector2(-0.02, -0.34)
+	match_node.player.intent.arm_active = [true, true]
+	match_node.player.intent.arm_offset = [Vector2(-0.24, -0.62), Vector2(-0.24, -0.62)]
 
 
-func pick_gladiator(index: int) -> void:
-	arena_foe = clampi(index, 0, mini(story.step, Gladiators.CHAPTERS.size() - 1))
-	hub_tab = 0
-	menu.show_colosseum()
+## Where this life begins: from the first man, or from a door already opened.
+func start_from(depth: int) -> void:
+	story.begin(depth)
+	story.save()
+	open_colosseum()
 
 
-func open_shelf(slot: String) -> void:
-	shelf = slot
-	hub_tab = 1
-	menu.show_colosseum()
-
-
-func wear(id: String) -> void:
-	story.wear(shelf, id)
-	Gear.arm(match_node.player, story.kit())
-	sound.play(&"clank" if id != "" else &"step", 0.6)
-	menu.show_colosseum()
+## A gift from the gods, then the next man.
+func take_gift(id: String) -> void:
+	story.take(id)
+	sound.play(&"bell", 0.5)
+	if page == Page.RESULT:
+		colosseum_fight()
+	else:
+		open_colosseum()
 
 
 func restart_story() -> void:
@@ -790,7 +838,7 @@ func colosseum_fight() -> void:
 	_limbs = 0
 	_stage_colosseum()
 	hud.badge = "X"
-	_begin(2, Gladiators.CHAPTERS[arena_foe].level)
+	_begin(2, arena_foe.level)
 
 
 # --- Fight ------------------------------------------------------------------------------------------
@@ -808,7 +856,12 @@ var _format := 0
 func _begin(which: int, level: int) -> void:
 	_format = which
 	_enter(Page.FIGHT)
-	blood.clear()
+	if in_colosseum and _marks:
+		blood.next_man()
+		match_node.player.visual.marks.copy_from(_marks)
+		match_node.player.visual.mark_dirty()
+	else:
+		blood.clear()
 	rules.reset_stats()
 	round_number = 0
 	scores = [0, 0]
@@ -816,16 +869,25 @@ func _begin(which: int, level: int) -> void:
 	match_node.brain.level = level
 	_said = {}
 	foe_name = match_node.opponent_profile.display_name
-	rules.toll = 1.0 if in_colosseum else TOLL
+	rules.toll = ARENA_TOLL if in_colosseum else TOLL
 	rules.softness = [{}, {}]
 	rules.breath = [1.0, 1.0]
 	rules.counter_time = FightRules.COUNTER_TIME
 	var skill := match_node.brain.skill()
 	rules.damage_scale = [1.0, lerpf(0.66, 1.42, skill)]
 	if in_colosseum:
-		match_node.brain.become(&"neutro")
+		match_node.brain.become(foe_temper)
+		match_node.brain.fists = true
+		match_node.brain.greed = arena_foe.greed
+		match_node.brain.tempt(NAN)
 		# The first men are as green as he is; the last ones forgive nothing.
-		rules.damage_scale[1] = lerpf(0.62, 1.10, skill) * lerpf(0.60, 0.95, arena_foe / (Gladiators.CHAPTERS.size() - 1.0))
+		rules.damage_scale[1] = lerpf(0.56, 1.15, skill)
+		rules.counter_time += 0.35 * story.gift_count("occhio")
+		drops.favour = story.gift_count("folla")
+		drops.clear()
+		for part: Array in [["soft", 1.35], ["hard", 0.62]]:
+			if arena_foe.has(part[0]):
+				rules.softness[1][arena_foe[part[0]]] = part[1]
 	else:
 		match_node.brain.become(foe_temper)
 		var who := Temper.of(foe_temper)
@@ -845,7 +907,7 @@ func _begin(which: int, level: int) -> void:
 ## He is introduced once, before the first bell.
 func _open_fight() -> void:
 	var run := _run
-	if ceremonies and not in_colosseum:
+	if ceremonies:
 		await _present_foe()
 		if run != _run:
 			return
@@ -865,10 +927,12 @@ func _next_round() -> void:
 	match_node.camera.drama = 0.0
 	match_node.reset()
 	rules.start_round(round_number == 1)
+	if in_colosseum:
+		rules.health[0] = story.run.health
 	clock = f.time
 	hud.clock = clock
-	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else ("COLOSSEO" if in_colosseum else "ULTIMO SANGUE")
-	say("COMBATTETE!" if in_colosseum else ("ROUND %d" % round_number if not hud.endless else "FINO ALLA FINE"), 1.0)
+	hud.round_text = "ROUND %d/%d" % [round_number, f.rounds] if not hud.endless else ("UOMO %d" % (story.run.depth + 1) if in_colosseum else "ULTIMO SANGUE")
+	say("SOPRAVVIVI!" if in_colosseum else ("ROUND %d" % round_number if not hud.endless else "FINO ALLA FINE"), 1.0)
 	await _pause_for(1.3)
 	if run != _run:
 		return
@@ -974,7 +1038,8 @@ func _end_round(winner: int, by_ko: bool) -> void:
 	if by_ko:
 		match_node.camera.drama = 1.0
 		if in_colosseum:
-			say("VITTORIA" if winner == 0 else "SCONFITTA", 2.3, Style.GOLD if winner == 0 else Style.RED.lightened(0.12), 170.0)
+			_last_blood(winner)
+			say("MORTO" if winner == 0 else "SEI MORTO", 2.3, Style.GOLD if winner == 0 else Style.RED.lightened(0.12), 170.0)
 		else:
 			say("KO", 2.3, Style.RED.lightened(0.12), 330.0)
 	else:
@@ -1004,28 +1069,10 @@ func _finish(won: bool, by_ko: bool) -> void:
 		how = "Non si è più rialzato" if won else "Non ti sei più rialzato"
 	var detail := ""
 	var buttons := []
-	var prizes := []
 	if in_colosseum:
-		var foe := Gladiators.CHAPTERS[arena_foe]
-		var again := arena_foe < story.step
-		var prize := story.record(arena_foe, won, _limbs)
-		prizes = prize.items
-		how = "%s non si rialza più" % foe.name if won else "%s ti ha battuto" % foe.name
-		if won and not again:
-			detail = "Più %s. " % (Roster.STAT_NAMES[prize.stat] as String).to_lower()
-			if prize.rank != "":
-				detail = "Da oggi sei %s. %s " % [(prize.rank as String).to_lower(), story.rank().text] + detail
-			elif story.to_next_rank() > 0:
-				detail += "Ancora %d vittori%s e sali di rango." % [story.to_next_rank(), "a" if story.to_next_rank() == 1 else "e"]
-		elif not won:
-			detail = "Il pubblico alza il pollice: ti lasciano vivere. Tieni premuto a destra per alzare lo scudo, e colpisci quando ha appena finito il suo."
-		if won:
-			buttons.append(menu._button("Scegli cosa indossare" if prizes.size() else "Avanti", _to_barracks.bind(prizes), true, 28))
-		buttons.append(menu._button("Rivincita", colosseum_fight, not won, 28))
-		if not won:
-			buttons.append(menu._button("Armeria", _to_barracks.bind([]), false, 28))
-		buttons.append(menu._button("Menu", show_title, false, 28))
-	elif in_career:
+		_after_arena(won)
+		return
+	if in_career:
 		var before := career.rank
 		var first_belt := career_rank == 0 and won and not career.weight in career.belts
 		var bonus := won and Career.task_done(task.get("id", ""), rules, round_number)
@@ -1048,7 +1095,35 @@ func _finish(won: bool, by_ko: bool) -> void:
 	_enter(Page.RESULT)
 	_portrait(0 if won else 1)
 	match_node.opponent.visible = true
-	menu.show_result(won, how, detail, rules, buttons, prizes, "" if in_colosseum else Temper.line(foe_temper, "lost" if won else "won"))
+	menu.show_result(won, how, detail, rules, buttons, Temper.line(foe_temper, "lost" if won else "won"))
+
+
+## A blade still inside him stays there.
+func _last_blood(winner: int) -> void:
+	var g := rules.fighter(winner).gear
+	if g and g.inside == rules.fighter(1 - winner):
+		g.leave_in()
+
+
+## One man less, or the end of this life.
+func _after_arena(won: bool) -> void:
+	var foe := arena_foe
+	var beaten := 0
+	var before := story.best
+	var prize := {}
+	if won:
+		_marks = match_node.player.visual.marks.duplicate() if match_node.player.visual else null
+		prize = story.won(rules.health[0], _limbs)
+	else:
+		_marks = null
+		beaten = story.died()
+	_enter(Page.RESULT)
+	_portrait(0 if won else 1)
+	match_node.opponent.visible = true
+	if won:
+		menu.show_spoils(foe, prize, story)
+	else:
+		menu.show_death(foe, beaten, before, story)
 
 
 # --- The man in front of you ------------------------------------------------------------------------
@@ -1072,7 +1147,10 @@ func _present_foe() -> void:
 		elif past[1] > 0:
 			words = Temper.REVENGE[past[1] % Temper.REVENGE.size()]
 	_corner_choice = -1
-	menu.show_versus(foe_name, Temper.of(foe_temper), words, task.get("text", "") if in_career else "")
+	if in_colosseum:
+		menu.show_versus("%s" % foe_name, {name = "%d   %s" % [story.run.depth + 1, arena_foe.title], text = arena_foe.text, weak = arena_foe.weak}, arena_foe.cry, "")
+	else:
+		menu.show_versus(foe_name, Temper.of(foe_temper), words, task.get("text", "") if in_career else "")
 	await _until_chosen(7.0)
 	if run != _run:
 		return
@@ -1172,13 +1250,6 @@ func _speak(moment: String) -> void:
 	hud.speak(Temper.line(foe_temper, moment))
 
 
-## After a fight: straight to the shelf of what was won.
-func _to_barracks(prizes: Array) -> void:
-	open_colosseum()
-	if prizes.size():
-		open_shelf(Armoury.ITEMS[prizes[0]].slot)
-
-
 ## Advice chosen from what actually happened.
 func _advice() -> String:
 	if rules.perfects[0] == 0:
@@ -1224,6 +1295,8 @@ func _process(dt: float) -> void:
 		if not _busy:
 			_heat = minf(_heat + dt / 110.0, 1.0)
 			match_node.brain.hurt = 1.0 - rules.health[1] / 100.0
+			if in_colosseum:
+				match_node.brain.tempt(drops.prize())
 			if not hud.endless:
 				var before := clock
 				clock = maxf(clock - dt, 0.0)

@@ -98,19 +98,25 @@ Semplificazioni dichiarate:
 ## Menu
 - `src/ui/slab.gd`: la piastra inclinata di cui sono fatte tutte le schermate. `src/ui/menu_screen.gd`: pagine; palestra e caserma sono stanze con schede in basso (`flow.hub_tab`). I ritratti delle carriere li scatta `GameFlow._shoot` con una seconda camera.
 
+## Piedi
+- `BodyMesh.FOOT_RINGS` / `BOOT_RINGS`: anelli che girano attorno al collo del piede come un calzino, così tallone, caviglia e gamba sono una pelle sola. Le dita sono in `TOES`.
+
 ## Guardia
 - `ArmController.GUARD` / `GUARD_ELBOW`: pugni alle tempie, avambracci verticali, gomiti chiusi. Con scudo o spada valgono `SHIELD_*` e `SWORD_*`.
 
 ## Colosseo
-- `src/game/armoury.gd`: tutti gli oggetti con i numeri che usano davvero fisica e regole. `src/look/gear.gd` li mette addosso (forme, pesi, pezzi che si rompono) e li toglie senza lasciare traccia.
-- `src/game/gladiators.gd`: ranghi e 12 capitoli, tutti inventati. `src/game/story.gd`: progressi, premi, cosa indossa.
+- Sopravvivenza a mani nude: un uomo dopo l'altro, la vita resta quella, dopo ogni vittoria un dono. La morte chiude la corsa (`Story.run`), i record e la forza restano.
+- `src/game/gladiators.gd`: tipi di avversario (toro, torre, tasso...), un gigante ogni cinque, doni, ranghi. `foe(depth, seed)` dà sempre lo stesso uomo per la stessa corsa.
+- `src/game/sky_drops.gd`: ogni tanto cade qualcosa. Lo prende chi ci sta sopra senza essere colpito per `BEND` secondi. Tutto si rompe o si perde cadendo. Il sasso è `blunt`: un pugno più pesante, senza lama.
+- `src/look/gear.gd`: `_steer()` è il polso. Mano dritta = punta in avanti, mano dall'alto o dal basso = fendente. `pierce()` lascia passare la lama nel corpo, `leave_in()` la lascia al morto. Le armature (`armoury.gd`) ci sono ancora ma nessuno le indossa.
 - `src/game/blade_rules.gd`: cosa fa un filo di lama. Un arto si perde solo su un uomo sotto `WORN`, con una ferita oltre `DEEP` nello stesso segmento e un ultimo taglio oltre `CLEAN`.
+- `BloodSystem.savage`: più sangue, la sabbia non si pulisce tra un uomo e l'altro.
 - Prove: `saves`, `gladiators`, `gladiators_more`.
 
 ## Avversari, palestra, fisico, cadute (versione 24)
 
 - `Temper` descrive i caratteri: ritmo, colpi preferiti, schivate, punto debole, frasi. `OpponentBrain.become(id, colpo_che_lo_ha_battuto)` li usa; il cervello conta le abitudini del giocatore (`_habits`) e da dove schiva (`_escapes`).
-- `FightRules.toll` è il prezzo di pugni e calci: 0,55 per strada, 1 nel Colosseo. Più basso, incontri più lunghi. `softness` rende vero il punto debole. I colpi a vuoto costano fiato.
+- `FightRules.toll` è il prezzo di pugni e calci: 0,55 per strada, 0,80 nel Colosseo. Più basso, incontri più lunghi. `softness` rende vero il punto debole. I colpi a vuoto costano fiato.
 - `Career._shape()` ricava muscoli, grasso e definizione dalle quattro qualità: il corpo non si salva, si ricalcola. `xp` sono i centesimi del prossimo punto.
 - `Gym` sono i quattro allenamenti giocati; il voto (0-3) decide quanto vale la seduta.
 - Cadute: `Fighter.drop()` per i KO (rigido o svuotato), `ArmController.let_go()` spegne la guida delle mani e `RagdollRig.hold_shoulders()` stringe le spalle ai limiti veri. Mai lasciare la guida accesa su un corpo a terra.

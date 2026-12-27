@@ -24,6 +24,7 @@ const SHOCK_RECOVERY := 0.42          ## Muscle control regained per second.
 var knocked_out := false
 var squat := 0.0                       ## Metres lower than usual (training).
 var gear: Gear                         ## Sword, shield and armour, or null.
+var grab := Vector3.INF                ## Something on the ground his right hand is going for.
 var grit := 1.0                        ## Shock taken from a blow: a fresh man has a hard chin (set by the rules).
 ## Breathing, bouncing on the toes, loose hands. Off in tests, which need stillness.
 var lively := false
@@ -91,6 +92,11 @@ func stand_height() -> float:
 	return profile.straight_pelvis_height() - profile.stance_drop * profile.scale
 
 
+## Holding something long: distances and guards change.
+func bladed() -> bool:
+	return gear != null and gear.bladed()
+
+
 func facing_basis() -> Basis:
 	return Basis(Vector3.UP, facing_yaw)
 
@@ -100,6 +106,7 @@ func reset() -> void:
 	facing_yaw = 0.0 if foe_x >= spawn_x else PI
 	knocked_out = false
 	squat = 0.0
+	grab = Vector3.INF
 	grit = 1.0
 	arms.vigor = 1.0
 	shock = 0.0
@@ -316,9 +323,12 @@ func _update_arms(dt: float) -> void:
 		arms.let_go(facing_basis(), not knocked_out and state == State.FALLING, way, _plank and _limp < 0.5)
 	else:
 		arms.update(dt, intent, facing_basis(), foe, opponent != null and opponent._dodge.length() > 0.2)
+		if grab != Vector3.INF and not rig.severed[1]:
+			var shoulder := rig.joint_position(Seg.UPPER_ARM_R)
+			rig.pull_hand(1, shoulder + (grab - shoulder).limit_length(profile.arm_length() * 0.97), 2600.0, 140.0, 420.0)
 	if opponent:
-		rig.set_legs_catch(opponent.rig, gear != null or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
-		rig.set_arms_solid(gear != null or arms.guard_amount() > 0.4 or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
+		rig.set_legs_catch(opponent.rig, bladed() or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
+		rig.set_arms_solid(bladed() or arms.guard_amount() > 0.4 or opponent.arms.guard_amount() > 0.4 or state >= State.FALLING or opponent.state >= State.FALLING)
 
 
 ## The body goes with the hand: forward while the punch asks for it, back afterwards.
@@ -328,7 +338,7 @@ func _step_in(dt: float) -> float:
 		var f := facing_basis().x.x
 		var closing := maxf((rig.com_vel.x - opponent.rig.com_vel.x) * f, 0.0)
 		# A moving body needs room to stop.
-		if absf(opponent.rig.pos[Seg.PELVIS].x - rig.pos[Seg.PELVIS].x) - closing * 0.09 < (CLOSE_ENOUGH if gear == null else 0.32 + float(gear.weapon.reach)):
+		if absf(opponent.rig.pos[Seg.PELVIS].x - rig.pos[Seg.PELVIS].x) - closing * 0.09 < (CLOSE_ENOUGH if not bladed() else 0.32 + float(gear.weapon.reach)):
 			goal = _advance
 	var before := _advance
 	_advance = move_toward(_advance, goal, dt * (3.4 if goal > _advance else 1.3))
@@ -432,7 +442,7 @@ func _set_state(next: State) -> void:
 	if state == next:
 		return
 	# Arms that catch on the own chest feel broken; a limp body must not pass through itself.
-	rig.set_arm_self_collision(gear == null and (next == State.FALLING or next == State.DOWN))
+	rig.set_arm_self_collision(not bladed() and (next == State.FALLING or next == State.DOWN))
 	state = next
 	_state_time = 0.0
 	if next == State.FALLING:

@@ -22,6 +22,7 @@ var _drop: Array[float] = [0.0, 0.0]
 signal parried(hit: HitEvent, by_shield: bool)
 signal armour_struck(hit: HitEvent, broke: bool)
 signal opened(hit: HitEvent, victim: int, quality: float)
+signal impaled(hit: HitEvent, victim: int, quality: float)
 signal severed(victim: int, side: int, hit: HitEvent)
 
 
@@ -39,6 +40,13 @@ func reset() -> void:
 func tick(dt: float) -> void:
 	for who in 2:
 		_pause[who] = maxf(_pause[who] - dt, 0.0)
+		var held := rules.fighter(who).gear
+		if held and held.inside == rules.fighter(1 - who):
+			# As long as it stays in there, life runs out around it.
+			blood.well(1 - who, held.inside_seg, rules.fighter(who).rig.pos[Seg.HAND_R], dt)
+			rules.hurt(1 - who, 7.0 * dt)
+			if not rules.active:
+				return
 		if bleeding[who] > 0.0:
 			bleeding[who] = maxf(bleeding[who] - dt * 0.05, 0.0)
 			_drop[who] -= dt * minf(bleeding[who], 5.0)
@@ -62,17 +70,21 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 	if _pause[attacker] > 0.0:
 		return true
 	var man := hit.attacker
+	if man.gear == null or not man.gear.bladed():
+		return true                    # It broke, or he lost it, while the blow was landing.
 	var axis := man.gear.blade_axis()
 	var along := absf(hit.cut.dot(axis))
 	var across := (hit.cut - axis * hit.cut.dot(axis)).length()
 	var tip := man.gear.along_blade(hit.point)
-	var stab := tip > 0.80 and along > across * 0.9
+	var stab := hit.stab or tip > 0.80 and along > across * 0.9
 	var speed := along * 1.15 if stab else across * lerpf(0.70, 1.0, tip)
-	if man.gear.weapon.look == "ascia":
+	if man.gear.weapon.look == "ascia" or man.gear.weapon.look == "mazza":
 		speed = across * lerpf(0.30, 1.10, tip)        # Only the head of an axe counts.
 		stab = false
 	var quality: float = man.gear.weapon.edge * clampf((speed - 2.6) / 7.5, 0.0, 1.2) * lerpf(0.62, 1.08, man.arms.load[1]) * lerpf(0.6, 1.0, man.arms.vigor) \
 		* man.profile.power / hit.defender.profile.toughness
+	if hit.stab:
+		quality = clampf(quality + 0.35, 0.0, 1.3)
 	if quality < 0.05:
 		return true
 	_pause[attacker] = 0.34
@@ -80,7 +92,7 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 	match hit.target:
 		Seg.HEAD: zone = 1.55
 		Seg.NECK: zone = 1.75
-		Seg.CHEST, Seg.ABDOMEN: zone = 1.10 if stab else 0.95
+		Seg.CHEST, Seg.ABDOMEN: zone = 1.45 if hit.stab else (1.10 if stab else 0.95)
 		Seg.PELVIS: zone = 0.85
 		Seg.THIGH_L, Seg.THIGH_R: zone = 0.75
 		_: zone = 0.55
@@ -92,9 +104,11 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		armour_struck.emit(hit, broke)
 		return true
 	depth[victim][hit.target] = depth[victim].get(hit.target, 0.0) + quality
-	bleeding[victim] += quality * 0.55
+	bleeding[victim] += quality * (1.1 if hit.stab else 0.55)
 	hit.defender.receive_shock(hit.target, 13.0 * quality)
 	opened.emit(hit, victim, quality)
+	if hit.stab:
+		impaled.emit(hit, victim, quality)
 	var side := -1
 	if hit.target in [Seg.UPPER_ARM_L, Seg.FOREARM_L]:
 		side = 0

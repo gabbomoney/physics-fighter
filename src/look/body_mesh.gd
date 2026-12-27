@@ -47,7 +47,10 @@ static func create(profile: BodyProfile, build: Build, material: Material) -> Ar
 	for side in 2:
 		maker._arm(side)
 		maker._leg(side)
+		var first := maker.sc.verts.size()
 		maker._hand(side)
+		for i in range(first, maker.sc.verts.size()):
+			maker.sc.uvs[i] = _hand_uv(side, maker.sc.verts[i])
 		maker._foot(side)
 	maker._head()
 	if profile.scale != 1.0:
@@ -253,7 +256,7 @@ func _leg(side: int) -> void:
 	var z0 := sg * 0.095
 	var k := 0.89 + 0.22 * m + 0.20 * f
 	var table := [
-		[0.05, 0.037], [0.10, 0.036], [0.16, 0.040 * (0.95 + 0.1 * m)], [0.27, 0.051 * k], [0.36, 0.053 * k], [0.45, 0.049],
+		[0.05, 0.036], [0.10, 0.036], [0.15, 0.0365], [0.20, 0.0425 * (0.95 + 0.1 * m)], [0.27, 0.051 * k], [0.36, 0.053 * k], [0.45, 0.049],
 		[0.50, 0.052], [0.56, 0.056 * k], [0.68, 0.071 * k], [0.82, 0.083 * k], [0.92, 0.088 * k], [0.99, 0.070 * k]]
 	var d := c
 	var bumps := [
@@ -270,9 +273,14 @@ func _leg(side: int) -> void:
 		if y > 0.80:
 			return [Seg.THIGH_L + side * 3, Seg.PELVIS, 0.75 * smoothstep(0.86, 1.00, y)]
 		return [Seg.SHIN_L + side * 3, Seg.THIGH_L + side * 3, smoothstep(0.44, 0.56, y)]
+	_ankles[side] = sc.verts.size()
 	_flip(sg, func() -> void:
-		sc.tube(LEG_Y.x, LEG_Y.y, 32, 18, func(y: float, angle: float) -> Vector3:
+		sc.tube(0.145, LEG_Y.y, 30, 26, func(y: float, angle: float) -> Vector3:
 			var q: Vector3 = point.call(y, angle)
+			var ankle := smoothstep(0.205, 0.145, y)      # Meets the ring of the foot exactly.
+			q = q.lerp(Vector3(cos(deg_to_rad(angle)) * 0.0362, y, z0 + sg * sin(deg_to_rad(angle)) * 0.0362), ankle)
+			if not b.barefoot:
+				q = q.lerp(Vector3(-0.006, y, z0), 0.17 * smoothstep(0.215, 0.180, y))      # Slimmer inside the boot.
 			if b.socks >= 0 and y < 0.44:
 				q += Vector3(cos(deg_to_rad(angle)), 0, sg * sin(deg_to_rad(angle))) * 0.004
 			return q,
@@ -341,29 +349,145 @@ func _hand(side: int) -> void:
 	sc.lump(bone, at.call(0.032, 0.006, -0.026, Vector3(38, 0, 24)), Vector3(0.0125, 0.031, 0.0125), skin, uv, 7, 10)
 
 
+## Rings of a foot, from the toes to the shin. They turn round the instep like a sock, so
+## heel, ankle and leg are one skin: [ring, top x, top y, bottom x, bottom y, half width].
+const FOOT_RINGS: Array = [
+	[0.0, 0.140, 0.017, 0.140, 0.009, 0.030], [1.0, 0.137, 0.023, 0.137, 0.003, 0.0415], [2.0, 0.124, 0.030, 0.124, 0.000, 0.0465],
+	[3.0, 0.104, 0.0385, 0.104, 0.000, 0.0465], [4.0, 0.080, 0.050, 0.080, 0.003, 0.0425], [5.0, 0.058, 0.064, 0.052, 0.007, 0.0375],
+	[6.0, 0.045, 0.078, 0.020, 0.005, 0.0345], [7.0, 0.040, 0.089, -0.016, 0.001, 0.0335], [8.0, 0.038, 0.097, -0.044, 0.001, 0.0335],
+	[9.0, 0.037, 0.103, -0.062, 0.012, 0.0330], [10.0, 0.0365, 0.109, -0.067, 0.031, 0.0325], [11.0, 0.036, 0.115, -0.062, 0.055, 0.0325],
+	[12.0, 0.036, 0.122, -0.051, 0.081, 0.0330], [13.0, 0.036, 0.131, -0.043, 0.108, 0.0335], [14.0, 0.0362, 0.145, -0.0362, 0.145, 0.0362]]
+const BOOT_RINGS: Array = [
+	[0.0, 0.194, 0.030, 0.194, 0.021, 0.018], [1.0, 0.188, 0.039, 0.188, 0.015, 0.034], [2.0, 0.172, 0.047, 0.172, 0.011, 0.045],
+	[3.0, 0.140, 0.053, 0.140, 0.006, 0.051], [4.0, 0.100, 0.064, 0.100, 0.006, 0.050], [5.0, 0.070, 0.082, 0.060, 0.006, 0.046],
+	[6.0, 0.056, 0.098, 0.022, 0.006, 0.043], [7.0, 0.051, 0.110, -0.016, 0.006, 0.042], [8.0, 0.049, 0.119, -0.050, 0.006, 0.042],
+	[9.0, 0.048, 0.127, -0.071, 0.014, 0.041], [10.0, 0.047, 0.135, -0.076, 0.036, 0.041], [11.0, 0.047, 0.144, -0.070, 0.066, 0.041],
+	[12.0, 0.047, 0.155, -0.060, 0.100, 0.042], [13.0, 0.047, 0.168, -0.053, 0.140, 0.043], [14.0, 0.047, 0.185, -0.049, 0.185, 0.044]]
+## Toes, big one first: across, base x, tip x, half width, half height.
+const TOES: Array = [[-0.0325, 0.112, 0.193, 0.0135, 0.0125], [-0.0100, 0.112, 0.186, 0.0088, 0.0100], [0.0070, 0.106, 0.175, 0.0082, 0.0094],
+	[0.0220, 0.098, 0.162, 0.0078, 0.0088], [0.0355, 0.086, 0.146, 0.0076, 0.0082]]
+
+
+var _ankles: Array[int] = [0, 0]                 ## First vertex of each leg: the ring shared with the foot.
+
+
+## Foot and shin share a ring: the same light on both sides of it.
+func _weld_ankle(side: int, foot_ring: int) -> void:
+	for s in 27:
+		var i := _ankles[side] + s
+		var k := foot_ring + s
+		var n := (sc.normals[i] + sc.normals[k]).normalized()
+		sc.normals[i] = n
+		sc.normals[k] = n
+		if b.barefoot:
+			var c := sc.colors[i + 27].lerp(sc.colors[k - 27], 0.5)
+			sc.colors[i] = c
+			sc.colors[k] = c
+
+
 func _foot(side: int) -> void:
 	var sg := -1.0 if side == 0 else 1.0
 	var bone := Seg.FOOT_L + side * 3
-	var uv := LEG[side].position + Vector2(LEG[side].size.x * 0.5, 0.004)
-	var c := Vector3(0.055, 0.0, sg * 0.095)
-	var at := func(x: float, y: float, z: float, deg := Vector3.ZERO) -> Transform3D:
-		return Transform3D(Basis.from_euler(deg * PI / 180.0), c + Vector3(x, y, sg * z))
-	if b.barefoot:
-		var skin := Color(_skin.r, _skin.g, _skin.b, 1.0)
-		sc.lump(bone, at.call(-0.075, 0.034, 0.0), Vector3(0.040, 0.034, 0.033), skin, uv, 8, 14, 2.3)
-		sc.lump(bone, at.call(-0.020, 0.036, 0.0, Vector3(0, 0, -17)), Vector3(0.080, 0.030, 0.036), skin, uv, 8, 16, 2.2)
-		sc.lump(bone, at.call(0.055, 0.017, -0.003), Vector3(0.046, 0.017, 0.045), skin, uv, 7, 14, 2.4)
-		for i in 5:
-			var big := i == 0
-			sc.lump(bone, at.call(0.106 - i * 0.008, 0.012, -0.033 + i * 0.0165), Vector3(0.020 if big else 0.015, 0.012 if big else 0.009, 0.0115 if big else 0.0078), _shade(skin, 0.1), uv, 6, 8)
+	var z0 := sg * 0.095
+	var strip := Vector2(0.0, 14.0 / 0.096)          # The bottom of the leg's atlas is his foot.
+	var rings: Array = FOOT_RINGS if b.barefoot else BOOT_RINGS
+	var skin := Color(_skin.r, _skin.g, _skin.b, 1.0)
+	var weigh := func(t: float) -> Array: return [bone, bone - 1, smoothstep(11.2, 14.0, t)]
+	var point := func(t: float, angle: float) -> Vector3:
+		var r := Sculptor.lookup(rings, t)
+		var a := deg_to_rad(angle)
+		var up := cos(a)
+		var out := sin(a)
+		# Domed above, flat under the sole; round again where it becomes a leg.
+		var flat := smoothstep(10.5, 7.0, t) if up < 0.0 else 0.0
+		var k := signf(up) * pow(absf(up), lerpf(1.0, 0.55, flat))
+		var top := Vector2(r[0], r[1])
+		var low := Vector2(r[2], r[3])
+		var q := (top + low) * 0.5 + (top - low) * 0.5 * k
+		var z := signf(out) * pow(absf(out), lerpf(1.0, 0.78, flat)) * r[4]
+		var front := smoothstep(6.0, 2.0, t)
+		# The toes end on a slant, the instep is higher on the inside, the arch leaves the ground.
+		q.x -= (z + 0.030) * 0.42 * smoothstep(5.0, 1.0, t)
+		q.y += -z * 0.16 * front * maxf(up, 0.0)
+		if b.barefoot:
+			q.y += 0.013 * exp(-pow((q.x - 0.040) / 0.030, 2.0)) * smoothstep(0.0, -0.030, z) * maxf(-up, 0.0)
+			# Ankle bones: the inner one higher and further forward.
+			var bone_at := Vector2(0.004, 0.092) if z < 0.0 else Vector2(-0.008, 0.080)
+			var near := (q - bone_at).length() / 0.0125
+			z += signf(z) * 0.0085 * exp(-0.5 * near * near)
+			# Hollows on both sides of the tendon.
+			z -= signf(z) * 0.0060 * exp(-0.5 * pow((q - Vector2(-0.034, 0.090)).length() / 0.014, 2.0))
+			# Tendons fan out to the toes.
+			q.y += 0.0014 * cos(z * 420.0) * smoothstep(0.045, 0.075, q.x) * smoothstep(0.130, 0.105, q.x) * maxf(up, 0.0)
+		return Vector3(q.x, q.y, z0 + sg * z)
+	if not b.barefoot:
+		_boot(side, point, weigh, strip)
 		return
+	var first := sc.verts.size()
+	var wrapped := Build.HANDS[b.hands] == &"fasce"
+	var wrap: Color = Build.CLOTH_COLORS[b.glove_color]
+	_flip(sg, func() -> void:
+		sc.tube(0.0, 14.0, 34, 26, point, weigh, func(t: float, angle: float, hollow: float) -> Color:
+			if wrapped and t > 4.2:
+				return _shade(Color(wrap.r, wrap.g, wrap.b, 0.3).darkened(0.18 * float(fposmod(t, 1.1) < 0.25)), hollow, 0.3)
+			# Redder where he stands on it: heel, ball, outer edge.
+			var red := 0.30 * smoothstep(110.0, 160.0, absf(angle)) + 0.16 * smoothstep(3.0, 0.5, t) + 0.14 * exp(-pow((t - 10.0) / 1.2, 2.0)) * smoothstep(90.0, 170.0, absf(angle))
+			var c := skin.lerp(Color(skin.r * 0.95, skin.g * 0.72, skin.b * 0.66, 1.0), red)
+			return _shade(c, hollow * 0.7), LEG[side], strip, false, true)
+		_weld_ankle(side, first + 34 * 27)
+		for i in 5:
+			var toe: Array = TOES[i]
+			sc.tube(0.0006, 1.0, 12, 12, func(u: float, angle: float) -> Vector3:
+				# u 0 = tip. A round pad, a neck, a knuckle, then under the skin of the foot.
+				var a := deg_to_rad(angle)
+				var end := sqrt(maxf(1.0 - pow(1.0 - minf(u / 0.20, 1.0), 2.0), 0.0))
+				var girth := end * (1.0 - 0.13 * exp(-pow((u - 0.40) / 0.10, 2.0)) + 0.05 * exp(-pow((u - 0.58) / 0.10, 2.0)))
+				var x := lerpf(toe[2], toe[1], u)
+				var curl := (0.0 if i == 0 else 0.0050) * exp(-pow((u - 0.52) / 0.20, 2.0))
+				var y: float = toe[4] + curl + 0.004 * smoothstep(0.55, 1.0, u)
+				var h: float = toe[4] * girth * (0.92 if cos(a) < 0.0 else 1.0)
+				return Vector3(x, maxf(y + cos(a) * h, 0.0), z0 + sg * (toe[0] * lerpf(1.0, 0.94, u) + sin(a) * toe[3] * girth)),
+				func(_u: float) -> Array: return [bone, bone, 0.0],
+				func(u: float, _angle: float, hollow: float) -> Color:
+					return _shade(skin.lerp(Color(skin.r * 0.95, skin.g * 0.74, skin.b * 0.68, 1.0), 0.34 * smoothstep(0.45, 0.0, u)), hollow * 0.5),
+				LEG[side], Vector2(0.0, 40.0)))
+	for i in 5:
+		var toe: Array = TOES[i]
+		var nail := skin.lerp(Color(0.93, 0.80, 0.74, 1.0), 0.20)
+		sc.lump(bone, Transform3D(Basis(Vector3.BACK, -0.30), Vector3(toe[2] - 0.0095 - 0.003 * float(i == 0), toe[4] * 1.80, z0 + sg * toe[0])),
+			Vector3(0.0075 if i == 0 else 0.0050, 0.0018, toe[3] * 0.66), Color(nail.r, nail.g, nail.b, 1.0), LEG[side].position + Vector2(LEG[side].size.x * 0.5, 0.01), 5, 10, 3.0)
+
+
+## Boxing boots: soft leather up to the shin, a rubber sole, laces.
+func _boot(side: int, point: Callable, weigh: Callable, strip: Vector2) -> void:
+	var sg := -1.0 if side == 0 else 1.0
+	var bone := Seg.FOOT_L + side * 3
+	var z0 := sg * 0.095
 	var tone: Color = Build.CLOTH_COLORS[b.shoes]
 	var shoe := Color(tone.r * 0.8, tone.g * 0.8, tone.b * 0.8, 0.6)
-	var sole := Color(0.78, 0.76, 0.72, 0.3)
-	sc.lump(bone, at.call(0.002, 0.010, 0.0), Vector3(0.140, 0.012, 0.051), sole, uv, 6, 20, 3.6)
-	sc.lump(bone, at.call(-0.010, 0.036, 0.0, Vector3(0, 0, -11)), Vector3(0.112, 0.036, 0.045), shoe, uv, 9, 18, 2.5)
-	sc.lump(bone, at.call(0.070, 0.026, 0.0), Vector3(0.060, 0.024, 0.047), shoe, uv, 8, 16, 2.6)
-	sc.lump(bone, at.call(-0.058, 0.085, 0.0), Vector3(0.050, 0.060, 0.045), shoe, uv, 9, 16, 2.8)
+	var pale := Color(0.80, 0.78, 0.74, 0.3) if tone.get_luminance() < 0.6 else Color(0.20, 0.20, 0.22, 0.3)
+	var uv := LEG[side].position + Vector2(LEG[side].size.x * 0.5, 0.01)
+	_flip(sg, func() -> void:
+		sc.tube(0.0, 14.0, 34, 24, point, weigh, func(t: float, angle: float, hollow: float) -> Color:
+			var c := shoe
+			if t > 13.3:
+				c = shoe.darkened(0.45)                       # Lining at the collar.
+			elif absf(angle) < 21.0 and t > 4.0:
+				c = shoe.darkened(0.30)                       # Tongue.
+			return _shade(c, hollow, 0.35), LEG[side], strip, false, true)
+		sc.tube(0.0, 1.0, 24, 28, func(u: float, angle: float) -> Vector3:
+			var a := deg_to_rad(angle)
+			var end := sqrt(maxf(1.0 - pow(absf(u * 2.0 - 1.0), 7.0), 0.0))
+			var x := lerpf(0.206, -0.080, u)
+			var wide: float = Sculptor.lookup([[-0.080, 0.036], [-0.040, 0.0415], [0.020, 0.041], [0.070, 0.047], [0.130, 0.0535], [0.170, 0.0510], [0.206, 0.043]], x)[0] * end
+			var z := signf(sin(a)) * pow(absf(sin(a)), 0.45) * wide
+			x -= (z + 0.030) * 0.30 * smoothstep(0.07, 0.17, x)
+			return Vector3(x, 0.010 + signf(cos(a)) * pow(absf(cos(a)), 0.45) * 0.010, z0 + sg * z),
+			func(_u: float) -> Array: return [bone, bone, 0.0],
+			func(_u: float, _angle: float, hollow: float) -> Color: return _shade(pale, hollow, 0.2), LEG[side], Vector2(0.0, 40.0)))
+	for i in 7:
+		var q: Vector3 = point.call(4.4 + i * 0.36 + maxf(i - 2, 0) * 1.05, 0.0)
+		sc.lump(bone if i < 5 else bone - 1, Transform3D(Basis(Vector3.UP, 0.22 if i % 2 else -0.22) * Basis(Vector3.BACK, -0.5 - 0.14 * i), q + Vector3(0.0015, 0.0010, 0)), Vector3(0.0032, 0.0026, 0.0185), pale, uv, 5, 8, 2.6)
 
 
 # --- Head -----------------------------------------------------------------------------
@@ -561,10 +685,17 @@ static func bind_to_uv(seg: int, q: Vector3) -> Vector2:
 	var side := 0 if seg <= Seg.HAND_L or seg >= Seg.THIGH_L and seg <= Seg.FOOT_L else 1
 	var sg := -1.0 if side == 0 else 1.0
 	if seg == Seg.HAND_L or seg == Seg.HAND_R:
-		return HAND[side].get_center()
+		return _hand_uv(side, q)
 	if seg <= Seg.HAND_R:
 		return _uv(ARM[side], ARM_Y, atan2(sg * (q.z - sg * 0.19), q.x), q.y)
 	return _uv(LEG[side], LEG_Y, atan2(sg * (q.z - sg * 0.095), q.x), q.y)
+
+
+## Every knuckle has its own place on the atlas, so blood stains a hand instead of dyeing it.
+static func _hand_uv(side: int, q: Vector3) -> Vector2:
+	var sg := -1.0 if side == 0 else 1.0
+	var around := clampf((sg * (q.z - sg * 0.19) - 0.6 * q.x) / 0.22, -0.46, 0.46)
+	return HAND[side].position + HAND[side].size * Vector2(0.5 + around, clampf(0.35 + (q.y - (SHOULDER - 0.63)) / 0.24, 0.04, 0.96))
 
 
 static func _uv(region: Rect2, range_y: Vector2, angle: float, y: float) -> Vector2:

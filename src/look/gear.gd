@@ -6,7 +6,6 @@ extends Node3D
 ## fall in the sand. Weight is real: it slows the arms and shortens the breath.
 
 const Seg := BodyProfile.Seg
-const TILT := 0.42                     ## Blade against forearm (rad): a grip, not a nail.
 const HILT := 0.12                     ## Where the edge begins, from the fist (m).
 const GRIP := 4.5
 
@@ -22,6 +21,27 @@ var _sword_shape: CollisionShape3D
 var _slip: Array[float] = [0.0, 0.0]   ## Seconds left while a jammed shield or blade slides free.
 var _before: Array[float] = [1.0, 1.0] ## Quickness and wind of the naked man.
 var _metals := {}
+var _blade: Node3D                     ## What is drawn in the hand.
+var inside: Fighter                    ## Whoever has this blade in his body right now...
+var inside_seg := 0                    ## ...and where.
+var inside_time := 0.0
+
+var _aim := Vector3.UP                 ## Where the blade points (world).
+var _turning := Vector3.ZERO           ## How fast that direction is changing.
+var _angle := 0.9                      ## The same in the plane of the fight: 0 = at him, PI/2 = up.
+var _wound := Vector2.ZERO             ## Where the hand was drawn back to.
+var thrusting := false
+var _rest: Transform3D                 ## Blade against hand, for the moments nobody steers it.
+
+signal pulled_out(victim: Fighter, seg: int)
+
+
+## A thing left in somebody: goes wherever that part of him goes.
+class Stuck extends Node3D:
+	var body: RigidBody3D
+	var at: Transform3D
+	func _process(_dt: float) -> void:
+		global_transform = body.get_global_transform_interpolated() * at
 
 
 ## kit: slot -> item id (see Armoury), plus crest: Color. Replaces whatever he had on.
@@ -47,7 +67,11 @@ func strip() -> void:
 			(pair[0] as Node).get_parent().remove_child(pair[0])
 			(pair[0] as Node).queue_free()
 			rig.load_hand(pair[1], -pair[2].kg, -pair[2].spin)
-	rig.stiffen_wrists(1.0 / GRIP)
+	if bladed():
+		_thrust(false)
+		rig.stiffen_wrists(1.0 / GRIP)
+	elif not weapon.is_empty():
+		rig.load_hand(1, -weapon.kg, -weapon.spin)
 	fighter.profile.quickness = _before[0]
 	fighter.profile.wind = _before[1]
 	fighter.arms.guard_hands = ArmController.GUARD
@@ -115,13 +139,16 @@ func _embody() -> void:
 	var kg := Armoury.weight(kit)
 	fighter.profile.quickness *= 1.0 - 0.012 * kg
 	fighter.profile.wind *= 1.0 - 0.022 * kg
+	if not bladed():
+		rig.load_hand(1, weapon.kg, weapon.spin)      # A stone is a heavier fist, nothing else.
+		return
+	_slip[1] = 0.25                                   # In his hand, but not yet between them.
 	_sword_shape = CollisionShape3D.new()
 	var rod := CapsuleShape3D.new()
 	rod.radius = 0.016
 	rod.height = weapon.reach - HILT
 	_sword_shape.shape = rod
-	var way := Basis(Vector3.BACK, TILT)
-	_sword_shape.transform = Transform3D(way, way * Vector3(0, -(HILT + weapon.reach) * 0.5, 0))
+	_steer(1.0)
 	rig.bodies[Seg.HAND_R].add_child(_sword_shape)
 	# Steel and wood have weight: without it a jammed blade would wrench a hand of 400 grams.
 	rig.stiffen_wrists(GRIP)
@@ -140,9 +167,134 @@ func _embody() -> void:
 	fighter.arms.guard_elbows = ArmController.SHIELD_ELBOW if shield != "" else ArmController.SWORD_ELBOW
 
 
+## Something long enough to keep people away. A stone is not.
+func bladed() -> bool:
+	return not weapon.get("blunt", false)
+
+
+func pointed() -> bool:
+	return weapon.look in ["gladio", "ruggine", "sica", "spatha"]
+
+
+## Point first and fast: it goes in. While it is inside the engine lets it pass.
+func pierce(foe: Fighter, seg: int) -> void:
+	if inside or not pointed():
+		return
+	inside = foe
+	inside_seg = seg
+	inside_time = 0.0
+	_sword_shape.disabled = true
+
+
+## The part of him this blade is going through, -1 = none.
+func crosses(foe: Fighter) -> int:
+	var hand := fighter.rig.pos[Seg.HAND_R]
+	for seg: int in [Seg.CHEST, Seg.ABDOMEN, Seg.HEAD, Seg.NECK, Seg.PELVIS, Seg.THIGH_L, Seg.THIGH_R]:
+		var wide := 0.145 if seg <= Seg.CHEST else 0.085
+		var q := Geometry3D.get_closest_point_to_segment(foe.rig.pos[seg], hand + _aim * HILT, hand + _aim * float(weapon.reach))
+		if q.distance_to(foe.rig.pos[seg]) < wide * foe.profile.scale:
+			return seg
+	return -1
+
+
+## Already past the skin before the engine could say so (too close, or the wrist was sliding).
+func slid_in() -> bool:
+	return thrusting and inside == null and _sword_shape.disabled and pointed()
+
+
+## The dead man keeps the blade.
+func leave_in() -> void:
+	var stuck := Stuck.new()
+	stuck.top_level = true
+	stuck.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	stuck.body = inside.rig.bodies[inside_seg]
+	stuck.at = stuck.body.global_transform.affine_inverse() * _blade.global_transform
+	inside.add_child(stuck)
+	_blade.reparent(stuck, false)
+	_blade.transform = Transform3D.IDENTITY
+	strip()
+
+
+## The same object, without anybody holding it.
+static func picture(id: String) -> Node3D:
+	var g := Gear.new()
+	g.weapon = Armoury.ITEMS[id]
+	var n := Node3D.new()
+	g._paint_weapon(n)
+	g.free()
+	return n
+
+
 ## Unit vector from grip to tip.
 func blade_axis() -> Vector3:
-	return -(fighter.rig.rot[Seg.HAND_R] * Basis(Vector3.BACK, TILT)).y
+	return _aim
+
+
+## The wrist. A hand that goes straight sends the point; one that comes from above or from
+## below swings the edge through. All in the plane of the fight, where the finger draws.
+func _steer(dt: float) -> void:
+	var f := fighter.facing_basis()
+	var hand := fighter.rig.pos[Seg.HAND_R]
+	var before := _aim
+	var foe := fighter.opponent
+	var off := fighter.arms.offset[1]
+	var active := fighter.arms.effort[1] > 0.3
+	var goal := 1.0                                      # At rest: point up, a little forward.
+	var speed := 9.0
+	if active:
+		if off.x < 0.12:
+			_wound = off if off.x < _wound.x or absf(off.y) > absf(_wound.y) else _wound
+		var straight := absf(_wound.y) < 0.13
+		var u := smoothstep(-0.16, 0.44, off.x)
+		speed = 30.0
+		if not straight:
+			goal = lerpf(2.1, -0.55, u) if _wound.y > 0.0 else lerpf(-1.5, 1.2, u)
+		elif foe:
+			var at := foe.rig.pos[Seg.HEAD if off.y > 0.13 else (Seg.ABDOMEN if off.y < -0.08 else Seg.CHEST)] - hand
+			goal = clampf(atan2(at.y, maxf(at.dot(f.x), 0.35)), -0.7, 0.6)
+			speed = 18.0
+		_thrust(straight and off.x > -0.12)
+	else:
+		_wound = Vector2(9.0, 0.0)
+		_thrust(false)
+		if fighter.intent.guard:
+			goal = 1.45
+	_angle = move_toward(_angle, goal, speed * dt)
+	var aside := 0.0
+	if foe:
+		aside = clampf((foe.rig.pos[Seg.CHEST] - hand).dot(f.z) / float(weapon.reach), -0.45, 0.45) * clampf(cos(_angle), 0.0, 1.0)
+	_aim = (f * Vector3(cos(_angle), sin(_angle), aside)).normalized()
+	_turning = (_aim - before) / dt if dt < 0.5 else Vector3.ZERO
+	var turned := Transform3D(_blade_basis(f), hand)
+	_rest = Transform3D(fighter.rig.rot[Seg.HAND_R], hand).affine_inverse() * turned
+	_sword_shape.transform = _rest * Transform3D(Basis.IDENTITY, Vector3(0, -(HILT + float(weapon.reach)) * 0.5, 0))
+
+
+## The handle is up, the edge looks where the swing goes.
+func _blade_basis(f: Basis) -> Basis:
+	var y := -_aim
+	var z := (-f.z - y * y.dot(-f.z)).normalized()
+	return Basis(y.cross(z), y, z)
+
+
+## Speed the wrist adds to a point of the blade.
+func sweep(point: Vector3) -> Vector3:
+	return _turning * clampf((point - fighter.rig.pos[Seg.HAND_R]).dot(_aim), 0.0, float(weapon.reach))
+
+
+## A bare arm does not stop a point: it slides past and finds what is behind.
+func _thrust(on: bool) -> void:
+	if on == thrusting or fighter.opponent == null:
+		return
+	thrusting = on
+	var foe := fighter.opponent
+	for seg in range(Seg.UPPER_ARM_L, Seg.HAND_R + 1):
+		if seg == Seg.HAND_R and foe.bladed():
+			continue
+		if on:
+			fighter.rig.bodies[Seg.HAND_R].add_collision_exception_with(foe.rig.bodies[seg])
+		else:
+			fighter.rig.bodies[Seg.HAND_R].remove_collision_exception_with(foe.rig.bodies[seg])
 
 
 ## 0 at the hilt, 1 at the tip.
@@ -151,7 +303,7 @@ func along_blade(point: Vector3) -> float:
 
 
 func has_sword() -> bool:
-	return not fighter.rig.severed[1]
+	return bladed() and not fighter.rig.severed[1]
 
 
 func has_shield() -> bool:
@@ -160,6 +312,15 @@ func has_shield() -> bool:
 
 ## The shield stays upright whatever the forearm does: a strap and a grip hold it.
 func _physics_process(dt: float) -> void:
+	if inside:
+		inside_time += dt
+		if not is_instance_valid(inside):
+			inside = null
+		elif inside_time > 0.14 and crosses(inside) < 0:
+			var foe := inside
+			inside = null
+			_slip[1] = 0.12
+			pulled_out.emit(foe, inside_seg)
 	for side in 2:
 		var shape := _shield_shape if side == 0 else _sword_shape
 		if shape == null or fighter.rig.severed[side]:
@@ -168,9 +329,16 @@ func _physics_process(dt: float) -> void:
 		var hand := Seg.HAND_L + side * 3
 		if fighter.rig.joint_position(hand).distance_to(fighter.rig.joint_position_from_parent(hand)) > 0.035:
 			_slip[side] = 0.10
+		if side == 1 and inside:
+			_slip[1] = maxf(_slip[1], 0.06)
 		_slip[side] -= dt
 		if shape.disabled != (_slip[side] > 0.0):
 			shape.disabled = _slip[side] > 0.0
+	if has_sword() and fighter.state < Fighter.State.FALLING:
+		_steer(dt)
+	elif bladed():
+		_turning = Vector3.ZERO
+		_aim = -(fighter.rig.rot[Seg.HAND_R] * _rest.basis).y
 	if _shield_shape and has_shield():
 		var hand := fighter.rig.bodies[Seg.HAND_L].global_transform
 		_shield_shape.transform = hand.affine_inverse() * _shield_at(hand.origin)
@@ -191,7 +359,7 @@ func _metal(kind: String) -> StandardMaterial3D:
 		"bronzo": m = ColosseumArena._bronze()
 		"oro": m = _shiny(Color("d9a93c"), 0.24, 0.85)
 		"ferro": m = _shiny(Color("5d636b"), 0.42, 0.75)
-		"acciaio": m = _shiny(Color("c9ced4"), 0.22, 0.85)
+		"acciaio": m = _shiny(Color("dfe5ec"), 0.45, 0.10)
 		"ruggine": m = _shiny(Color("8a6a52"), 0.70, 0.35)
 		"legno": m = MeshKit.matte(Color("9a6c3c"))
 		_: m = MeshKit.matte(Color("5a3521"))
@@ -221,8 +389,9 @@ func _dress() -> void:
 	_draw_cuirass(kit.get("corazza", ""))
 	# Belt: rope for a man with nothing, bronze for the others.
 	var rich := kit.has("elmo") or kit.has("corazza") or kit.has("gambe")
-	MeshKit.add(_piece(Seg.PELVIS), MeshKit.loft([[0.02, 0.135, 0.185], [0.11 if rich else 0.055, 0.130, 0.176]], 2.6, 20), bronze if rich else leather, Vector3.ZERO)
-	if rich:
+	if kit.size() > 1:
+		MeshKit.add(_piece(Seg.PELVIS), MeshKit.loft([[0.02, 0.135, 0.185], [0.11 if rich else 0.055, 0.130, 0.176]], 2.6, 20), bronze if rich else leather, Vector3.ZERO)
+	if rich and kit.size() > 1:
 		for i in 5:
 			_box(_piece(Seg.PELVIS), Vector3(0.012, 0.17, 0.045), Vector3(0.135 - absf(i - 2) * 0.012, -0.075, (i - 2) * 0.055), leather)
 	_draw_shield(kit.get("scudo", ""), paint)
@@ -230,15 +399,32 @@ func _dress() -> void:
 
 
 func _draw_weapon() -> void:
-	var hand := _piece(Seg.HAND_R)
-	var blade := Node3D.new()
-	hand.add_child(blade)
-	blade.basis = Basis(Vector3.BACK, TILT)
+	_blade = Node3D.new()
+	_piece(Seg.HAND_R).add_child(_blade)
+	_paint_weapon(_blade)
+
+
+func _paint_weapon(blade: Node3D) -> void:
 	var leather := _metal("cuoio")
 	var bronze := _metal("bronzo")
 	var reach: float = weapon.reach
 	var look: String = weapon.look
 	var steel := _metal({"legno": "legno", "ruggine": "ruggine"}.get(look, "acciaio"))
+	if look == "sasso":
+		var stone := MeshKit.matte(Color("8b8378"))
+		for lump: Array in [[Vector3(0.018, -0.030, 0.0), Vector3(0.058, 0.050, 0.052), 12.0], [Vector3(0.030, -0.052, 0.014), Vector3(0.040, 0.036, 0.036), -30.0], [Vector3(0.006, -0.046, -0.020), Vector3(0.044, 0.034, 0.030), 48.0]]:
+			MeshKit.add(blade, MeshKit.blob(lump[1].x, lump[1].y, lump[1].z, 7, 5), stone, lump[0], Vector3(lump[2], lump[2] * 1.7, lump[2] * 0.6))
+		return
+	if look == "mazza":
+		MeshKit.add(blade, MeshKit.cylinder(0.018, 0.022, 0.30, 9), _metal("legno"), Vector3(0, -0.10, 0))
+		MeshKit.add(blade, MeshKit.cylinder(0.024, 0.052, reach - 0.24, 10), _metal("legno"), Vector3(0, -0.24 - (reach - 0.24) * 0.5, 0))
+		MeshKit.add(blade, MeshKit.blob(0.052, 0.026, 0.052, 10, 6), _metal("legno"), Vector3(0, -reach, 0))
+		for i in 15:
+			var a := i * 2.4
+			var out := Vector3(cos(a), 0, sin(a))
+			var nail := MeshKit.add(blade, MeshKit.cylinder(0.0055, 0.001, 0.036, 5), _metal("ferro"), out * 0.056 + Vector3(0, -reach + 0.03 + i * 0.0135, 0))
+			nail.basis = Basis(Quaternion(Vector3.DOWN, -out))
+		return
 	if look == "ascia":
 		MeshKit.add(blade, MeshKit.cylinder(0.015, 0.018, reach + 0.12, 8), _metal("legno"), Vector3(0, -(reach - 0.12) * 0.5, 0))
 		var head := MeshKit.add(blade, MeshKit.cylinder(0.105, 0.105, 0.016, 20), _metal("ferro"), Vector3(0.055, -reach + 0.085, 0), Vector3(90, 0, 0))
@@ -259,10 +445,10 @@ func _draw_weapon() -> void:
 		var wide := 0.052 if look != "spatha" else 0.046
 		var long := reach - from - 0.09
 		_box(blade, Vector3(wide, long, 0.010), Vector3(0, -from - long * 0.5, 0), steel)
-		_box(blade, Vector3(wide * 0.34, long, 0.014), Vector3(0, -from - long * 0.5, 0), steel)
+		_box(blade, Vector3(wide * 0.30, long, 0.014), Vector3(0, -from - long * 0.5, 0), _metal("ferro"))
 		var tip := MeshKit.add(blade, MeshKit.cylinder(wide * 0.5, 0.001, 0.09, 4), steel, Vector3(0, -reach + 0.045, 0))
 		tip.scale = Vector3(1.0, 1, 0.28)
-	_box(blade, Vector3(0.105, 0.030, 0.045), Vector3(0, -0.095, 0), _metal("legno") if look == "legno" else bronze)
+	_box(blade, Vector3(0.115, 0.030, 0.050), Vector3(0, -0.078, 0), _metal("legno") if look == "legno" else bronze)
 	MeshKit.add(blade, MeshKit.cylinder(0.016, 0.016, 0.13, 8), leather, Vector3(0, -0.02, 0))
 	MeshKit.add(blade, MeshKit.blob(0.028, 0.028, 0.028, 10, 6), _metal("legno") if look == "legno" else bronze, Vector3(0, 0.065, 0))
 
@@ -380,6 +566,9 @@ func _process(_dt: float) -> void:
 	var spin := fighter.visual.transform if fighter.visual and fighter.visual.turn != 0.0 else Transform3D.IDENTITY
 	for p in _pieces:
 		(p[0] as Node3D).global_transform = spin * fighter.rig.bodies[p[1]].get_global_transform_interpolated()
+	if bladed() and _blade and is_instance_valid(_blade) and is_ancestor_of(_blade):
+		var hand := fighter.rig.bodies[Seg.HAND_R].get_global_transform_interpolated()
+		_blade.global_transform = spin * hand * _rest
 	if _shield:
 		var hand := fighter.rig.bodies[Seg.HAND_L].get_global_transform_interpolated()
 		if has_shield():

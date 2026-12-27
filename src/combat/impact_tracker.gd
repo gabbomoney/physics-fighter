@@ -35,6 +35,13 @@ func _physics_process(dt: float) -> void:
 		for first: int in [BodyProfile.Seg.UPPER_ARM_L, BodyProfile.Seg.UPPER_ARM_R]:
 			if not f.rig.severed[0 if first == BodyProfile.Seg.UPPER_ARM_L else 1]:
 				_scan_arm(f, first, dt)
+		if f.gear and f.gear.slid_in() and f.opponent and f.state < Fighter.State.FALLING:
+			var seg := f.gear.crosses(f.opponent)
+			var key := f.team * 4096 + BodyProfile.Seg.HAND_R * 64 + maxi(seg, 0) + 32768
+			if seg >= 0:
+				if not _last_seen.has(key):
+					_active[key] = _open(f, f.opponent, BodyProfile.Seg.HAND_R, seg, f.opponent.rig.pos[seg] - f.gear.blade_axis() * 0.13, f.gear.blade_axis(), 1, 0)
+				_last_seen[key] = _time
 		for side in 2:
 			if f.legs.effort[side] > 0.3:
 				_scan_arm(f, BodyProfile.Seg.THIGH_L + side * 3, dt)
@@ -127,6 +134,8 @@ static func _speed(f: Fighter, seg: int) -> float:
 
 func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, normal: Vector3, mine := 0, theirs := 0) -> HitEvent:
 	var relative := f.rig.velocity_at(seg, point, true) - foe.rig.velocity_at(target, point, true)
+	if f.gear != null and f.gear.bladed() and seg == BodyProfile.Seg.HAND_R and mine > 0:
+		relative += f.gear.sweep(point)
 	var approach := relative.dot(normal)
 	if approach < MIN_SPEED:
 		return null
@@ -141,14 +150,24 @@ func _open(f: Fighter, foe: Fighter, seg: int, target: int, point: Vector3, norm
 	hit.slip_speed = (relative - normal * approach).length()
 	hit.blocked = target >= BodyProfile.Seg.UPPER_ARM_L and target <= BodyProfile.Seg.HAND_R
 	hit.cut = relative
-	hit.blade = f.gear != null and seg == BodyProfile.Seg.HAND_R and mine > 0
-	if foe.gear != null and theirs > 0:
+	hit.blade = f.gear != null and f.gear.bladed() and seg == BodyProfile.Seg.HAND_R and mine > 0
+	if foe.gear != null and foe.gear.bladed() and theirs > 0:
 		hit.shield = target == BodyProfile.Seg.HAND_L
 		hit.clash = target == BodyProfile.Seg.HAND_R
 	if hit.blade:
 		hit.blocked = hit.shield or hit.clash      # Bare arms do not stop an edge.
+		if not hit.blocked and f.gear.pointed() and (target < BodyProfile.Seg.UPPER_ARM_L or target == BodyProfile.Seg.THIGH_L or target == BodyProfile.Seg.THIGH_R):
+			var axis := f.gear.blade_axis()
+			var along := relative.dot(axis)
+			if along > 2.8 and along > (relative - axis * along).length() * (0.45 if f.gear.thrusting else 0.85) and f.gear.along_blade(point) > 0.5:
+				hit.stab = true
+				f.gear.pierce(foe, target)
 	var limb := RagdollRig.limb_of(seg)
 	var controller: RefCounted = f.arms if limb < 2 else f.legs
+	if hit.stab:
+		last_hit = hit
+		hit_started.emit(hit)
+		return hit                                 # Nothing stops the arm behind it.
 	controller.on_contact(limb % 2,
 		hit.shield or hit.clash or hit.blocked and foe.arms.is_guarding(0 if target <= BodyProfile.Seg.HAND_L else 1))
 	last_hit = hit

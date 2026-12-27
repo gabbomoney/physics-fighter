@@ -10,6 +10,8 @@ const FLOOR_Y := 0.006
 
 ## 0 off, 1 reduced, 2 full.
 var level := 2
+## The arena: skin splits at the first good blow and nobody wipes the sand.
+var savage := false
 
 var _drops_pos := PackedVector3Array()
 var _drops_vel := PackedVector3Array()
@@ -109,6 +111,13 @@ func clear() -> void:
 			f.visual.clean()
 
 
+## The next man comes in. The sand stays as it is, and so does the blood on the winner.
+func next_man() -> void:
+	_wounds[1] = []
+	_stumps.clear()
+	_runs.clear()
+
+
 # --- Events ---------------------------------------------------------------------------
 
 ## power 0..1. cut 0..2 = how easily the striking hand opens the skin.
@@ -122,22 +131,72 @@ func on_hit(hit: HitEvent, power: float, victim: int, damage_taken: float, cut: 
 	var uv := BodyMesh.atlas_uv(hit.defender.rig, hit.target, hit.point)
 	if not hit.blocked:
 		_bruise(v, uv, 9.0 + 16.0 * power, 0.16 + 0.34 * power)
-	if not head:
-		return
 	var open := damage_taken / 100.0
-	var amount := (power * 0.55 + open * 1.25) * cut
-	if amount < 0.30:
+	if not head:
+		if savage and not hit.blocked and (power > 0.45 or open > 0.4):
+			# Split knuckles leave their mark, and hard ribs shots bring it up to the mouth.
+			for i in 2 + int(power * 5.0):
+				_blood(v, uv + _scatter(0.016), 0 if i % 3 else 1, _rng.randf_range(0.6, 1.0))
+			if hit.target in [Seg.CHEST, Seg.ABDOMEN] and power > 0.6 and open > 0.3:
+				_cough(hit.defender, victim, 10 + int(power * 16.0))
+		return
+	var amount := (power * 0.55 + open * 1.25) * cut * (1.55 if savage else 1.0)
+	if amount < (0.16 if savage else 0.30):
 		return
 	# Thrown the way the fist travelled, fanning out.
 	var push: Vector3 = hit.normal * lerpf(1.2, 4.2, power) + hit.defender.rig.vel[Seg.HEAD] * 0.5
-	spray(hit.point, push, int(lerpf(4.0, 30.0, clampf(amount - 0.3, 0.0, 1.0)) * (1.0 if level == 2 else 0.4)), victim)
+	spray(hit.point, push, int(lerpf(4.0, 30.0, clampf(amount - 0.3, 0.0, 1.0)) * (1.0 if level == 2 else 0.4) * (2.4 if savage else 1.0)), victim)
+	if savage and power > 0.55:
+		_cough(hit.defender, victim, int(14.0 + 34.0 * power))
 	_splash(v, uv, amount)
 	# What was on the face ends up on the glove, and a little on the attacker.
 	var glove := BodyMesh.atlas_uv(hit.attacker.rig, hit.striker, hit.attacker.rig.pos[hit.striker])
-	_blood(hit.attacker.visual, glove + _scatter(0.02), 2 + int(amount * 1.6), 0.55 + 0.3 * amount)
+	for i in 2 + int(amount * 2.0):
+		_blood(hit.attacker.visual, glove + Vector2(_rng.randfn(0, 0.016), _rng.randfn(-0.022, 0.020)), _rng.randi() % 3, _rng.randf_range(0.5, 1.0))
 	var stage := (1 if open > 0.24 else 0) + (1 if open > 0.48 else 0) + (1 if open > 0.70 else 0)
+	if savage:
+		stage = clampi(int(open * 7.0) + int(power > 0.5), 0, 6)
 	while (_wounds[victim] as Array).size() < stage:
 		_open_wound(victim)
+
+
+## Out of the mouth, forward, in a burst.
+func _cough(f: Fighter, who: int, count: int) -> void:
+	var way := f.rig.rot[Seg.HEAD].x
+	var mouth := f.rig.pos[Seg.HEAD] + f.rig.rot[Seg.HEAD] * (Vector3(0.092, 1.650, 0.0) * f.profile.scale - f.rig.segments[Seg.HEAD].center)
+	spray(mouth, way * _rng.randf_range(0.8, 1.6) + f.rig.vel[Seg.HEAD] * 0.7 + Vector3.UP * 0.3, count if level == 2 else count / 3, who)
+	for i in 3:
+		_stream(f.visual, BodyMesh.bind_to_uv(Seg.HEAD, Vector3(0.09, 1.648, _rng.randf_range(-0.012, 0.012))), _rng.randf_range(0.03, 0.06), 0)
+		_stream(f.visual, _torso_uv(0.5 + _rng.randfn(0, 0.05), 0.93), _rng.randf_range(0.05, 0.18), 0)
+
+
+## The point goes in here and comes out on the other side.
+func impale(hit: HitEvent, victim: int, quality: float) -> void:
+	var f := hit.defender
+	if level == 0 or f.visual == null:
+		return
+	var axis := hit.cut.normalized()
+	var share := 1.0 if level == 2 else 0.35
+	var back := f.rig.pos[hit.target] + axis * (0.16 if hit.target < Seg.NECK else 0.09) * f.profile.scale
+	spray(back, axis * 3.2 + Vector3.UP * 0.5, int(60.0 * share), victim)
+	spray(hit.point, -axis * 1.6 + Vector3.UP * 0.8, int(45.0 * share), victim)
+	for at: Vector3 in [hit.point, back]:
+		var uv := BodyMesh.atlas_uv(f.rig, hit.target, at)
+		for i in 5:
+			_blood(f.visual, uv + _scatter(0.008), 2, 1.0)
+		for i in int(12.0 * share):
+			_stream(f.visual, uv + _scatter(0.012), _rng.randf_range(0.06, 0.12 + 0.18 * quality), 0 if i % 4 else 1)
+	_cough(f, victim, int(40.0 * share))
+
+
+## Around a blade that is still in there.
+func well(who: int, seg: int, hand: Vector3, dt: float) -> void:
+	if level == 0 or _rng.randf() > dt * (26.0 if level == 2 else 9.0):
+		return
+	var f := _fighters[who]
+	var at := f.rig.pos[seg].move_toward(hand, 0.13 * f.profile.scale)
+	spray(at, (hand - at).normalized() * 0.7 + Vector3.DOWN * 0.2, 5, -1)
+	_stream(f.visual, BodyMesh.atlas_uv(f.rig, seg, at) + _scatter(0.006), _rng.randf_range(0.05, 0.22), 0)
 
 
 ## The edge opened the skin: a gash that runs, and what the blade carries away.
@@ -180,9 +239,10 @@ func drip(who: int, seg: int, amount: float) -> void:
 ## Nose, then a brow, then the mouth.
 func _open_wound(victim: int) -> void:
 	var side := 1.0 if _rng.randf() < 0.5 else -1.0
-	var spots: Array[Vector3] = [Vector3(0.092, 1.684, 0.006 * side), Vector3(0.080, 1.750, 0.034 * side), Vector3(0.090, 1.650, 0.012 * side)]
+	var spots: Array[Vector3] = [Vector3(0.092, 1.684, 0.006 * side), Vector3(0.080, 1.750, 0.034 * side), Vector3(0.090, 1.650, 0.012 * side),
+		Vector3(0.070, 1.700, -0.045 * side), Vector3(0.082, 1.772, -0.022 * side), Vector3(0.010, 1.700, 0.074 * side)]
 	var i := (_wounds[victim] as Array).size()
-	_wounds[victim].append({at = spots[i], flow = [1.0, 0.8, 0.9][i], next = 0.0, run = 0.0})
+	_wounds[victim].append({at = spots[i], flow = [1.0, 0.8, 0.9, 0.8, 1.1, 0.6][i] * (1.8 if savage else 1.0), next = 0.0, run = 0.0})
 	_blood(_fighters[victim].visual, BodyMesh.bind_to_uv(Seg.HEAD, spots[i]), 1, 1.0)
 
 
@@ -284,7 +344,7 @@ func spray(at: Vector3, push: Vector3, count: int, owner_id := -1) -> void:
 		var wild := Vector3(_rng.randfn(), _rng.randfn(0.35, 0.8), _rng.randfn())
 		_drops_pos.append(at + wild * 0.012)
 		_drops_vel.append(push * _rng.randf_range(0.25, 1.25) + wild * push.length() * 0.30)
-		_drops_size.append(pow(_rng.randf(), 2.2) * 0.0060 + 0.0018)
+		_drops_size.append((pow(_rng.randf(), 2.2) * 0.0060 + 0.0018) * (1.3 if savage else 1.0))
 		_drops_owner.append(owner_id)
 
 
@@ -380,6 +440,13 @@ func _bleed(dt: float) -> void:
 				w.run = _rng.randf_range(1.2, 3.5) / w.flow
 				_runs.append({who = who, uv = BodyMesh.bind_to_uv(Seg.HEAD, w.at), seg = 0, speed = _rng.randf_range(0.05, 0.13),
 					life = _rng.randf_range(1.0, 2.6), strength = _rng.randf_range(0.7, 1.0), wander = _rng.randf() * TAU})
+		if savage and _wounds[who].size() > 2 and f.state < Fighter.State.FALLING and _rng.randf() < dt * 0.35 * _wounds[who].size():
+			# He is leaking where he stands.
+			var by := f.rig.com
+			_add_stain(Vector3(by.x + _rng.randfn(0, 0.16), 0, by.z + _rng.randfn(0.06, 0.12)), 0.03, 0.03, _rng.randf() * TAU, _rng.randi() % 2, _rng.randf_range(0.07, 0.16))
+		if savage and f.state == Fighter.State.DOWN and f.knocked_out and _rng.randf() < dt * 2.0:
+			var chest := f.rig.pos[Seg.CHEST]
+			_add_stain(Vector3(chest.x + _rng.randfn(0, 0.12), 0, chest.z + _rng.randfn(0, 0.10)), 0.08, 0.08, _rng.randf() * TAU, 0, _rng.randf_range(0.30, 0.62))
 		# A fighter on the floor leaves a pool under the head.
 		if f.state == Fighter.State.DOWN and _wounds[who].size() > 0 and f.rig.pos[Seg.HEAD].y < 0.35:
 			if _rng.randf() < dt * 1.4:

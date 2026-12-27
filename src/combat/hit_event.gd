@@ -23,3 +23,4 @@ var age := 0.0
 
 func effective_mass() -> float:
 	return impulse / approach_speed if approach_speed > 0.1 else 0.0
+var stab := false                      ## Point first: the blade went in.

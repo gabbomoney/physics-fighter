@@ -16,6 +16,8 @@ const ITEMS := {
 	"sica": {slot = "arma", name = "Sica ricurva", text = "Corta e leggera: ferite profonde, poca forza sulle armature.", reach = 0.60, kg = 0.6, spin = 0.013, edge = 1.18, crush = 0.6, cuts = true, look = "sica"},
 	"ascia": {slot = "arma", name = "Ascia", text = "Spacca le armature. Lenta, conta solo la testa.", reach = 0.64, kg = 1.6, spin = 0.042, edge = 1.20, crush = 1.9, cuts = true, look = "ascia"},
 	"spatha": {slot = "arma", name = "Spatha", text = "La lama lunga: arrivi prima tu, ma pesa.", reach = 0.86, kg = 1.2, spin = 0.036, edge = 1.06, crush = 1.05, cuts = true, look = "spatha"},
+	"sasso": {slot = "arma", name = "Sasso", text = "Sta in un pugno. Basta.", reach = 0.10, kg = 0.9, spin = 0.004, edge = 0.0, crush = 0.0, cuts = false, look = "sasso", blunt = true},
+	"mazza": {slot = "arma", name = "Mazza chiodata", text = "Non taglia: sfonda.", reach = 0.58, kg = 1.7, spin = 0.040, edge = 1.05, crush = 1.6, cuts = false, look = "mazza"},
 	"parma": {slot = "scudo", name = "Parma", text = "Piccolo e svelto: devi metterlo tu davanti alla lama.", radius = 0.21, kg = 0.8, spin = 0.012},
 	"clipeo": {slot = "scudo", name = "Clipeo", text = "Rotondo, copre il petto.", radius = 0.30, kg = 1.4, spin = 0.030},
 	"scutum": {slot = "scudo", name = "Scutum", text = "Un muro: copre quasi tutto e stanca il braccio.", radius = 0.36, kg = 2.4, spin = 0.055},

@@ -11,6 +11,7 @@ signal knocked_down(who: int)
 signal knocked_out(who: int)
 signal counted(who: int)               ## Out of energy, but he may beat the count.
 signal combo_changed(who: int, count: int)
+signal stoned(attacker: int, hit: HitEvent)   ## Hit with what he had in his hand.
 signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
 const Seg := BodyProfile.Seg
@@ -29,6 +30,7 @@ const STRIKE_FLIGHT := 0.16       ## After this long a thrown punch has either l
 var match_node: Match
 var blades: BladeRules            ## Set in the Colosseum only.
 var active := false
+var mortal := false               ## Nobody counts: whoever goes down stays down.
 var health: Array[float] = [100.0, 100.0]
 var stamina: Array[float] = [1.0, 1.0]
 var combo: Array[int] = [0, 0]
@@ -307,6 +309,9 @@ func _on_hit(hit: HitEvent) -> void:
 		amount *= 1.0 + 1.6 * _dip[arm]    # Under the chin.
 	amount *= softness[victim].get(_part(hit.target, _dip[arm]), 1.0)
 	amount *= toll * damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
+	var stone := hit.attacker.gear != null and not hit.attacker.gear.bladed() and hit.striker == Seg.HAND_R
+	if stone:
+		amount *= 1.9
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
 		# A high guard covers the head. The belly is the way around it.
 		amount *= 0.40 if hit.target in [Seg.HEAD, Seg.NECK] else 0.90
@@ -326,7 +331,7 @@ func _on_hit(hit: HitEvent) -> void:
 	_repeats[attacker] = repeats
 	if amount > 1.3 * toll:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
-	amount = minf(amount, 24.0 * lerpf(toll, 1.0, 0.15))
+	amount = minf(amount, (36.0 if stone else 24.0) * lerpf(toll, 1.0, 0.15))
 	blows[attacker][Temper.habit(limb, _dip[arm], _weight[arm], hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS])] += amount
 	hit.weight = _weight[arm]
 	_loaded[arm] = false
@@ -349,7 +354,10 @@ func _on_hit(hit: HitEvent) -> void:
 	round_damage[attacker] += amount
 	dealt[attacker] += amount
 	if hit.target < Seg.THIGH_L:
-		drew_blood.emit(hit, victim, clampf(amount / (8.0 * toll), 0.0, 1.0), 0.7 if kick else _hands(attacker)[2])
+		drew_blood.emit(hit, victim, clampf(amount / (8.0 * toll), 0.0, 1.0), 0.7 if kick else (_hands(attacker)[2] * (2.2 if stone else 1.0)))
+	if stone:
+		hit.defender.receive_shock(hit.target, 9.0)
+		stoned.emit(attacker, hit)
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
 		var head := hit.target in [Seg.HEAD, Seg.NECK]
@@ -357,7 +365,7 @@ func _on_hit(hit: HitEvent) -> void:
 		downs[victim] += 1
 		falls[victim] += 1
 		round_downs[victim] += 1
-		if can_rise(victim):
+		if can_rise(victim) and not mortal:
 			active = false
 			counted.emit(victim)
 		else:

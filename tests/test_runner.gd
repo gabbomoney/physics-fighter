@@ -809,6 +809,14 @@ func ladder(specs := [[0, 2]]) -> void:
 		g.match_node.brain._rng.seed = 100
 		g.demo._rng.seed = 200
 		g.demo.level = 6             # A decent human.
+		# Against a beginner, somebody who plays the way people do: two computers of nearly
+		# the same level would only toss a coin.
+		var bot: HumanBot = null
+		if spec == [0, 2]:
+			bot = HumanBot.new()
+			bot.rules = g.rules
+			bot.good = 0.7
+			bot.rng.seed = 200
 		var ticks_played := 0
 		for t in 60000:
 			await get_tree().physics_frame
@@ -817,8 +825,11 @@ func ladder(specs := [[0, 2]]) -> void:
 			var on := not g._busy
 			ticks_played += 1 if on else 0
 			g.match_node.router.enabled = false
-			g.demo.fighter = g.match_node.player if on else null
+			g.demo.fighter = g.match_node.player if on and bot == null else null
 			g.demo.mode = OpponentBrain.Mode.SKILLED
+			if bot and on:
+				bot.f = g.match_node.player
+				bot.step(1.0 / Engine.physics_ticks_per_second)
 		var label: String = GameFlow.FORMATS[spec[0]].name
 		check("%s, level %d finishes" % [label, spec[1]], g.page == GameFlow.Page.RESULT)
 		print("  %s level %d: %s in round %d after %d s, health %.0f-%.0f, score %d-%d, landed %d-%d, stains %d" % [label, spec[1],
@@ -839,8 +850,8 @@ func ladder(specs := [[0, 2]]) -> void:
 			check("a merciless man cannot, not like this", margin[0] < 0.0, str(margin))
 
 
-## Whole fights in the Colosseum, computer against computer: edges cut, shields stop
-## them, armour comes off before limbs do, and somebody always wins.
+## Survival in the Colosseum, computer against computer: bare hands, things from the sky,
+## no armour, bodies of every size, and somebody always dies.
 func gladiators_more() -> void:
 	await gladiators(4)
 
@@ -850,79 +861,75 @@ func gladiators(first := 0) -> void:
 	await get_tree().process_frame
 	a = null
 	b = null
-	var parries := [0, 0]
-	var plates := 0
-	var cuts := 0
-	var limbs := 0
-	var longest := 0
-	var early := 0
+	var total := {thrown = 0, taken = 0, broken = 0, stone = 0, cut = 0, inside = 0, limb = 0}
 	for round_no in range(first, first + 4):
 		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
 		g.persist = false
 		add_child(g)
 		g.gore = 2
 		g.blood.level = 2
-		# From the pit to the last man, with what the hero owns by then.
-		g.story.step = [0, 3, 6, 11, 2, 5, 8, 9][round_no]
-		g.arena_foe = g.story.step
-		for k in g.story.step:
-			g.story.stats[Story.GROWS[k % 4]] += 1
-			for id: String in Gladiators.CHAPTERS[k].reward:
-				g.story.owned.append(id)
-				g.story.worn[Armoury.ITEMS[id].slot] = id
-		var count := {parry = 0, plate = 0, cut = 0, limb = 0, first = -1}
-		g.blades.parried.connect(func(_h: HitEvent, by_shield: bool) -> void: parries[0 if by_shield else 1] += 1; count.parry += 1)
-		g.blades.armour_struck.connect(func(_h: HitEvent, broke: bool) -> void: count.plate += int(broke))
-		g.blades.opened.connect(func(_h: HitEvent, _v: int, _q: float) -> void: count.cut += 1)
-		g.blades.severed.connect(func(_v: int, _s: int, _h: HitEvent) -> void:
-			count.limb += 1
-			print("    limb: health %.0f after %d cuts, depth %s" % [g.rules.health[_v], count.cut, g.blades.depth[_v]])
-			if count.cut < 3:
-				count.first = count.cut)
+		# From the first man to the giants, with what the hero has by then.
+		var depth: int = [0, 4, 7, 14, 2, 9, 12, 19][round_no]
+		g.story.best = depth
+		g.story.run = {depth = depth, health = 100.0, gifts = [], seed = 11 + round_no * 5, owed = false}
+		for k in depth:
+			g.story.stats[Story.GROWS[k % 4]] = mini(g.story.stats[Story.GROWS[k % 4]] + 1, 10)
+			g.story.run.gifts.append(["pugni", "pelle", "gambe", "polmoni"][k % 4])
+		g.drops.thrown.connect(func(_s: String) -> void: total.thrown += 1)
+		g.drops.taken.connect(func(_w: int, _id: String) -> void: total.taken += 1)
+		g.drops.broken.connect(func(_w: int, _id: String) -> void: total.broken += 1)
+		g.rules.stoned.connect(func(_w: int, _h: HitEvent) -> void: total.stone += 1)
+		g.blades.opened.connect(func(_h: HitEvent, _v: int, _q: float) -> void: total.cut += 1)
+		g.blades.impaled.connect(func(_h: HitEvent, _v: int, _q: float) -> void: total.inside += 1)
+		g.blades.severed.connect(func(_v: int, _s: int, _h: HitEvent) -> void: total.limb += 1)
 		g.colosseum_fight()
+		g.drops._rng.seed = 7 + round_no
 		g.match_node.brain._rng.seed = 40 + round_no
 		g.demo._rng.seed = 90 + round_no
-		g.demo.level = 6
+		g.demo.level = 6 + depth
+		var foe := g.arena_foe
 		var played := 0
 		var spread := 0.0
-		var where := ""
 		var wide := 0
-		for t in 40000:
+		var where := ""
+		var plated := false
+		while g.page != GameFlow.Page.RESULT and played < Engine.physics_ticks_per_second * 220:
 			await get_tree().physics_frame
-			if g.page == GameFlow.Page.RESULT:
+			if g.page != GameFlow.Page.FIGHT:
 				break
 			var on := not g._busy
 			played += int(on)
 			g.match_node.router.enabled = false
 			g.demo.fighter = g.match_node.player if on else null
 			g.demo.mode = OpponentBrain.Mode.SKILLED
+			g.demo.fists = true
+			g.demo.greed = 0.7
+			g.demo.tempt(g.drops.prize())
+			if on and played == Engine.physics_ticks_per_second * 4:
+				g.drops.throw(["sasso", "gladio", "mazza", "sica"][round_no % 4])
 			for f: Fighter in [g.match_node.player, g.match_node.opponent]:
+				plated = plated or f.gear != null and f.gear.kit.size() > 1
 				for s in range(1, Seg.COUNT):
 					if not f.rig.is_lost(s):
 						var gap := f.rig.joint_position(s).distance_to(f.rig.joint_position_from_parent(s))
 						if gap > spread:
 							spread = gap
-							where = "%s of %d at %d (state %d, lost %s)" % [Seg.keys()[s], f.team, played, f.state, f.rig.severed]
+							where = "%s of %d at %d (state %d)" % [Seg.keys()[s], f.team, played, f.state]
 						wide += int(gap > 0.05)
-		var seconds := played / Engine.physics_ticks_per_second
-		print("  %s: %s after %d s, health %.0f-%.0f, parried %d, plates off %d, cuts %d, limbs %d, joints %.0f mm, thrown %d-%d" % [Gladiators.CHAPTERS[g.arena_foe].name,
-			"won" if g.result_won else "lost", seconds, g.rules.health[0], g.rules.health[1], count.parry, count.plate, count.cut, count.limb, spread * 1000.0, g.rules.thrown[0], g.rules.thrown[1]])
+		print("  %d %s, %s: %s after %d s, health %.0f-%.0f, joints %.0f mm, landed %d-%d, %s" % [depth + 1, foe.name, foe.title, "won" if g.result_won else "lost",
+			played / Engine.physics_ticks_per_second, g.rules.health[0], g.rules.health[1], spread * 1000.0, g.rules.landed[0], g.rules.landed[1], total])
 		check("fight %d finishes" % round_no, g.page == GameFlow.Page.RESULT)
 		check("fight %d: bodies hold together" % round_no, spread < 0.10, "%.0f mm %s, %d ticks over 5 cm" % [spread * 1000.0, where, wide])
-		plates += count.plate
-		cuts += count.cut
-		limbs += count.limb
-		early += int(count.first >= 0)
-		longest = maxi(longest, seconds)
+		check("fight %d: nobody wears armour" % round_no, not plated)
+		check("fight %d: the run goes on or ends" % round_no, g.story.run.depth == (depth + 1 if g.result_won else 0) and g.story.best == (depth + 1 if g.result_won else depth), str(g.story.run))
 		get_tree().paused = false
 		Engine.time_scale = 1.0
 		g.queue_free()
 		await get_tree().process_frame
-	check("shields and blades stop blows", parries[0] > 3, str(parries))
-	check("armour comes off", plates > 0, str(plates))
-	check("edges cut", cuts > 8, str(cuts))
-	check("a limb is never lost at the first wounds", early == 0, str(early))
-	check("limbs are rare", limbs <= 4, str(limbs))
+	check("things fall from the sky", total.thrown >= 4, str(total))
+	check("somebody picks them up", total.taken >= 3, str(total))
+	check("they are used", total.stone + total.cut > 3, str(total))
+	check("limbs are rare", total.limb <= 3, str(total.limb))
 
 
 ## Nothing the player has won may ever be lost.
@@ -960,33 +967,40 @@ func saves() -> void:
 	d.from_dict({active = true, base = 999, rank = -5, stats = [99, "x", 3, 3], outfit = {skin = 400, hair = -9, top = 77}, belts = [7, 1, 1], met = {a = 3}})
 	check("absurd values are put right", d.base < Roster.FIGHTERS.size() and d.rank == 0 and d.stats[0] == 12 and d.outfit.skin < Build.SKINS.size() and d.belts == [1])
 	BodyMesh.create(Roster.profile(d.entry(), d.stats), d.build(), null)
-	# The story: every victory leaves something, and the choice stays.
+	# The arena: a run is one life, records are for ever.
 	var s := Story.new()
 	s.persist = false
-	check("he starts a slave with a wooden sword", s.rank().name == "Schiavo" and s.owned == ["rudis"])
+	check("he starts a slave with nothing", s.rank().name == "Schiavo" and s.run.depth == 0 and s.starts() == [0])
 	var ranks := {}
-	var strength := 0
-	for k in Gladiators.CHAPTERS.size():
-		var prize := s.record(k, true)
-		check_quiet(prize.items.size() > 0 and prize.stat >= 0)
+	var kinds := {}
+	for k in 20:
+		var foe := s.foe()
+		kinds[foe.title] = true
+		check_quiet(Gladiators.is_giant(k) == (foe.tall > 1.075 and foe.kg > 103))
+		var offers := Gladiators.offers(s.run.depth, s.run.seed, s.run.health)
+		check_quiet(offers.size() == 3 and offers[0] != offers[1] and offers[1] != offers[2] and offers[0] != offers[2])
+		check_quiet(s.won(60.0).stat >= 0)
+		s.take(Gladiators.offers(s.run.depth, s.run.seed, s.run.health)[k % 3])
+		s.take("pugni")                 # One gift each time, not two.
 		ranks[s.rank().name] = true
-		for id: String in prize.items:
-			s.wear(Armoury.ITEMS[id].slot, id)
-	for v: int in s.stats:
-		strength += v
-	check("every rank is reached", ranks.size() == Gladiators.RANKS.size() and s.finished(), str(ranks.keys()))
-	check("everything can be won", s.owned.size() == Armoury.ITEMS.size(), "%d of %d" % [s.owned.size(), Armoury.ITEMS.size()])
-	check("he grows", strength == 16 + 12, str(s.stats))
-	check("a replay gives nothing more", s.record(0, true).items.is_empty() and s.step == 12)
-	s.wear("scudo", "")
-	s.wear("arma", "")
-	check("a shield can be left, a weapon cannot", not s.worn.has("scudo") and s.worn.arma == "spatha")
+	check("every man is a different one", kinds.size() == Gladiators.KINDS.size() + Gladiators.GIANTS.size(), "%d kinds" % kinds.size())
+	check("every rank is reached", ranks.size() == Gladiators.RANKS.size(), str(ranks.keys()))
+	check("one gift for each man", s.run.gifts.size() <= 20 and not s.run.owed, str(s.run.gifts.size()))
 	var again := Story.new()
 	again.persist = false
 	again.from_dict(SaveStore.from_code(SaveStore.to_code("story", s.to_dict())).data)
-	check("the story comes back identical", JSON.stringify(again.to_dict()) == JSON.stringify(s.to_dict()))
-	again.from_dict({owned = ["spada laser", "gladio"], worn = {arma = "elmo", elmo = "gladio"}, step = 900})
-	check("nobody can invent a weapon", again.owned == ["rudis", "gladio"] and again.worn == {"arma": "rudis"} and again.step == 12)
+	check("the run comes back identical", JSON.stringify(again.to_dict()) == JSON.stringify(s.to_dict()))
+	check("the same man is waiting", again.foe().name == s.foe().name and again.foe().title == s.foe().title)
+	var strength: Array = s.stats.duplicate()
+	check("death ends the run, not what was learned", s.died() == 20 and s.run.depth == 0 and s.run.gifts.is_empty() and s.best == 20 and s.stats == strength)
+	s.begin(15)
+	check("he may start from a door already open", s.run.depth == 15 and s.starts() == [0, 5, 10, 15, 20] and s.run.gifts.size() == 9)
+	s.begin(400)
+	check("but not further", s.run.depth == 20)
+	again.from_dict({step = 7, stats = [6, 5, 5, 6], wins = 9, owned = ["spada laser", "gladio", "sasso"], worn = {arma = "elmo", elmo = "gladio"}})
+	check("a story of the first version keeps its record", again.best == 7 and again.stats == [6, 5, 5, 6] and again.wins == 9 and again.owned == ["rudis", "gladio", "sasso"] and again.run.depth == 0, str(again.owned))
+	again.from_dict({best = 3, run = {depth = 90, health = -4, gifts = ["pugni", "oro", 7, "ristoro"], seed = "x"}})
+	check("absurd runs are put right", again.run.depth == 3 and again.run.health == 1.0 and again.run.gifts == ["pugni"], str(again.run))
 	# Changing clothes many times leaves the man as he was.
 	await place(2.0)
 	var heavy := a.rig.segments[Seg.HAND_R].mass

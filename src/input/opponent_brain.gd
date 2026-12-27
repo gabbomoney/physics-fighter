@@ -75,6 +75,12 @@ var _incoming := 0             ## Kind of the blow he is reacting to.
 var _song: Array = []          ## Blows left of the series he is playing.
 var _taken := 0.0              ## Blows suffered in the last second.
 
+## Arena: hands only, and things that fall from the sky.
+var fists := false
+var greed := 0.5
+var prize := NAN               ## Where it lies.
+var _wants := false
+
 var phase := Phase.STALK
 var _phase_time := 0.0
 var _crowded := 0.0            ## Seconds the player has been standing in his face.
@@ -104,6 +110,13 @@ func become(id: Variant, remembers := -1) -> void:
 	hurt = 0.0
 	_legs = 0.0
 	ahead = 0.0
+
+
+## Something useful has landed. Not everybody runs for it. NAN = gone.
+func tempt(x: float) -> void:
+	if is_nan(prize) and not is_nan(x):
+		_wants = _rng.randf() < 0.12 + 0.88 * greed * lerpf(0.55, 1.0, skill())
+	prize = x
 
 
 ## A sword reaches further than a fist.
@@ -283,8 +296,10 @@ func _enter(next: Phase) -> void:
 
 func _throw(kind: int, hurry := 1.0) -> void:
 	var s := skill()
-	if fighter.gear:
+	if fighter.bladed():
 		kind = _with_blade(kind)
+	if fists and kind >= PUSH and kind <= HIGH_KICK:
+		kind = THRUST if fighter.bladed() else [HOOK, BODY, CROSS, UPPERCUT][_rng.randi() % 4]
 	var spec: Array = PUNCHES[kind]
 	_side = 1 - _side if _combo_left > 0 else _rng.randi_range(0, 1)
 	if kind == JAB:
@@ -294,7 +309,7 @@ func _throw(kind: int, hurry := 1.0) -> void:
 		_side = 0 if kind == PUSH and _rng.randf() < 0.6 else 1
 	if kind >= CUT_DOWN:
 		_side = 1
-	elif fighter.gear and not _kick:
+	elif fighter.bladed() and not _kick:
 		_side = 0
 	_time = 0.0
 	# The wind-up is the player's cue: shorter with skill, never gone.
@@ -311,7 +326,7 @@ func _with_blade(kind: int) -> int:
 	if kind >= PUSH:
 		return PUSH if _rng.randf() < 0.35 else CUT_LEG
 	var r := _rng.randf()
-	return CUT_DOWN if r < 0.40 else (THRUST if r < 0.65 else (CUT_UP if r < 0.85 else CUT_LEG))
+	return CUT_DOWN if r < 0.28 else (THRUST if r < 0.70 else (CUT_UP if r < 0.86 else CUT_LEG))
 
 
 ## What he loves, bent by what he sees in front of him.
@@ -377,7 +392,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		_drift = _rng.randf_range(-0.13, 0.11) * float(temper.drift) * (1.0 - _legs)
 
 	# Unarmed men keep the distance they like; with a sword the blade decides.
-	var liked := 0.0 if fighter.gear else float(temper.near)
+	var liked := 0.0 if fighter.bladed() else float(temper.near)
 	var wanted := outside + liked + _drift + _pressure * 0.12 * (1.0 - clampf(fire, 0.0, 1.0)) - 0.10 * clampf(fire, 0.0, 1.0)
 	var pace := lerpf(0.60, 0.95, s) * (1.0 - 0.5 * _legs)
 	var tired := fighter.arms.vigor < 0.55
@@ -385,6 +400,14 @@ func _think(dt: float, intent: FighterIntent) -> void:
 		wanted = outside + 0.25           # Lets a stunned man breathe. The good ones do not.
 	elif tired:
 		wanted += 0.22                    # Out of breath: he buys time.
+	if foe.bladed() and not fighter.bladed() and phase == Phase.STALK:
+		wanted += float(foe.gear.weapon.reach) * 0.45      # Steel in front of him: he thinks about it.
+	var fetching := not is_nan(prize) and _wants and fighter.gear == null and phase == Phase.STALK
+	if fetching and foe.squat > 0.02 and distance < outside + 0.1:
+		fetching = false
+		_wait = 0.0                       # Not while I am looking.
+	elif fetching:
+		_wait = maxf(_wait, 0.25)
 	match phase:
 		Phase.STALK:
 			_wait -= dt * (1.8 if foe.shock > 0.4 and s > 0.5 else 1.0)
@@ -402,7 +425,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 			pace = lerpf(0.80, 1.0, s)
 			if distance < inside + 0.05 + maxf(liked, 0.0) * 0.5:
 				var count := 1 + int(_rng.randf() * (lerpf(0.8, 2.4, s) + float(temper.combo) * lerpf(0.3, 1.0, s) + 0.8 * maxf(fire, 0.0)))
-				if temper.song.size() and _rng.randf() < 0.20 + 0.30 * s and fighter.gear == null:
+				if temper.song.size() and _rng.randf() < 0.20 + 0.30 * s and not fighter.bladed():
 					_song = temper.song.duplicate()
 					count = _song.size()
 				_begin(count, _pick())
@@ -426,7 +449,7 @@ func _think(dt: float, intent: FighterIntent) -> void:
 			_wait -= dt
 			if _wait <= 0.0:
 				_enter(Phase.STALK)
-				if _rng.randf() < 0.55 * float(temper.dodge) and fighter.gear == null and distance < inside + 0.12:
+				if _rng.randf() < 0.55 * float(temper.dodge) and not fighter.bladed() and distance < inside + 0.12:
 					_dodge_to(Vector2(-toward, 0), 0.30)      # In, out.
 	if phase != Phase.STRIKE:
 		intent.arm_active = [false, false]
@@ -440,6 +463,10 @@ func _think(dt: float, intent: FighterIntent) -> void:
 	if _dodge_left > 0.0 and _dodge_dir.x != 0.0:
 		step = -1.0                       # Backwards with the feet too, not only with the head.
 	intent.move = Vector2(toward * step, 0.0)
+	if fetching and _dodge_left <= 0.0:
+		var away := prize - fighter.rig.com.x
+		intent.move.x = clampf(away * 6.0, -1.0, 1.0) if absf(away) > 0.12 else 0.0
+		intent.guard = intent.guard and absf(away) > 0.40
 
 
 func _begin(count: int, kind: int) -> void:
@@ -524,7 +551,7 @@ func _react(dt: float, foe: Fighter, distance: float, toward: float, s: float) -
 		_enter(Phase.STALK)
 		_wait = minf(_wait, 0.45)
 	var agile := float(temper.dodge) * lerpf(0.75, 1.15, s) * (1.0 - _legs) * lerpf(0.4, 1.0, fighter.arms.vigor)
-	if fighter.gear:
+	if fighter.bladed():
 		agile = minf(agile, 0.40)
 	if _rng.randf() < agile:
 		_dodge_to(_way_out(toward, s))

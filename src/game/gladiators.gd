@@ -1,69 +1,126 @@
 class_name Gladiators
 extends RefCounted
-## The story of the arena, one fight after the other. Everybody in it is invented.
+## Who comes out of the gate. Bare hands, one man after the other, each a different problem:
+## a bull, a dwarf, a tower, a cat. Nobody repeats before the others have had their turn,
+## and every fifth is a giant. Everybody here is invented.
 
-const HERO := {name = "Druso", tall = 1.01, kg = 80,
+const HERO := {name = "Druso", tall = 1.01, kg = 82,
 	look = {skin = 1, hair = 1, beard = 1, fat = 0.04, jaw = 0.5, brow = 0.5, bottom = 0, bottom_color = 1, bottom_accent = -2, hands = 2, barefoot = true}}
 
-## Fights won -> what they call you.
+## Most men beaten in one go -> what they call you.
 const RANKS: Array[Dictionary] = [
 	{at = 0, name = "Schiavo", text = "Non hai niente, nemmeno il tuo nome."},
-	{at = 2, name = "Tirone", text = "Dormi in una caserma e impari a non morire."},
-	{at = 4, name = "Gladiatore", text = "Il pubblico comincia a riconoscerti."},
-	{at = 6, name = "Veterano", text = "I nuovi ti guardano allenarti in silenzio."},
-	{at = 8, name = "Campione", text = "Scrivono il tuo nome sui muri di Roma."},
-	{at = 10, name = "Uomo libero", text = "Ti hanno tolto le catene. Torni nell'arena per scelta tua."},
-	{at = 12, name = "Leggenda", text = "Non c'è più nessuno da battere."}]
+	{at = 2, name = "Carne", text = "Due sono caduti prima di te. Nessuno se lo aspettava."},
+	{at = 5, name = "Sopravvissuto", text = "Hai abbattuto il primo gigante. La folla ha chiesto chi sei."},
+	{at = 8, name = "Belva", text = "I nuovi pregano di non trovare te."},
+	{at = 12, name = "Campione", text = "Scrivono il tuo nome sui muri di Roma."},
+	{at = 16, name = "Uomo libero", text = "Ti hanno tolto le catene. Torni sulla sabbia per scelta tua."},
+	{at = 20, name = "Leggenda", text = "Raccontano di te ai bambini, per farli dormire o per tenerli svegli."}]
 
-const CHAPTERS: Array[Dictionary] = [
-	{title = "La fossa", story = "Ti hanno venduto al mercato. Dietro la caserma c'è una buca, e due spade di legno.",
-		name = "Brenno", nick = "il Gallo", text = "Schiavo come te. Picchia largo: para e rispondi.", level = 0, stats = [4, 3, 4, 4], tall = 1.03, kg = 86,
-		kit = {arma = "rudis"}, crest = Color("3f5a2c"), reward = ["gladio_vecchio"],
-		look = {skin = 0, hair = 6, hair_color = 3, beard = 3, muscle = 0.55, fat = 0.25, jaw = 0.4, brow = 0.7, bottom_color = 4}},
-	{title = "Ferro vero", story = "Il padrone ha scommesso contro di te. Fallo pentire.",
-		name = "Ostio", nick = "il Fornaio", text = "Grosso e lento. Gli manca presto il fiato.", level = 1, stats = [5, 3, 2, 6], tall = 1.00, kg = 94,
-		kit = {arma = "gladio_vecchio"}, crest = Color("8a6a3a"), reward = ["parma", "fasce"],
-		look = {skin = 1, hair = 5, hair_color = 1, beard = 2, muscle = 0.6, fat = 0.65, jaw = 0.6, brow = 0.3, bottom_color = 6}},
-	{title = "La caserma", story = "Adesso hai un letto e un maestro. Il primo esame è contro un pastore che spacca la legna.",
-		name = "Ursio", nick = "il Pastore", text = "Ha un'ascia: lo scudo regge, tu sposta il corpo.", level = 2, stats = [6, 3, 5, 5], tall = 1.02, kg = 88,
-		kit = {arma = "ascia", braccio = "manica_cuoio"}, crest = Color("5a3a22"), reward = ["manica_cuoio"],
-		look = {skin = 1, hair = 6, hair_color = 1, beard = 2, muscle = 0.75, fat = 0.15, jaw = 0.5, brow = 0.8, bottom_color = 7}},
-	{title = "Il Trace", story = "Ha imparato a combattere prima che a parlare.",
-		name = "Tarasio", nick = "il Trace", text = "Niente scudo, ma è veloce. Tieni alto il tuo.", level = 4, stats = [5, 7, 6, 4], tall = 0.98, kg = 74,
-		kit = {arma = "sica", elmo = "elmo_cuoio", gambe = "fasce"}, crest = Color("22406e"), reward = ["sica", "elmo_cuoio"],
-		look = {skin = 2, hair = 0, beard = 0, muscle = 0.8, fat = 0.02, jaw = 0.1, brow = 0.4, bottom_color = 3}},
-	{title = "La prima folla", story = "Diecimila persone. Senti i loro piedi battere sopra la tua testa.",
-		name = "Gemino", nick = "il Secondo", text = "Suo fratello è morto qui. Resta dietro lo scudo e aspetta.", level = 4, stats = [5, 4, 5, 5], tall = 1.01, kg = 82,
-		kit = {arma = "gladio", scudo = "clipeo"}, crest = Color("6b2f2f"), reward = ["gladio", "clipeo"],
-		look = {skin = 1, hair = 1, hair_color = 0, beard = 1, muscle = 0.75, fat = 0.08, jaw = 0.3, brow = 0.5, bottom_color = 2}},
-	{title = "Bronzo", story = "Ti offrono di perdere per denaro. Hai risposto di no.",
-		name = "Vibio", nick = "il Sannita", text = "Elmo solido, gambe scoperte. Colpisci basso.", level = 6, stats = [6, 4, 6, 6], tall = 1.02, kg = 87,
-		kit = {arma = "gladio", scudo = "clipeo", elmo = "elmo", braccio = "manica_cuoio"}, crest = Color("a8791e"), reward = ["elmo", "corazza_cuoio"],
-		look = {skin = 0, hair = 1, hair_color = 1, beard = 3, muscle = 0.85, fat = 0.12, jaw = 0.6, brow = 0.6, bottom_color = 5}},
-	{title = "Il Mirmillone", story = "Nella tua caserma nessuno vuole allenarsi con lui.",
-		name = "Cassio", nick = "il Mirmillone", text = "Armatura completa. Rompi un pezzo, poi insisti lì.", level = 9, stats = [7, 5, 7, 7], tall = 1.03, kg = 92,
-		kit = {arma = "gladio", scudo = "clipeo", elmo = "elmo", braccio = "manica", gambe = "schinieri"}, crest = Color("5b2c55"), reward = ["manica", "schinieri"],
-		look = {skin = 1, hair = 1, beard = 2, muscle = 1.0, fat = 0.12, jaw = 0.7, brow = 0.8, bottom_color = 7}},
-	{title = "Dal nord", story = "È arrivato in una gabbia. Ha chiesto lui di combattere con te.",
-		name = "Ingo", nick = "il Germano", text = "La sua ascia rompe l'armatura in due colpi.", level = 11, stats = [9, 5, 6, 7], tall = 1.07, kg = 102,
-		kit = {arma = "ascia", scudo = "parma", elmo = "elmo_cuoio", corazza = "corazza_cuoio", gambe = "fasce"}, crest = Color("3a3a3a"), reward = ["ascia"],
-		look = {skin = 0, hair = 8, hair_color = 5, beard = 2, muscle = 1.0, fat = 0.18, jaw = 0.9, brow = 1.0, bottom_color = 6}},
-	{title = "Il muro", story = "Nessuno gli ha mai visto la faccia da vicino.",
-		name = "Sabino", nick = "la Porta", text = "Scudo enorme. Aspetta che attacchi: solo allora si apre.", level = 12, stats = [7, 4, 7, 7], tall = 1.02, kg = 95,
-		kit = {arma = "gladio", scudo = "scutum", elmo = "elmo", braccio = "manica", gambe = "schinieri"}, crest = Color("22406e"), reward = ["scutum", "corazza"],
-		look = {skin = 2, hair = 0, beard = 1, muscle = 0.95, fat = 0.15, jaw = 0.7, brow = 0.7, bottom_color = 3}},
-	{title = "Le catene", story = "Se vinci oggi sei libero. Lo sa anche lui, e anche lui vuole uscire.",
-		name = "Elio", nick = "il Fratello", text = "Vi siete allenati insieme per anni. Conosce i tuoi colpi.", level = 15, stats = [7, 8, 8, 7], tall = 1.01, kg = 84,
-		kit = {arma = "spatha", scudo = "parma", elmo = "elmo", braccio = "manica", gambe = "schinieri"}, crest = Color("e4e0d6"), reward = ["spatha"],
-		look = {skin = 1, hair = 3, hair_color = 1, beard = 1, muscle = 0.95, fat = 0.03, jaw = 0.3, brow = 0.3, bottom_color = 1}},
-	{title = "Per scelta", story = "Potevi andartene. Invece hai chiesto di lui.",
-		name = "Mauro", nick = "la Tempesta", text = "Trentuno vittorie. Non arretra mai: fallo stancare.", level = 18, stats = [8, 8, 7, 8], tall = 1.05, kg = 93,
-		kit = {arma = "spatha", scudo = "clipeo", elmo = "elmo", corazza = "corazza_cuoio", braccio = "manica_ferro", gambe = "schinieri"}, crest = Color("8e1b1f"), reward = ["manica_ferro", "schinieri_ferro"],
-		look = {skin = 4, hair = 0, beard = 4, muscle = 1.0, fat = 0.04, jaw = 0.6, brow = 0.8, bottom_color = 2}},
-	{title = "L'Invitto", story = "Cinquantamila persone in silenzio. Quaranta vittorie contro la tua storia.",
-		name = "Severo", nick = "l'Invitto", text = "Legge i colpi ripetuti. Non fare mai due volte la stessa cosa.", level = 24, stats = [9, 8, 9, 9], tall = 1.06, kg = 97,
-		kit = {arma = "spatha", scudo = "scutum", elmo = "elmo_oro", corazza = "corazza", braccio = "manica_ferro", gambe = "schinieri_ferro"}, crest = Color("17120f"), reward = ["elmo_oro"],
-		look = {skin = 2, hair = 0, beard = 4, muscle = 1.0, fat = 0.05, jaw = 0.8, brow = 1.0, bottom_color = 0}}]
+## tall, kg: ranges. add: power, speed, wind, toughness on top of what his turn gives him.
+## temper: how he fights (see Temper). greed: how much he runs for what falls from the sky.
+const KINDS: Array[Dictionary] = [
+	{id = &"toro", title = "Il Toro", text = "Centoventi chili che vengono avanti.", weak = "È lento e si scopre: schiva il colpo largo, poi entra.", cry = "Vieni qui, piccolo.",
+		temper = &"picchiatore", tall = [1.03, 1.06], kg = [114, 126], add = [3, -2, -1, 2], muscle = [1.0, 1.15], fat = [0.5, 0.65], greed = 0.2},
+	{id = &"ercole", title = "L'Ercole", text = "Solo muscoli. Ogni suo pugno sposta.", weak = "Tutta quella carne beve fiato: fallo stancare.", cry = "Guardami bene. È l'ultima cosa che vedi.",
+		temper = &"furia", tall = [1.02, 1.05], kg = [98, 106], add = [3, 0, -3, 1], muscle = [1.2, 1.3], fat = [0.0, 0.0], greed = 0.3},
+	{id = &"torre", title = "La Torre", text = "Altissimo. Ti colpisce da dove tu non arrivi.", weak = "Da vicino si perde. Entra e lavoragli la pancia.", cry = "Da quassù sembri già a terra.",
+		temper = &"cecchino", tall = [1.11, 1.14], kg = [94, 102], add = [1, 0, 1, -1], muscle = [0.45, 0.6], fat = [0.0, 0.08], greed = 0.4},
+	{id = &"tasso", title = "Il Tasso", text = "Basso e attaccato al terreno. Ti mangia le costole.", weak = "I colpi alti gli passano sopra: montante quando entra.", cry = "Più sei alto, più fai rumore.",
+		temper = &"martello", tall = [0.89, 0.91], kg = [72, 78], add = [0, 2, 3, 1], muscle = [0.8, 0.95], fat = [0.05, 0.15], greed = 0.5},
+	{id = &"lince", title = "La Lince", text = "Non sta mai ferma. Punge e sparisce.", weak = "È fatta di niente: basta prenderla una volta bene.", cry = "Prova.",
+		temper = &"fantasma", tall = [0.95, 0.98], kg = [62, 68], add = [-1, 4, 2, -2], muscle = [0.55, 0.7], fat = [0.0, 0.0], greed = 0.8},
+	{id = &"botte", title = "La Botte", text = "Centotrenta chili di pancia. I colpi al corpo non li sente.", weak = "La testa: lì è un uomo come gli altri.", cry = "Colpisci pure. Io aspetto.",
+		temper = &"fortezza", tall = [0.98, 1.01], kg = [124, 136], add = [2, -3, -2, 4], muscle = [0.6, 0.7], fat = [1.45, 1.6], greed = 0.1, soft = "head", hard = "body"},
+	{id = &"ladro", title = "Il Ladro", text = "Finge, scappa, e corre su tutto quello che cade.", weak = "Se cade un'arma arrivaci prima tu, o colpiscilo mentre si china.", cry = "Non guardare me. Guarda in alto.",
+		temper = &"furbo", tall = [0.96, 0.99], kg = [70, 76], add = [0, 2, 1, -1], muscle = [0.45, 0.6], fat = [0.0, 0.1], greed = 1.0},
+	{id = &"veterano", title = "Il Veterano", text = "Tanti anni, tante cicatrici. Aspetta il tuo errore.", weak = "Non copre il corpo, e lì ha male da anni.", cry = "Ho seppellito gente migliore di te.",
+		temper = &"attendista", tall = [1.0, 1.03], kg = [84, 92], add = [1, 1, -1, 1], muscle = [0.7, 0.8], fat = [0.12, 0.2], greed = 0.5, hair_color = 4, hair = 5, beard = 2},
+	{id = &"folle", title = "Il Folle", text = "Ride quando sanguina. Più lo ferisci, peggio è.", weak = "Attacca senza guardia: rispondi sempre, non fermarti.", cry = "Ancora! ANCORA!",
+		temper = &"furia", tall = [0.99, 1.03], kg = [76, 84], add = [2, 2, 1, -1], muscle = [0.7, 0.85], fat = [0.0, 0.05], greed = 0.6},
+	{id = &"maestro", title = "Il Maestro", text = "Studia ogni tuo colpo. Alla terza volta lo conosce.", weak = "Cambia sempre: diretto, montante, corpo.", cry = "Mostrami cosa hai imparato.",
+		temper = &"maestro", tall = [1.0, 1.02], kg = [80, 88], add = [1, 2, 2, 1], muscle = [0.8, 0.9], fat = [0.02, 0.08], greed = 0.6}]
+
+## Every fifth man.
+const GIANTS: Array[Dictionary] = [
+	{id = &"gigante", title = "Il Gigante", text = "Lo tenevano sotto terra. Hanno dovuto alzare il cancello.", weak = "Non farti trovare fermo. Pancia, pancia, pancia.", cry = "...",
+		temper = &"picchiatore", tall = [1.15, 1.15], kg = [140, 146], add = [4, -2, 1, 5], muscle = [1.25, 1.35], fat = [0.3, 0.4], greed = 0.2, soft = "body"},
+	{id = &"bestia", title = "La Bestia", text = "Enorme, e corre.", weak = "Dopo ogni assalto respira: è l'unico momento.", cry = "Rrraaah!",
+		temper = &"furia", tall = [1.12, 1.12], kg = [122, 128], add = [3, 3, -1, 3], muscle = [1.3, 1.4], fat = [0.0, 0.05], greed = 0.7},
+	{id = &"colosso", title = "Il Colosso", text = "Centosessanta chili. La sabbia trema quando cammina.", weak = "La testa è lontana, ma è l'unica cosa che sente.", cry = "Torna a casa.",
+		temper = &"fortezza", tall = [1.14, 1.14], kg = [156, 162], add = [5, -3, 0, 7], muscle = [1.2, 1.3], fat = [1.1, 1.2], greed = 0.1, soft = "head", hard = "body"},
+	{id = &"invitto", title = "L'Invitto", text = "Quaranta uomini, nessuna sconfitta. Fa tutto, e lo fa bene.", weak = "Nessuno l'ha mai trovato.", cry = "Quarantuno.",
+		temper = &"maestro", tall = [1.08, 1.08], kg = [104, 108], add = [4, 4, 4, 4], muscle = [1.0, 1.0], fat = [0.02, 0.04], greed = 0.9}]
+
+const NAMES: Array[String] = ["Brenno", "Ostio", "Ursio", "Tarasio", "Gemino", "Vibio", "Cassio", "Ingo", "Sabino", "Elio", "Mauro", "Severo",
+	"Atta", "Balbo", "Corvo", "Dace", "Egnazio", "Fulvo", "Gallo", "Irzio", "Labeo", "Mirone", "Nerva", "Orco", "Pirro", "Quinto", "Rufo", "Silo", "Tullo", "Varo", "Zeno", "Burro", "Crasto", "Dromo", "Fero", "Galba", "Lupo", "Murena", "Nasica", "Scauro"]
+
+## What can be asked of the gods between one man and the next.
+const GIFTS := {
+	"ristoro": {name = "Acqua e bende", text = "Riprendi quasi metà della vita"},
+	"pugni": {name = "Nocche di pietra", text = "Potenza +1", stat = 0},
+	"gambe": {name = "Mani svelte", text = "Velocità +1", stat = 1},
+	"polmoni": {name = "Polmoni di ferro", text = "Fiato +1", stat = 2},
+	"pelle": {name = "Pelle dura", text = "Resistenza +1", stat = 3},
+	"folla": {name = "La folla ti ama", text = "Dal cielo cade più roba, e più vicino a te"},
+	"sangue": {name = "Sete di sangue", text = "Quando fai sanguinare, un po' di vita torna a te"},
+	"occhio": {name = "Occhio di falco", text = "Dopo una schivata hai più tempo per colpire"}}
+
+
+static func is_giant(depth: int) -> bool:
+	return depth % 5 == 4
+
+
+## The man who waits after `depth` victories. Same run, same man.
+static func foe(depth: int, run_seed: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([run_seed, depth, "chi"])
+	var kind := _kind(depth, run_seed)
+	var grown := 2.6 + depth * 0.42
+	var stats := []
+	for i in 4:
+		stats.append(clampi(roundi(minf(grown, 9.0) + kind.add[i] * lerpf(0.75, 1.0, minf(depth / 6.0, 1.0)) + rng.randf_range(-0.6, 0.6)), 1, 14))
+	var look := {skin = rng.randi() % Build.SKINS.size(), hair = [0, 0, 1, 1, 2, 3, 4, 5, 6, 8][rng.randi() % 10], hair_color = [0, 0, 1, 1, 2, 3, 5, 6][rng.randi() % 8], beard = rng.randi() % 5,
+		muscle = rng.randf_range(kind.muscle[0], kind.muscle[1]), fat = rng.randf_range(kind.fat[0], kind.fat[1]),
+		jaw = rng.randf_range(-0.2, 1.0), nose = rng.randf_range(-0.8, 1.0), brow = rng.randf_range(0.0, 1.0), bottom_color = [0, 2, 3, 4, 5, 6, 7, 9, 11][rng.randi() % 9]}
+	for key in ["hair", "hair_color", "beard"]:
+		if kind.has(key):
+			look[key] = kind[key]
+	var who: Dictionary = kind.duplicate(true)
+	who.merge({name = NAMES[(posmod(run_seed, 97) + depth * 7) % NAMES.size()], stats = stats, look = look, level = roundi(depth * 1.7),
+		tall = rng.randf_range(kind.tall[0], kind.tall[1]), kg = roundi(rng.randf_range(kind.kg[0], kind.kg[1]))}, true)
+	return who
+
+
+static func _kind(depth: int, run_seed: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	if is_giant(depth):
+		return GIANTS[mini(depth / 5, GIANTS.size() - 1)] if depth < 20 else GIANTS[depth / 5 % GIANTS.size()]
+	# A fresh shuffle of all the kinds each time they have all been out.
+	var turn := depth - depth / 5
+	rng.seed = hash([run_seed, turn / KINDS.size(), "ordine"])
+	var bag := range(KINDS.size())
+	for i in range(bag.size() - 1, 0, -1):
+		var k := rng.randi_range(0, i)
+		var t: int = bag[i]
+		bag[i] = bag[k]
+		bag[k] = t
+	return KINDS[bag[turn % KINDS.size()]]
+
+
+## Three different gifts to choose from after a victory.
+static func offers(depth: int, run_seed: int, health: float) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([run_seed, depth, "doni"])
+	var all := GIFTS.keys()
+	var out := []
+	if health < 55.0:
+		out.append("ristoro")          # Never leave a dying man without water.
+	while out.size() < 3:
+		var id: String = all[rng.randi() % all.size()]
+		if not id in out:
+			out.append(id)
+	return out
 
 
 static func profile(e: Dictionary) -> BodyProfile:
@@ -76,10 +133,10 @@ static func build(e: Dictionary) -> Build:
 	return Build.from_dict(look)
 
 
-## Which rank belongs to this many wins.
-static func rank_at(step: int) -> int:
+## Which rank belongs to this many men beaten in one go.
+static func rank_at(best: int) -> int:
 	var r := 0
 	for i in RANKS.size():
-		if step >= RANKS[i].at:
+		if best >= RANKS[i].at:
 			r = i
 	return r

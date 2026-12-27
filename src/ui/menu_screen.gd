@@ -193,7 +193,7 @@ func show_title() -> void:
 	var c := flow.career
 	var story := flow.story
 	var bars := [["CARRIERA", "%s, %s" % [(c.entry().name as String).get_slice(" ", 0), "campione" if c.rank == 0 else ("fuori classifica" if c.rank > 10 else c.place_name().to_lower())] if c.active else "Parti dal basso", flow.open_careers, 98.0, 44.0],
-		["COLOSSEO", "%s, %s" % [Gladiators.HERO.name, story.rank().name.to_lower()], flow.open_colosseum, 84.0, 36.0],
+		["COLOSSEO", "%s, %s" % ["Sopravvivi", "record %d" % story.best if story.best else "a mani nude"], flow.open_colosseum, 84.0, 36.0],
 		["INCONTRO", "Subito, contro chi vuoi", flow.open_free, 84.0, 36.0]]
 	var y := 278.0
 	for i in 3:
@@ -737,7 +737,7 @@ func _trophies(c: Career, room: Vector2) -> void:
 	_saved_note(x, 392)
 
 
-# --- Colosseum: the story ------------------------------------------------------------------------------
+# --- Colosseum: survival -------------------------------------------------------------------------------
 
 func show_colosseum() -> void:
 	_new_page(0.1)
@@ -746,135 +746,134 @@ func show_colosseum() -> void:
 	var room := _room()
 	_turntable(Rect2(490, 0, room.x - 960.0, room.y - 90.0))
 	_title(Gladiators.HERO.name, 46, 0, 28)
-	_text("%s, %d vittorie" % [s.rank().name, s.wins] if s.wins != 1 else "%s, 1 vittoria" % s.rank().name, 21, 2, 86, Style.GOLD, true)
+	_text("%s, record %s" % [s.rank().name, _count(s.best, "uomo", "uomini")], 21, 2, 86, Style.GOLD, true)
 	match flow.hub_tab:
 		0: _arena_page(s, room)
-		1: _armoury_page(s, room)
-		2: _story_page(s, room)
-	_tabs(["Arena", "Armeria", "Storia"], flow.hub_tab, flow.open_hub_tab)
+		_: _deeds_page(s, room)
+	_tabs(["Arena", "Gesta"], flow.hub_tab, flow.open_hub_tab)
 
 
 func _arena_page(s: Story, room: Vector2) -> void:
-	var at := mini(flow.arena_foe, Gladiators.CHAPTERS.size() - 1)
-	var foe := Gladiators.CHAPTERS[at]
-	var card := _slab(Vector2(490, 288), Callable(), -10, 128)
-	card.lean = 32.0
-	card.put("%d di %d   %s" % [at + 1, Gladiators.CHAPTERS.size(), foe.title] + ("   (rivincita)" if at < s.step else ""), 18, Vector2(52, 14), Style.DIM, true)
-	card.title = (foe.name as String).to_upper()
-	card.title_size = 36.0
-	card.title_at = Vector2(48, 46)
-	card.put(foe.nick, 21, Vector2(62 + Lettering.width_of(card.title) * 3.6, 50), Style.GOLD, true)
-	card.put(foe.story, 19, Vector2(42, 96), Style.CREAM, false, 410)
-	card.put(foe.text, 19, Vector2(28, 176), Style.GOLD, false, 420)
-	card.put("Porta: %s" % _gear_line(foe.kit), 17, Vector2(20, 232), Style.DIM, false, 420)
-	var go := _slab(Vector2(460, 88), flow.colosseum_fight, -26, 438)
-	go.fill = Style.RED
-	go.title = "NELL'ARENA"
-	go.title_size = 40.0
-	# What he is wearing: each piece opens its shelf.
-	var x := room.x - 420.0
-	_text("Indossi", 23, x + 30, 40, Style.CREAM, true)
-	for i in Armoury.SLOTS.size():
-		var slot := Armoury.SLOTS[i]
-		var id: String = s.worn.get(slot, "")
-		var b := _slab(Vector2(390, 66), func() -> void: flow.open_shelf(slot), x - i * 4.0, 80 + i * 80.0)
-		b.lean = 16.0
-		b.icon = StringName(slot)
-		b.put(Armoury.SLOT_NAMES[slot], 16, Vector2(96, 7), Style.DIM)
-		b.put(Armoury.ITEMS[id].name if id != "" else "Niente", 21, Vector2(94, 27), Style.CREAM if id != "" else Style.DIM, true)
-		if id == "" and s.items_for(slot).size() > 0:
-			b.line = Style.GOLD
+	var foe := flow.arena_foe
+	if s.run.get("owed", false):
+		_text("Prima scegli il dono che hai vinto", 21, 0, 134, Style.CREAM, true)
+		_gifts(s, 0, 176, 440.0)
+	else:
+		var giant := Gladiators.is_giant(s.run.depth)
+		var card := _slab(Vector2(490, 258), Callable(), -10, 128)
+		card.lean = 32.0
+		card.put("UOMO %d" % (s.run.depth + 1), 18, Vector2(52, 14), Style.DIM, true)
+		card.title = (foe.title as String).to_upper()
+		card.title_size = 38.0
+		card.title_at = Vector2(48, 44)
+		if giant:
+			card.line = Style.RED.lightened(0.2)
+			card.pen = 6.0
+		card.put("%s, %d kg, %d cm" % [foe.name, foe.kg, roundi(foe.tall * 178.0)], 18, Vector2(42, 92), Style.DIM)
+		card.put(foe.text, 20, Vector2(38, 122), Style.CREAM, false, 420)
+		card.put(foe.weak, 19, Vector2(28, 182), Style.GOLD, false, 420)
+		var go := _slab(Vector2(460, 92), flow.colosseum_fight, -26, 412)
+		go.fill = Style.RED
+		go.title = "NELL'ARENA"
+		go.title_size = 42.0
+	var x := room.x - 400.0
+	_text("Questa vita", 23, x, 40, Style.CREAM, true)
+	_text("Vita", 19, x, 84, Style.DIM)
+	_bar(x + 70, 96, 250, s.run.health / 100.0, Style.RED.lightened(0.15) if s.run.health < 35.0 else Style.GOLD)
+	_text("Uomini battuti: %d" % s.run.depth, 19, x, 116, Style.DIM)
+	_stat_bars(s.hero().stats, x, 158, 32.0)
+	var lines := []
+	for id: String in Gladiators.GIFTS:
+		if s.gift_count(id) and not Gladiators.GIFTS[id].has("stat"):
+			lines.append(Gladiators.GIFTS[id].name + (" x%d" % s.gift_count(id) if s.gift_count(id) > 1 else ""))
+	if lines.size():
+		_text("\n".join(lines), 19, x, 300, Style.GOLD)
+	if s.starts().size() > 1 and s.run.depth in s.starts() and s.run.health >= 100.0:
+		_text("Parti da", 19, x, 404, Style.DIM)
+		var list: Array = s.starts().slice(-4) if s.starts().size() > 4 else s.starts()
+		for i in list.size():
+			_put(_small("%d" % (int(list[i]) + 1), func() -> void: flow.start_from(list[i]), s.run.depth == list[i], 64), x + i * 82.0, 436)
 
 
-static func _gear_line(kit: Dictionary) -> String:
-	var names := []
-	for slot in Armoury.SLOTS:
-		if kit.has(slot):
-			names.append((Armoury.ITEMS[kit[slot]].name as String).to_lower())
-	return ", ".join(names)
+## Three gifts, one hand.
+func _gifts(s: Story, x: float, y: float, width: float) -> void:
+	var offers := Gladiators.offers(s.run.depth, s.run.seed, s.run.health)
+	for i in 3:
+		var id: String = offers[i]
+		var b := _slab(Vector2(width, 84), func() -> void: flow.take_gift(id), x - 6.0 - i * 6.0, y + i * 98.0)
+		b.line = Style.GOLD if i == 0 and id == "ristoro" else b.line
+		b.put(Gladiators.GIFTS[id].name, 24, Vector2(44, 8), Style.CREAM, true)
+		b.put(Gladiators.GIFTS[id].text, 18, Vector2(39, 45), Style.DIM, false, width - 60.0, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_OFF)
 
 
-func _armoury_page(s: Story, room: Vector2) -> void:
-	for i in Armoury.SLOTS.size():
-		var slot := Armoury.SLOTS[i]
-		var on := slot == flow.shelf
-		var b := _slab(Vector2(204, 62), func() -> void: flow.open_shelf(slot), -8 + (i % 2) * 222.0 - (i / 2) * 5.0, 130 + (i / 2) * 78.0)
-		b.lean = 15.0
-		b.icon = StringName(slot)
-		if on:
-			b.line = Style.GOLD
-			b.pen = 5.0
-		b.put(Armoury.SLOT_NAMES[slot], 20, Vector2(88, 8), Style.CREAM, true)
-		b.put("%d" % s.items_for(slot).size(), 16, Vector2(88, 33), Style.DIM)
-	var kit := s.kit()
-	for row: Array in [["Attacco", Armoury.attack(kit), 384.0], ["Difesa", Armoury.defence(kit), 426.0], ["Peso", Armoury.weight(kit) / 14.0, 468.0]]:
-		_text(row[0], 20, 0, row[2], Style.DIM)
-		_bar(110, row[2] + 11.0, 300, row[1], Style.RED.lightened(0.15) if row[0] == "Peso" else Style.GOLD)
-	_text("%.1f kg: braccia %d%% più lente, fiato %d%% più corto" % [Armoury.weight(kit), roundi(Armoury.weight(kit) * 1.2), roundi(Armoury.weight(kit) * 2.2)], 17, 0, 502, Style.DIM)
-	_saved_note(0, 532)
-	var x := room.x - 440.0
-	var things: Array = s.items_for(flow.shelf)
-	_text(Armoury.SLOT_NAMES[flow.shelf], 23, x + 30, 40, Style.CREAM, true)
-	if things.is_empty():
-		_text("Non hai ancora niente per qui. Si vince nell'arena.", 20, x + 16, 84, Style.DIM, false, 340)
-		return
-	if flow.shelf != "arma":
-		things.append("")
-	var tall := minf((room.y - 190.0) / things.size(), 104.0)
-	for i in things.size():
-		var id: String = things[i]
-		var on: bool = s.worn.get(flow.shelf, "") == id
-		var b := _slab(Vector2(410, tall - 14.0), func() -> void: flow.wear(id), x - i * 4.0, 82 + i * tall)
-		b.lean = 18.0
-		if on:
-			b.line = Style.GOLD
-			b.pen = 5.0
-		if id == "":
-			b.put("Niente", 21, Vector2(34, tall * 0.5 - 24.0), Style.DIM, true)
-			continue
-		var it: Dictionary = Armoury.ITEMS[id]
-		b.put(it.name, 21, Vector2(34, 6), Style.CREAM, true)
-		b.put("%.1f kg" % it.kg, 17, Vector2(322, 9), Style.DIM)
-		if tall > 70.0:
-			b.put(it.text, 16, Vector2(28, 33), Style.GOLD if on else Style.DIM, false, 356)
-
-
-func _story_page(s: Story, room: Vector2) -> void:
-	var count := Gladiators.CHAPTERS.size()
-	var tall := minf((room.y - 224.0) / 6.0, 78.0)
-	for i in count:
-		var foe := Gladiators.CHAPTERS[i]
-		var open := i <= s.step
-		var b := _slab(Vector2(226, tall - 14.0), (func() -> void: flow.pick_gladiator(i)) if open else Callable(), -8 + (i / 6) * 244.0 - (i % 6) * 3.0, 128 + (i % 6) * tall)
-		b.lean = 14.0
-		b.fill = Style.RED if i == s.step else Color(0.085, 0.08, 0.085, 0.92 if open else 0.5)
-		b.pen = 2.5 if open else 0.0
-		if i == flow.arena_foe and open:
-			b.line = Style.GOLD
-		b.put("%d  %s" % [i + 1, foe.title if open else "?"], 18, Vector2(24, 5), Style.CREAM if open else Style.DIM, true)
-		if tall > 60.0:
-			b.put(("Battuto: %s" % foe.name) if i < s.step else ("Adesso: %s" % foe.name if open else "Chiuso"), 15, Vector2(20, 32), Style.DIM)
-	var x := room.x - 420.0
+func _deeds_page(s: Story, room: Vector2) -> void:
+	var now := Gladiators.rank_at(s.best)
 	for i in Gladiators.RANKS.size():
 		var r: Dictionary = Gladiators.RANKS[i]
-		var now := Gladiators.rank_at(s.step) == i
-		var there: bool = s.step >= r.at
-		_text(r.name, 23, x + 16, 44 + i * 44.0 + (52.0 if i > Gladiators.rank_at(s.step) else 0.0), Style.GOLD if now else (Style.CREAM if there else Color(1, 1, 1, 0.32)), true)
-		if now:
-			_text(r.text, 18, x + 16, 74 + i * 44.0, Style.DIM, false, 360)
-	_put(_small("Codice", func() -> void: show_code("story"), false, 150), x + 4, room.y - 210.0)
-	_put(_small("Ricomincia", show_story_restart, false, 180), x + 174, room.y - 210.0)
+		var y := 130 + i * 44.0 + (52.0 if i > now else 0.0)
+		_text(r.name, 23, 0, y, Style.GOLD if i == now else (Style.CREAM if i < now else Color(1, 1, 1, 0.32)), true)
+		if i > now:
+			_text("%d uomini" % r.at, 18, 250, y + 4, Color(1, 1, 1, 0.32))
+		if i == now:
+			_text(r.text, 18, 0, y + 32, Style.DIM, false, 400)
+	var x := room.x - 400.0
+	var rows := [["Record", s.best], ["Uomini battuti", s.wins], ["Morti", s.losses], ["Braccia tagliate", s.limbs]]
+	for i in 4:
+		_text(rows[i][0], 22, x, 52 + i * 50.0, Style.DIM)
+		_title(str(rows[i][1]), 30, x + 230, 52 + i * 50.0, Style.GOLD)
+	_text("Ultimi scontri", 22, x, 264, Style.CREAM, true)
+	_text("\n".join(s.log) if s.log.size() else "Ancora nessuno.", 18, x, 298, Style.DIM)
+	_put(_small("Codice", func() -> void: show_code("story"), false, 150), x, room.y - 210.0)
+	_put(_small("Ricomincia", show_story_restart, false, 180), x + 170, room.y - 210.0)
 	_saved_note(x + 6, room.y - 150.0)
 
 
 func show_story_restart() -> void:
 	_new_page(820)
-	_title("DI NUOVO SCHIAVO?", 46, 0, 120)
-	_text("Perderai tutto quello che hai vinto: armi, armature e libertà. Se vuoi conservarlo, copia prima il codice.", 24, 0, 210, Style.DIM, false, 560)
+	_title("TUTTO DA CAPO?", 46, 0, 120)
+	_text("Record, forza e nome tornano a zero. Se vuoi conservarli, copia prima il codice.", 24, 0, 210, Style.DIM, false, 560)
 	_bottom([_button("No, resta", flow.open_colosseum, true), _button("Codice", func() -> void: show_code("story")), _button("Ricomincia", flow.restart_story)])
 
 
-func show_result(won: bool, how: String, detail: String, rules: FightRules, buttons: Array, prizes: Array = [], words := "") -> void:
+## He is dead, you are not. Something to drink, and the gate opens again.
+func show_spoils(foe: Dictionary, prize: Dictionary, s: Story) -> void:
+	_new_page(780)
+	_title("%d" % s.run.depth, 88, 0, 44, Style.GOLD)
+	var x := 40.0 + 62.0 * str(s.run.depth).length()
+	_text("%s non si rialza" % foe.name, 29, x, 44, Style.CREAM, true)
+	var note := "Nuovo record." if prize.stat >= 0 else "Record: %d." % s.best
+	if prize.stat >= 0:
+		note += " %s +1 per sempre." % Roster.STAT_NAMES[prize.stat]
+	if prize.rank != "":
+		note = "Da oggi ti chiamano %s." % prize.rank
+	_text(note, 21, x, 88, Style.GOLD, true, 560)
+	_text("Vita", 19, 2, 160, Style.DIM)
+	_bar(60, 172, 420, s.run.health / 100.0, Style.RED.lightened(0.15) if s.run.health < 35.0 else Style.GOLD)
+	_text("Scegli un dono: poi il cancello si riapre", 21, 2, 206, Style.CREAM, true)
+	_gifts(s, 0, 248, 560.0)
+	var next := s.foe()
+	_text("Dopo: %s" % next.title, 20, 2, 552, Color("e0857c") if Gladiators.is_giant(s.run.depth) else Style.DIM, true)
+	_bottom([_button("Esci, continuo dopo", flow.show_title, false, 23)])
+
+
+func show_death(foe: Dictionary, beaten: int, best: int, s: Story) -> void:
+	_new_page(780)
+	_title("SEI MORTO", 76, 0, 60, Style.RED.lightened(0.15))
+	_text("%s, %s" % [foe.name, foe.title], 29, 2, 160, Style.CREAM, true)
+	_text("In questa vita ne hai abbattuti %d." % beaten if beaten != 1 else "In questa vita ne hai abbattuto uno.", 23, 2, 214, Style.CREAM)
+	_text("È il tuo record." if beaten >= best and beaten > 0 else "Il tuo record è %d." % s.best, 23, 2, 248, Style.GOLD)
+	_text(foe.weak, 23, 2, 306, Style.GOLD, true, 600)
+	_text("Quello che i record ti hanno insegnato resta tuo.", 20, 2, 392, Style.DIM)
+	var buttons := [_button("Un'altra vita", flow.colosseum_fight, true, 30)]
+	if s.starts().size() > 1:
+		buttons.append(_button("Parti dal %d" % (int(s.starts()[-1]) + 1), func() -> void:
+			s.begin(s.starts()[-1])
+			flow.colosseum_fight(), false, 28))
+	buttons.append(_button("Menu", flow.show_title, false, 28))
+	_bottom(buttons)
+
+
+func show_result(won: bool, how: String, detail: String, rules: FightRules, buttons: Array, words := "") -> void:
 	_new_page(780)
 	_text("VITTORIA" if won else "SCONFITTA", 92, 0, 50, Style.GOLD if won else Style.RED.lightened(0.15), true)
 	_text(how, 29, 2, 170, Style.CREAM, true)
@@ -889,14 +888,6 @@ func show_result(won: bool, how: String, detail: String, rules: FightRules, butt
 		_text(str(rows[i][1][1]), 32, 330, y - 4, Style.DIM, true)
 	_text("Tu", 18, 0, 306, Style.DIM)
 	_text("Lui", 18, 330, 306, Style.DIM)
-	for i in prizes.size():
-		# What the crowd threw into the sand.
-		var it: Dictionary = Armoury.ITEMS[prizes[i]]
-		var b := _slab(Vector2(330, 92), Callable(), i * 350.0 - 8.0, 492)
-		b.line = Style.GOLD
-		b.icon = StringName(it.slot)
-		b.put("Hai vinto", 16, Vector2(100, 12), Style.DIM)
-		b.put(it.name, 21, Vector2(98, 36), Style.GOLD, true)
 	_bottom(buttons)
 
 
