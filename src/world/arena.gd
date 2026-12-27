@@ -214,10 +214,7 @@ func _sun(degrees: Vector3, color: Color, energy: float) -> void:
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 1.4
 	add_child(sun)
-	# Real shadows everywhere; Platform turns them off only on phones that cannot cope.
-	var apply_shadows := func(_ticks: int) -> void: sun.shadow_enabled = Platform.shadows
-	Platform.quality_applied.connect(apply_shadows)
-	apply_shadows.call(0)
+	sun.shadow_enabled = true         # Always: see Platform._process.
 
 
 ## Light from behind: separates the fighters from the background and models muscles.

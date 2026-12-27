@@ -1,20 +1,24 @@
 class_name SkyDrops
 extends Node3D
-## Now and then somebody up there throws something into the sand. It lies between the two
+## Very rarely somebody up there throws something into the sand. It lies between the two
 ## men, and it belongs to whoever bends down first without being hit. It does not last:
 ## stones crumble, blades snap, and a man who falls loses what he was holding.
 
 const Seg := BodyProfile.Seg
 ## id -> how often, blows it lasts, article for the shout.
 const THINGS := {
-	"sasso": {often = 58, uses = 5, shout = "UN SASSO!"},
-	"gladio": {often = 16, uses = 5, shout = "UN GLADIO!"},
-	"sica": {often = 12, uses = 6, shout = "UNA SICA!"},
-	"mazza": {often = 14, uses = 5, shout = "UNA MAZZA!"},
-	"ascia": {often = 12, uses = 4, shout = "UN'ASCIA!"}}
+	"sasso": {uses = 3, shout = "UN SASSO!"},
+	"gladio": {uses = 3, shout = "UN GLADIO!"},
+	"sica": {uses = 3, shout = "UNA SICA!"},
+	"mazza": {uses = 3, shout = "UNA MAZZA!"},
+	"ascia": {uses = 2, shout = "UN'ASCIA!"}}
+const BLADES: Array[String] = ["gladio", "sica", "mazza", "ascia"]
+const WEAPON_CHANCE := 0.05        ## Fights where a weapon falls: one in twenty...
+const STONE_CHANCE := 0.20         ## ...and one in five for a stone. Never more than one thing.
+const FROM := 3                    ## The first men are beaten with what one has.
 const REACH := 0.43                ## Hips this close to it: near enough to bend down (m).
 const BEND := 0.42                 ## Seconds needed down there.
-const HELD := 24.0                 ## Nothing is held longer than this (s).
+const HELD := 14.0                 ## Nothing is held longer than this (s).
 const LANE := 0.24                 ## It lies a little in front of the men, in full view.
 
 signal thrown(shout: String)
@@ -26,7 +30,8 @@ var rules: FightRules
 var favour := 0                    ## The crowd's love: more often, and nearer to the player.
 var item := {}                     ## { id, uses, node, v, lying, turn }
 var holding: Array[Dictionary] = [{}, {}]
-var _next := 12.0
+var _next := INF                   ## Seconds to the only thing that will fall, if any.
+var _coming := ""
 var _bend: Array[float] = [0.0, 0.0]
 var _late: Array[float] = [0.0, 0.0]      ## Seconds before he can try again.
 var _ring: MeshInstance3D
@@ -81,7 +86,21 @@ func clear() -> void:
 	for who in 2:
 		holding[who] = {}
 		_let_be(who, 0.0)
-	_next = _rng.randf_range(13.0, 22.0) / (1.0 + 0.35 * favour)
+	_next = INF
+	_coming = ""
+
+
+## Decided before the fight begins: most of the time, nothing at all.
+func plan(depth: int) -> void:
+	var r := _rng.randf()
+	var weapon := WEAPON_CHANCE + 0.02 * favour if depth >= FROM else 0.0
+	if r < weapon:
+		_coming = BLADES[_rng.randi() % BLADES.size()]
+	elif r < weapon + STONE_CHANCE + 0.06 * favour:
+		_coming = "sasso"
+	else:
+		return
+	_next = _rng.randf_range(12.0, 26.0)
 
 
 func _forget_item() -> void:
@@ -92,18 +111,8 @@ func _forget_item() -> void:
 	_shade.visible = false
 
 
-func throw(id := "", at := NAN) -> void:
+func throw(id: String, at := NAN) -> void:
 	_forget_item()
-	if id == "":
-		var sum := 0
-		for k: String in THINGS:
-			sum += THINGS[k].often
-		var r := _rng.randi() % sum
-		for k: String in THINGS:
-			r -= THINGS[k].often
-			if r < 0:
-				id = k
-				break
 	var a := rules.fighter(0).rig.com.x
 	var b := rules.fighter(1).rig.com.x
 	if is_nan(at):
@@ -135,11 +144,11 @@ func _physics_process(dt: float) -> void:
 		for who in 2:
 			_let_be(who, 0.0)
 		return
-	if item.is_empty() and holding[0].is_empty() and holding[1].is_empty():
+	if _coming != "":
 		_next -= dt
 		if _next <= 0.0 and rules.fighter(0).state < Fighter.State.FALLING and rules.fighter(1).state < Fighter.State.FALLING:
-			_next = _rng.randf_range(22.0, 36.0) / (1.0 + 0.35 * favour)
-			throw()
+			throw(_coming)
+			_coming = ""
 	for who in 2:
 		if holding[who].has("id"):
 			holding[who].left -= dt

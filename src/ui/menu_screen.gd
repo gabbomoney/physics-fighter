@@ -489,9 +489,9 @@ static func _count(n: int, one: String, many: String) -> String:
 
 
 ## Darkness at both sides, so that words can be read in front of any place.
-func _side_shades() -> void:
+func _side_shades(both := true) -> void:
 	var view := get_viewport_rect().size
-	for right in 2:
+	for right in (2 if both else 1):
 		var g := Gradient.new()
 		var dark := Color(0.02, 0.02, 0.025, 0.86)
 		g.colors = PackedColorArray([dark, Color(dark, 0.62), Color(dark, 0.0)])
@@ -741,7 +741,7 @@ func _trophies(c: Career, room: Vector2) -> void:
 
 func show_colosseum() -> void:
 	_new_page(0.1)
-	_side_shades()
+	_side_shades(flow.hub_tab != 1)
 	var s := flow.story
 	var room := _room()
 	_turntable(Rect2(490, 0, room.x - 960.0, room.y - 90.0))
@@ -749,8 +749,9 @@ func show_colosseum() -> void:
 	_text("%s, record %s" % [s.rank().name, _count(s.best, "uomo", "uomini")], 21, 2, 86, Style.GOLD, true)
 	match flow.hub_tab:
 		0: _arena_page(s, room)
+		1: _looks_page(s)
 		_: _deeds_page(s, room)
-	_tabs(["Arena", "Gesta"], flow.hub_tab, flow.open_hub_tab)
+	_tabs(["Arena", "Aspetto", "Gesta"], flow.hub_tab, flow.open_hub_tab)
 
 
 func _arena_page(s: Story, room: Vector2) -> void:
@@ -793,6 +794,17 @@ func _arena_page(s: Story, room: Vector2) -> void:
 		var list: Array = s.starts().slice(-4) if s.starts().size() > 4 else s.starts()
 		for i in list.size():
 			_put(_small("%d" % (int(list[i]) + 1), func() -> void: flow.start_from(list[i]), s.run.depth == list[i], 64), x + i * 82.0, 436)
+
+
+## Bare chest and bare feet like everybody down there; the rest is up to him.
+func _looks_page(s: Story) -> void:
+	var b := Gladiators.build(s.hero())
+	var set_key := func(key: String) -> Callable: return func(i: int) -> void: flow.restyle_hero(key, i)
+	var y := _chips("Capelli", Build.HAIR_NAMES, b.hair, 122.0, 5, set_key.call("hair")) - 8.0
+	y = _palette("Colore di capelli e barba", Build.HAIR_COLORS, b.hair_color, y, set_key.call("hair_color")) - 8.0
+	y = _chips("Barba e baffi", Build.BEARD_NAMES, b.beard, y, 5, set_key.call("beard")) - 8.0
+	y = _palette("Pelle", Build.SKINS, b.skin, y, set_key.call("skin")) - 8.0
+	_palette("Pantaloncini", Build.CLOTH_COLORS, b.bottom_color, y, set_key.call("bottom_color"))
 
 
 ## Three gifts, one hand.

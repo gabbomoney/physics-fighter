@@ -75,8 +75,7 @@ var _incoming := 0             ## Kind of the blow he is reacting to.
 var _song: Array = []          ## Blows left of the series he is playing.
 var _taken := 0.0              ## Blows suffered in the last second.
 
-## Arena: hands only, and things that fall from the sky.
-var fists := false
+## Arena: things that fall from the sky.
 var greed := 0.5
 var prize := NAN               ## Where it lies.
 var _wants := false
@@ -298,8 +297,6 @@ func _throw(kind: int, hurry := 1.0) -> void:
 	var s := skill()
 	if fighter.bladed():
 		kind = _with_blade(kind)
-	if fists and kind >= PUSH and kind <= HIGH_KICK:
-		kind = THRUST if fighter.bladed() else [HOOK, BODY, CROSS, UPPERCUT][_rng.randi() % 4]
 	var spec: Array = PUNCHES[kind]
 	_side = 1 - _side if _combo_left > 0 else _rng.randi_range(0, 1)
 	if kind == JAB:

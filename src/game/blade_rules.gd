@@ -10,6 +10,7 @@ const Seg := BodyProfile.Seg
 const DEEP := 1.70               ## Depth that must be reached before a limb can go...
 const CLEAN := 0.75              ## ...and the least quality of the last cut.
 
+const MOST := 17.0               ## Health one blow can take, whoever is holding it.
 const WORN := 55.0               ## A fresh man never loses a limb.
 
 var rules: FightRules
@@ -44,7 +45,7 @@ func tick(dt: float) -> void:
 		if held and held.inside == rules.fighter(1 - who):
 			# As long as it stays in there, life runs out around it.
 			blood.well(1 - who, held.inside_seg, rules.fighter(who).rig.pos[Seg.HAND_R], dt)
-			rules.hurt(1 - who, 7.0 * dt)
+			rules.hurt(1 - who, 2.0 * dt)
 			if not rules.active:
 				return
 		if bleeding[who] > 0.0:
@@ -82,12 +83,12 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		speed = across * lerpf(0.30, 1.10, tip)        # Only the head of an axe counts.
 		stab = false
 	var quality: float = man.gear.weapon.edge * clampf((speed - 2.6) / 7.5, 0.0, 1.2) * lerpf(0.62, 1.08, man.arms.load[1]) * lerpf(0.6, 1.0, man.arms.vigor) \
-		* man.profile.power / hit.defender.profile.toughness
+		* clampf(man.profile.power / hit.defender.profile.toughness, 0.7, 1.15)      # Steel does the work: a giant adds little.
 	if hit.stab:
 		quality = clampf(quality + 0.35, 0.0, 1.3)
 	if quality < 0.05:
 		return true
-	_pause[attacker] = 0.34
+	_pause[attacker] = 0.80                      # The way back of the same swing is not another one.
 	var zone := 1.0
 	match hit.target:
 		Seg.HEAD: zone = 1.55
@@ -104,7 +105,7 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		armour_struck.emit(hit, broke)
 		return true
 	depth[victim][hit.target] = depth[victim].get(hit.target, 0.0) + quality
-	bleeding[victim] += quality * (1.1 if hit.stab else 0.55)
+	bleeding[victim] += quality * (0.5 if hit.stab else 0.3)
 	hit.defender.receive_shock(hit.target, 13.0 * quality)
 	opened.emit(hit, victim, quality)
 	if hit.stab:
@@ -116,10 +117,10 @@ func judge(hit: HitEvent, attacker: int, victim: int) -> bool:
 		side = 1
 	if side >= 0 and not stab and man.gear.weapon.cuts and blood.level == 2 and quality > CLEAN and rules.health[victim] < WORN and depth[victim][hit.target] > DEEP and not hit.defender.rig.severed[side]:
 		severed.emit(victim, side, hit)
-		bleeding[victim] += 2.6
-		rules.wound(attacker, victim, 24.0, hit)
+		bleeding[victim] += 1.2
+		rules.wound(attacker, victim, MOST, hit)
 		return true
-	rules.wound(attacker, victim, quality * 19.0 * zone, hit)
+	rules.wound(attacker, victim, minf(quality * 11.0 * zone, MOST), hit)
 	return true
 
 

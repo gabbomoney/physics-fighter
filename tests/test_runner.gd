@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "tempers", "training", "falls", "walls",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness",
 ]
 
 var m: Match
@@ -853,7 +853,15 @@ func ladder(specs := [[0, 2]]) -> void:
 ## Survival in the Colosseum, computer against computer: bare hands, things from the sky,
 ## no armour, bodies of every size, and somebody always dies.
 func gladiators_more() -> void:
+	await gladiators(2)
+
+
+func gladiators_deep() -> void:
 	await gladiators(4)
+
+
+func gladiators_last() -> void:
+	await gladiators(6)
 
 
 func gladiators(first := 0) -> void:
@@ -862,7 +870,7 @@ func gladiators(first := 0) -> void:
 	a = null
 	b = null
 	var total := {thrown = 0, taken = 0, broken = 0, stone = 0, cut = 0, inside = 0, limb = 0}
-	for round_no in range(first, first + 4):
+	for round_no in range(first, first + 2):
 		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
 		g.persist = false
 		add_child(g)
@@ -902,7 +910,6 @@ func gladiators(first := 0) -> void:
 			g.match_node.router.enabled = false
 			g.demo.fighter = g.match_node.player if on else null
 			g.demo.mode = OpponentBrain.Mode.SKILLED
-			g.demo.fists = true
 			g.demo.greed = 0.7
 			g.demo.tempt(g.drops.prize())
 			if on and played == Engine.physics_ticks_per_second * 4:
@@ -926,10 +933,10 @@ func gladiators(first := 0) -> void:
 		Engine.time_scale = 1.0
 		g.queue_free()
 		await get_tree().process_frame
-	check("things fall from the sky", total.thrown >= 4, str(total))
-	check("somebody picks them up", total.taken >= 3, str(total))
-	check("they are used", total.stone + total.cut > 3, str(total))
-	check("limbs are rare", total.limb <= 3, str(total.limb))
+	check("things fall from the sky", total.thrown >= 2, str(total))
+	check("somebody picks them up", total.taken >= 1, str(total))
+	check("they are used", total.stone + total.cut > 0, str(total))
+	check("limbs are rare", total.limb <= 2, str(total.limb))
 
 
 ## Nothing the player has won may ever be lost.
@@ -999,6 +1006,13 @@ func saves() -> void:
 	check("but not further", s.run.depth == 20)
 	again.from_dict({step = 7, stats = [6, 5, 5, 6], wins = 9, owned = ["spada laser", "gladio", "sasso"], worn = {arma = "elmo", elmo = "gladio"}})
 	check("a story of the first version keeps its record", again.best == 7 and again.stats == [6, 5, 5, 6] and again.wins == 9 and again.owned == ["rudis", "gladio", "sasso"] and again.run.depth == 0, str(again.owned))
+	s.look = {hair = 4, skin = 3, bottom_color = 7}
+	again.from_dict(SaveStore.from_code(SaveStore.to_code("story", s.to_dict())).data)
+	var dressed := Gladiators.build(again.hero())
+	check("his looks are kept", dressed.hair == 4 and dressed.skin == 3 and dressed.bottom_color == 7 and dressed.top == 0 and dressed.barefoot)
+	again.from_dict({look = {hair = 99, top = 3, barefoot = false, muscle = 1.0, skin = "blu"}})
+	dressed = Gladiators.build(again.hero())
+	check("chest and feet stay bare, strength is not for sale", dressed.top == 0 and dressed.barefoot and dressed.muscle < 0.6 and dressed.hair == Build.HAIRS.size() - 1, str(again.look))
 	again.from_dict({best = 3, run = {depth = 90, health = -4, gifts = ["pugni", "oro", 7, "ristoro"], seed = "x"}})
 	check("absurd runs are put right", again.run.depth == 3 and again.run.health == 1.0 and again.run.gifts == ["pugni"], str(again.run))
 	# Changing clothes many times leaves the man as he was.
@@ -1750,3 +1764,129 @@ func walls() -> void:
 	await secs(0.5)
 	check("no tricks in the open", b.wall.passing == 0.0 and b.rig.com.x > a.rig.com.x)
 	check("joints hold", max_separation < 0.09, "%.3f %s" % [max_separation, worst_joint])
+
+
+## What the arena promises: weapons are a rarity, one blow never decides, heavy men stand
+## where they are unless the punch is perfect, and the light never changes.
+func fairness() -> void:
+	var drops := SkyDrops.new()
+	add_child(drops)
+	drops._rng.seed = 5
+	var steel := 0
+	var stones := 0
+	for k in 4000:
+		drops._coming = ""
+		drops.plan(3 + k % 20)
+		steel += int(drops._coming in SkyDrops.BLADES)
+		stones += int(drops._coming == "sasso")
+	check("a weapon in about one fight out of twenty", steel > 150 and steel < 260, "%d of 4000" % steel)
+	check("a stone in about one out of five", stones > 680 and stones < 920, "%d of 4000" % stones)
+	drops._coming = ""
+	for k in 500:
+		drops.plan(k % 3)
+		check_quiet(not drops._coming in SkyDrops.BLADES)
+	drops.queue_free()
+	m.queue_free()
+	await get_tree().process_frame
+	a = null
+	b = null
+	# A giant with a curved sword, the best thrust he has, a man with all his health.
+	var worst := 0.0
+	var pierced := [0]
+	var met := []
+	for id: String in ["sica", "gladio", "ascia", "sasso"]:
+		var g: GameFlow = load("res://scenes/main.tscn").instantiate()
+		g.persist = false
+		add_child(g)
+		g.story.best = 4
+		g.story.run = {depth = 4, health = 100.0, gifts = [], seed = 3, owed = false}
+		g.blades.impaled.connect(func(_h: HitEvent, _v: int, _q: float) -> void: pierced[0] += 1)
+		g.colosseum_fight()
+		while g._busy:
+			await ticks(1)
+		g.match_node.router.enabled = false
+		g.match_node.brain.mode = OpponentBrain.Mode.PASSIVE
+		check_quiet(g.match_node.router.touch.centers.has(TouchInput.Role.SWITCH))
+		g.match_node.router.set_kicking(false)
+		g.match_node.router.enabled = true
+		g.match_node.router.set_kicking(true)
+		check("kicks are allowed down there", g.match_node.router.kicking)
+		g.match_node.router.set_kicking(false)
+		g.match_node.router.enabled = false
+		var man := g.match_node.player
+		var giant := g.match_node.opponent
+		for k in 3:
+			giant.spawn_x = 0.60 + 0.10 * k
+			man.spawn_x = -0.60
+			g.match_node.reset()
+			g.rules.health = [100.0, 100.0]
+			g.blades.reset()
+			Gear.arm(giant, {arma = id})
+			await secs(0.6)
+			giant.intent.arm_active[1] = true
+			var back := Vector2(0.30, 0.0) if id != "ascia" else Vector2(0.28, 0.32)
+			var there := Vector2(-0.64, 0.02) if id != "ascia" else Vector2(-0.55, -0.35)
+			for i in 26:
+				giant.intent.arm_offset[1] = back * minf(i / 22.0, 1.0)
+				await ticks(1)
+			for i in 40:
+				giant.intent.arm_offset[1] = back.lerp(there, minf(i / 13.0, 1.0))
+				await ticks(1)
+			giant.intent.arm_active[1] = false
+			await secs(2.5)
+			worst = maxf(worst, 100.0 - g.rules.health[0])
+			met.append("%s %.0f" % [id, 100.0 - g.rules.health[0]])
+		get_tree().paused = false
+		Engine.time_scale = 1.0
+		g.queue_free()
+		await get_tree().process_frame
+	check("the blade still goes in", pierced[0] > 1, "%d %s" % [pierced[0], met])
+	check("one blow, however good, leaves three quarters of a man", worst > 4.0 and worst < 26.0, "%.1f" % worst)
+	# Weight. The same punches on three men.
+	m = load("res://scenes/playground.tscn").instantiate()
+	add_child(m)
+	m.router.player = null
+	var rules := FightRules.new()
+	add_child(rules)
+	rules.bind(m)
+	var moved := {}
+	for kg: float in [70.0, 84.0, 130.0, 145.0]:
+		for full: bool in [false, true]:
+			var foe := BodyProfile.new()
+			foe.total_mass = kg
+			var me := BodyProfile.new()
+			me.total_mass = 82.0
+			m.set_fighters(me, foe, null, null)
+			m.router.player = null
+			a = m.player
+			b = m.opponent
+			var most := 0.0
+			for k in 2:
+				await place(0.95)
+				rules.start_round()
+				rules.active = true
+				b.intent.arm_active = [true, true]
+				b.intent.arm_offset = [Vector2(0.20, -0.55), Vector2(0.20, -0.55)]
+				await secs(0.4)
+				a.intent.arm_active[1] = true
+				var pull := Vector2(-0.44, 0.0) if full else Vector2(-0.24, 0.0)
+				await draw_path(a, 1, [pull, Vector2(0.64, 0.12)], [0.24, 0.09])
+				for i in 40:
+					await ticks(1)
+					most = maxf(most, b.wall.sent)
+				a.intent.arm_active[1] = false
+			moved["%d %s" % [kg, "full" if full else "half"]] = snappedf(most, 0.1)
+	print("  ", moved)
+	check("light men fly", moved["70 full"] > 2.0 and moved["84 full"] > 1.8)
+	check("a giant ignores an ordinary good punch", moved["130 half"] == 0.0 and moved["145 half"] == 0.0)
+	check("a perfect one moves him a little", moved["130 full"] > 0.6 and moved["130 full"] < moved["84 full"] * 0.75)
+	# The light. However slow the machine, the sun keeps its shadows.
+	m.set_arena(&"colosseum")
+	Platform.is_mobile = true
+	for i in 200:
+		Platform._watch = 9.0
+		Platform._slow_time = 9.0
+		Platform._process(0.1)
+	var suns := m.arena.get_children().filter(func(n: Node) -> bool: return n is DirectionalLight3D and n.shadow_enabled)
+	check("a slow phone loses sharpness, never light", suns.size() == 1 and get_viewport().scaling_3d_scale > 0.55, "%.2f" % get_viewport().scaling_3d_scale)
+	Platform.is_mobile = false

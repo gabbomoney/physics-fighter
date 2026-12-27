@@ -62,7 +62,7 @@ const GIFTS := {
 	"gambe": {name = "Mani svelte", text = "Velocità +1", stat = 1},
 	"polmoni": {name = "Polmoni di ferro", text = "Fiato +1", stat = 2},
 	"pelle": {name = "Pelle dura", text = "Resistenza +1", stat = 3},
-	"folla": {name = "La folla ti ama", text = "Dal cielo cade più roba, e più vicino a te"},
+	"folla": {name = "La folla ti ama", text = "Un po' più spesso ti lanciano qualcosa, e più vicino"},
 	"sangue": {name = "Sete di sangue", text = "Quando fai sanguinare, un po' di vita torna a te"},
 	"occhio": {name = "Occhio di falco", text = "Dopo una schivata hai più tempo per colpire"}}
 

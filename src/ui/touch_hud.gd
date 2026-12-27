@@ -36,8 +36,7 @@ func _draw() -> void:
 	draw_circle(knob, 40.0, FILL_ON)
 	_button(TouchInput.Role.ARM_L, "SX", touch.arms[0].active, touch.arms[1].active)
 	_button(TouchInput.Role.ARM_R, "DX", touch.arms[1].active, touch.arms[0].active)
-	if touch.kicks:
-		_draw_switch()
+	_draw_switch()
 	_draw_free_area()
 	# While dragging, the tether shows exactly what the hand is told to do.
 	for i: int in touch.fingers:

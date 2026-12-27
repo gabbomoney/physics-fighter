@@ -112,9 +112,12 @@ Semplificazioni dichiarate:
 ## Colosseo
 - Sopravvivenza a mani nude: un uomo dopo l'altro, la vita resta quella, dopo ogni vittoria un dono. La morte chiude la corsa (`Story.run`), i record e la forza restano.
 - `src/game/gladiators.gd`: tipi di avversario (toro, torre, tasso...), un gigante ogni cinque, doni, ranghi. `foe(depth, seed)` dà sempre lo stesso uomo per la stessa corsa.
-- `src/game/sky_drops.gd`: ogni tanto cade qualcosa. Lo prende chi ci sta sopra senza essere colpito per `BEND` secondi. Tutto si rompe o si perde cadendo. Il sasso è `blunt`: un pugno più pesante, senza lama.
+- `src/game/sky_drops.gd`: `plan()` decide prima dell'incontro se cadrà qualcosa: un'arma in uno scontro su venti (mai contro i primi tre), un sasso in uno su cinque, mai due cose. Lo prende chi ci sta sopra senza essere colpito per `BEND` secondi. Il sasso è `blunt`: un pugno più pesante, senza lama.
 - `src/look/gear.gd`: `_steer()` è il polso. Mano dritta = punta in avanti, mano dall'alto o dal basso = fendente. `pierce()` lascia passare la lama nel corpo, `leave_in()` la lascia al morto. Le armature (`armoury.gd`) ci sono ancora ma nessuno le indossa.
 - `src/game/blade_rules.gd`: cosa fa un filo di lama. Un arto si perde solo su un uomo sotto `WORN`, con una ferita oltre `DEEP` nello stesso segmento e un ultimo taglio oltre `CLEAN`.
+- `BladeRules.MOST`: quanta vita può togliere al massimo un colpo d'arma, chiunque la tenga.
+- `Story.look`: capelli, barba, pelle e pantaloncini scelti dal giocatore. Petto e piedi restano nudi, la forza si guadagna solo combattendo.
+- `FightRules._send(speed, effort)`: la spinta dipende dal rapporto dei pesi. Chi pesa metà più di te si muove solo con un colpo perfetto.
 - `BloodSystem.savage`: più sangue, la sabbia non si pulisce tra un uomo e l'altro.
 - Prove: `saves`, `gladiators`, `gladiators_more`.
 
@@ -126,3 +129,7 @@ Semplificazioni dichiarate:
 - `Gym` sono i quattro allenamenti giocati; il voto (0-3) decide quanto vale la seduta.
 - Cadute: `Fighter.drop()` per i KO (rigido o svuotato), `ArmController.let_go()` spegne la guida delle mani e `RagdollRig.hold_shoulders()` stringe le spalle ai limiti veri. Mai lasciare la guida accesa su un corpo a terra.
 - `tests/human_bot.gd` gioca come una persona con il telefono: serve a misurare la difficoltà.
+
+## Luce
+- Le ombre del sole non si spengono mai durante il gioco: nel browser (renderer Compatibility) un sole senza ombre è disegnato in un altro modo e tutta l'immagine si scurisce. Se il telefono fatica, `Platform` abbassa solo la risoluzione, a passi del 4%.
+- Prova: `fairness`.

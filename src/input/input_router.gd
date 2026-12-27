@@ -5,7 +5,6 @@ extends Node
 
 var player: Fighter
 var kicking := false          ## The two strike controls drive arms or legs.
-var kicks := true             ## The arena is for hands only.
 var enabled := true            ## Off during menus and between rounds.
 var touch: TouchInput
 var desktop: DesktopInput
@@ -24,10 +23,9 @@ func _ready() -> void:
 
 
 func set_kicking(on: bool) -> void:
-	if on == kicking or on and not (enabled and kicks):
+	if on == kicking or on and not enabled:
 		return
 	kicking = on
-	touch.kicks = kicks
 	touch.kicking = on
 	# What the thumbs are holding must not jump from an arm to a leg.
 	for side in 2:

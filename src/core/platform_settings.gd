@@ -9,7 +9,6 @@ const QUALITY_TICKS: Array[int] = [90, 120, 180]
 
 var is_mobile := false
 var show_touch_controls := false
-var shadows := true               ## Dropped automatically when the frame rate suffers.
 ## Metres on the fighting plane per canvas pixel. The camera keeps it up to date, so
 ## the fist covers on screen the same distance as the finger.
 var metres_per_pixel := 0.0035
@@ -28,12 +27,15 @@ func _ready() -> void:
 	if OS.has_feature("web") and is_mobile:
 		# WebAssembly on one thread is several times slower than a native build.
 		Tuning.physics_quality = 0.0
+	if is_mobile:
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)      # From the first frame, for good.
 	apply_quality()
 	apply_gravity.call_deferred()
 
 
-## Watches the real frame rate and gives up the expensive things first: shadows, then
-## internal resolution. It never touches the physics.
+## Watches the real frame rate and gives up a little sharpness at a time, too little to be
+## noticed. It never touches the physics, and never the light: in a browser a sun without
+## shadows is drawn in another way, and the whole picture goes dark in the middle of a fight.
 func _process(dt: float) -> void:
 	if not is_mobile or get_tree().paused:
 		return
@@ -41,13 +43,9 @@ func _process(dt: float) -> void:
 	if _watch < 3.0:
 		return
 	_slow_time = _slow_time + dt if Engine.get_frames_per_second() < 46 else maxf(_slow_time - dt * 0.5, 0.0)
-	if _slow_time > 3.5:
+	if _slow_time > 1.5 and get_viewport().scaling_3d_scale > 0.62:
 		_slow_time = 0.0
-		if shadows:
-			shadows = false
-			quality_applied.emit(Engine.physics_ticks_per_second)
-		elif get_viewport().scaling_3d_scale > 0.65:
-			get_viewport().scaling_3d_scale -= 0.15
+		get_viewport().scaling_3d_scale -= 0.04
 
 
 ## iPads present themselves as Macs, but no Mac has a touchscreen.

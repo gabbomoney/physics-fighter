@@ -491,6 +491,8 @@ func erase_career() -> void:
 func open_hub_tab(which: int) -> void:
 	if page == Page.COLOSSEUM:
 		hub_tab = which
+		# Beside the choices he stands closer and to the right.
+		_present(0, Vector2(1.06, 3.35) if which == 1 else Vector2(0.98, 3.9), 0.85, MenuScreen.PANEL if which == 1 else 0.0)
 		menu.show_colosseum()
 	elif which == 2:
 		open_outfit()
@@ -771,8 +773,6 @@ func _stage_colosseum() -> void:
 	blood.savage = true
 	blood.set_sand(true)
 	drops.clear()
-	match_node.router.kicks = false
-	match_node.router.touch.kicks = false
 
 
 func _leave_colosseum() -> void:
@@ -785,9 +785,6 @@ func _leave_colosseum() -> void:
 	rules.mortal = false
 	blood.savage = false
 	blood.set_sand(false)
-	match_node.router.kicks = true
-	match_node.router.touch.kicks = true
-	match_node.brain.fists = false
 	hud.badge = "KO"
 	match_node.set_arena(Arena.IDS[place])
 
@@ -826,6 +823,16 @@ func take_gift(id: String) -> void:
 		colosseum_fight()
 	else:
 		open_colosseum()
+
+
+## Hair, beard, skin, trunks. What he is worth in a fight is only earned in there.
+func restyle_hero(key: String, value: int) -> void:
+	story.look = Build.sanitize(story.look.merged({key: value}, true))
+	story.save()
+	match_node.redress(0, Gladiators.build(story.hero()))
+	_stand_easy()
+	_apply_turn()
+	menu.show_colosseum()
 
 
 func restart_story() -> void:
@@ -878,7 +885,6 @@ func _begin(which: int, level: int) -> void:
 	rules.damage_scale = [1.0, lerpf(0.66, 1.42, skill)]
 	if in_colosseum:
 		match_node.brain.become(foe_temper)
-		match_node.brain.fists = true
 		match_node.brain.greed = arena_foe.greed
 		match_node.brain.tempt(NAN)
 		# The first men are as green as he is; the last ones forgive nothing.
@@ -886,6 +892,7 @@ func _begin(which: int, level: int) -> void:
 		rules.counter_time += 0.35 * story.gift_count("occhio")
 		drops.favour = story.gift_count("folla")
 		drops.clear()
+		drops.plan(story.run.depth)
 		for part: Array in [["soft", 1.35], ["hard", 0.62]]:
 			if arena_foe.has(part[0]):
 				rules.softness[1][arena_foe[part[0]]] = part[1]

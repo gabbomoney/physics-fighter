@@ -3,7 +3,9 @@ extends RefCounted
 ## Survival in the arena. A run is one life: man after man, wounds stay, every victory
 ## earns a gift. Death ends the run, never what was learned. Saved at every change.
 
-const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run"]
+const KEYS: Array[String] = ["best", "wins", "losses", "limbs", "stats", "owned", "worn", "log", "run", "look"]
+## What can be chosen: chest and feet stay bare.
+const LOOKS: Array[String] = ["hair", "hair_color", "beard", "skin", "bottom_color"]
 const GROWS: Array[int] = [0, 3, 1, 2]        ## Which quality each new record improves, in turn.
 const REST := 22.0                            ## Life that comes back on its own between two men.
 const DEEPEST := 999
@@ -16,6 +18,7 @@ var stats: Array = [4, 4, 4, 4]
 var owned: Array = ["rudis"]          ## Armour won in the first version, kept for when it returns.
 var worn := {"arma": "rudis"}
 var log: Array = []
+var look := {}                        ## How the player wants him: only what he changed.
 var run := {}                         ## { depth, health, gifts, seed }
 var persist := true
 
@@ -69,6 +72,7 @@ func hero() -> Dictionary:
 	for id: String in run.gifts:
 		if Gladiators.GIFTS[id].has("stat"):
 			e.stats[Gladiators.GIFTS[id].stat] = mini(e.stats[Gladiators.GIFTS[id].stat] + 1, 14)
+	e.look.merge(look, true)
 	e.look["muscle"] = clampf(0.42 + best * 0.035 + run.gifts.size() * 0.025, 0.42, 1.0)
 	return e
 
@@ -151,6 +155,12 @@ func from_dict(d: Dictionary) -> void:
 	log = []
 	if d.get("log") is Array:
 		log = d.log.filter(func(v: Variant) -> bool: return v is String).slice(0, 6)
+	look = {}
+	if d.get("look") is Dictionary:
+		var clean := Build.sanitize(d.look)
+		for key in LOOKS:
+			if clean.has(key):
+				look[key] = clean[key]
 	begin(0)
 	var r: Variant = d.get("run")
 	if r is Dictionary:

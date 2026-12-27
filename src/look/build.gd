@@ -5,7 +5,7 @@ extends Resource
 const SKINS: Array[Color] = [Color("e8b796"), Color("d79e78"), Color("b97a52"), Color("a06a48"), Color("7d5138")]
 const HAIR_COLORS: Array[Color] = [Color("17120f"), Color("3a2417"), Color("6e4526"), Color("a5442a"), Color("b9b4ab"), Color("b88d4c"), Color("4f3220"), Color("8c5b35")]
 const HAIRS: Array[StringName] = [&"rasato", &"corto", &"cresta", &"indietro", &"riccio", &"calvo", &"mosso", &"frangia", &"trecce"]
-const HAIR_NAMES: Array[String] = ["Rasati", "Corti", "Cresta", "All'indietro", "Ricci", "Calvo", "Mossi", "Frangia", "Trecce"]
+const HAIR_NAMES: Array[String] = ["Rasati", "Corti", "Cresta", "Indietro", "Ricci", "Calvo", "Mossi", "Frangia", "Trecce"]
 const BEARDS: Array[StringName] = [&"nessuna", &"ispida", &"piena", &"baffi", &"pizzetto"]
 const BEARD_NAMES: Array[String] = ["No", "Ispida", "Piena", "Baffi", "Pizzetto"]
 const TATTOO_NAMES: Array[String] = ["Nessuno", "Braccio", "Petto e braccia", "67"]

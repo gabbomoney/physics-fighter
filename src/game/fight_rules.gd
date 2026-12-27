@@ -164,7 +164,7 @@ func rise(who: int) -> void:
 
 ## Damage from an edge: no combos, no counts, just what it did.
 func wound(attacker: int, victim: int, amount: float, hit: HitEvent) -> void:
-	amount *= damage_scale[attacker] * (1.35 if counter_left[attacker] > 0.0 else 1.0)
+	amount *= minf(damage_scale[attacker], 1.0) * (1.2 if counter_left[attacker] > 0.0 else 1.0)
 	counter_left[attacker] = 0.0
 	landed[attacker] += 1
 	dealt[attacker] += amount
@@ -285,12 +285,18 @@ func _on_crash(who: int, speed: float, side: float, soft: bool) -> void:
 	slammed.emit(who, amount, speed, side, soft)
 
 
-## Good blows move people. Heavy men less, strong men more.
-func _send(hit: HitEvent, speed: float) -> void:
-	var mass := hit.defender.profile.total_mass
+## Good blows move people. How much depends on who throws and who takes: a man half as heavy
+## again does not budge for less than a perfect one, fully loaded, clean and with fresh lungs.
+## effort 0..1: how well it was thrown.
+func _send(hit: HitEvent, speed: float, effort: float) -> void:
+	var ratio := hit.defender.profile.total_mass / hit.attacker.profile.total_mass
+	var heavy := smoothstep(1.10, 1.55, ratio)
+	if effort < 0.82 * heavy:
+		return
+	speed *= clampf(1.0 / sqrt(ratio), 0.6, 1.25) * clampf(hit.attacker.profile.power, 0.95, 1.3) * lerpf(1.0, 0.55, heavy)
 	if speed > 1.8 and hit.defender.wall.room() < 1.8:
-		speed *= 1.95                    # With a wall that close, a good blow is meant to get him there.
-	hit.defender.wall.send(hit.attacker.facing_basis().x.x, speed * clampf(88.0 / mass, 0.72, 1.2) * clampf(hit.attacker.profile.power, 0.95, 1.3))
+		speed *= lerpf(1.95, 1.2, heavy) # With a wall that close, a good blow is meant to get him there.
+	hit.defender.wall.send(hit.attacker.facing_basis().x.x, speed)
 
 
 func _on_hit(hit: HitEvent) -> void:
@@ -311,7 +317,7 @@ func _on_hit(hit: HitEvent) -> void:
 			_loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] = false
 			health[victim] = maxf(health[victim] - minf(hit.impulse * 0.05, 2.5), 1.0)
 		if _loaded[attacker * 4 + RagdollRig.limb_of(hit.striker)] and _weight[attacker * 4 + RagdollRig.limb_of(hit.striker)] > 0.5:
-			_send(hit, 1.6)              # The guard holds, the feet do not.
+			_send(hit, 1.6, 0.4)              # The guard holds, the feet do not.
 		damaged.emit(victim, 0.0, hit, false)
 		return
 	# One punch, one hit: a fist that stays against the face or brushes neck and chest on
@@ -338,7 +344,7 @@ func _on_hit(hit: HitEvent) -> void:
 	amount *= toll * damage_scale[attacker] * (1.6 if counter else 1.0) * (1.0 + 0.06 * mini(combo[attacker], 5))
 	var stone := hit.attacker.gear != null and not hit.attacker.gear.bladed() and hit.striker == Seg.HAND_R
 	if stone:
-		amount *= 1.9
+		amount *= 1.35
 	if hit.defender.arms.is_guarding(0) and hit.defender.arms.is_guarding(1):
 		# A high guard covers the head. The belly is the way around it.
 		amount *= 0.40 if hit.target in [Seg.HEAD, Seg.NECK] else 0.90
@@ -358,7 +364,7 @@ func _on_hit(hit: HitEvent) -> void:
 	_repeats[attacker] = repeats
 	if amount > 1.3 * toll:   # A graze does not spoil a dodge.
 		_dodge_test[victim] = -1.0
-	amount = minf(amount, (36.0 if stone else 24.0) * lerpf(toll, 1.0, 0.15))
+	amount = minf(amount, 24.0 * lerpf(toll, 1.0, 0.15))
 	blows[attacker][Temper.habit(limb, _dip[arm], _weight[arm], hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS])] += amount
 	hit.weight = _weight[arm]
 	_loaded[arm] = false
@@ -368,10 +374,11 @@ func _on_hit(hit: HitEvent) -> void:
 		# Body shots empty the lungs, the belly most of all.
 		stamina[victim] = maxf(stamina[victim] - amount / toll * (0.022 if hit.target == Seg.ABDOMEN else 0.012), 0.0)
 	var force := clampf((amount / toll - 4.5) / 8.0, 0.0, 1.0)
-	if _weight[arm] > 0.45 and amount / toll > 2.5:
+	if _weight[arm] > 0.45 and amount / toll > 2.5 * minf(hit.attacker.profile.total_mass / hit.defender.profile.total_mass, 1.0):
 		force = maxf(force, 0.42 * _weight[arm] + 0.10)     # All his weight was behind it.
 	if force > 0.0 or kick and hit.target in [Seg.CHEST, Seg.ABDOMEN, Seg.PELVIS]:
-		_send(hit, maxf(lerpf(1.7, 4.8, force), 3.4 if kick else 0.0))
+		var clean := 1.0 if hit.target in [Seg.HEAD, Seg.NECK, Seg.ABDOMEN] else 0.85
+		_send(hit, maxf(lerpf(1.7, 4.8, force), 3.4 if kick else 0.0), clean * _fresh[arm] * _weight[arm] + (0.15 if counter else 0.0))
 	landed[attacker] += 1
 	combo[attacker] += 1
 	best_combo[attacker] = maxi(best_combo[attacker], combo[attacker])
@@ -386,9 +393,9 @@ func _on_hit(hit: HitEvent) -> void:
 	round_damage[attacker] += amount
 	dealt[attacker] += amount
 	if hit.target < Seg.THIGH_L:
-		drew_blood.emit(hit, victim, clampf(amount / (8.0 * toll), 0.0, 1.0), 0.7 if kick else (_hands(attacker)[2] * (2.2 if stone else 1.0)))
+		drew_blood.emit(hit, victim, clampf(amount / (8.0 * toll), 0.0, 1.0), 0.7 if kick else (_hands(attacker)[2] * (1.6 if stone else 1.0)))
 	if stone:
-		hit.defender.receive_shock(hit.target, 9.0)
+		hit.defender.receive_shock(hit.target, 4.0)
 		stoned.emit(attacker, hit)
 	damaged.emit(victim, amount, hit, counter)
 	if health[victim] <= 0.0:
