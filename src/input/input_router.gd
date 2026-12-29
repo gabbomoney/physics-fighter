@@ -5,6 +5,8 @@ extends Node
 
 var player: Fighter
 var kicking := false          ## The two strike controls drive arms or legs.
+var fists_only := false       ## Boxing: the feet stay on the ground.
+signal refused                 ## He asked for his legs where they are not allowed.
 var enabled := true            ## Off during menus and between rounds.
 var touch: TouchInput
 var desktop: DesktopInput
@@ -23,6 +25,9 @@ func _ready() -> void:
 
 
 func set_kicking(on: bool) -> void:
+	if on and fists_only:
+		refused.emit()
+		return
 	if on == kicking or on and not enabled:
 		return
 	kicking = on

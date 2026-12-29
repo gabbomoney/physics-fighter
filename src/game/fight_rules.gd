@@ -13,6 +13,7 @@ signal counted(who: int)               ## Out of energy, but he may beat the cou
 signal combo_changed(who: int, count: int)
 signal slammed(who: int, amount: float, speed: float, side: float, soft: bool)   ## Against a wall, a car, a fence, the ropes.
 signal stoned(attacker: int, hit: HitEvent)   ## Hit with what he had in his hand.
+signal shoved(who: int)                ## Up again with his back to the wall: he makes himself room.
 signal drew_blood(hit: HitEvent, victim: int, power: float, cut: float)
 
 const Seg := BodyProfile.Seg
@@ -55,6 +56,8 @@ var effort: Array[float] = [1.0, 1.0]         ## Breath a blow costs...
 var agility: Array[float] = [1.0, 1.0]        ## ...and a dodge.
 var bruise: Array[float] = [1.0, 1.0]         ## How much the wall hurts him.
 var guarded: Array[float] = [1.0, 1.0]        ## Everything he takes is multiplied by this.
+var mend: Array[float] = [0.0, 0.0]           ## More health back between two rounds.
+var most_downs := MAX_DOWNS
 var toll := 1.0                               ## What every fist and kick costs: lower = longer fights.
 var softness: Array[Dictionary] = [{}, {}]    ## Per victim: part of the body -> how much more it hurts.
 
@@ -63,6 +66,7 @@ var dealt: Array[float] = [0.0, 0.0]          ## Damage over the whole fight.
 var downs: Array[int] = [0, 0]                ## Counts suffered in the whole fight.
 var round_downs: Array[int] = [0, 0]
 var falls: Array[int] = [0, 0]                ## Times on the canvas, for any reason.
+var round_falls: Array[int] = [0, 0]
 var blows: Array[Array] = [[0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0]]   ## Damage by kind (Temper.habit).
 var _last_blow: Array[float] = [0.0, 0.0]
 
@@ -100,7 +104,9 @@ func _watch_fighters() -> void:
 		fighter(who).state_changed.connect(func(s: Fighter.State) -> void:
 			if s == Fighter.State.FALLING and active:
 				falls[who] += 1
+				round_falls[who] += 1
 				knocked_down.emit(who))
+		fighter(who).stood.connect(func() -> void: _make_room(who))
 		fighter(who).wall.crashed.connect(func(speed: float, side: float, soft: bool) -> void: _on_crash(who, speed, side, soft))
 		fighter(who).wall.escaped.connect(func() -> void:
 			stamina[who] = maxf(stamina[who] - 0.06, 0.0))
@@ -113,9 +119,10 @@ func fighter(who: int) -> Fighter:
 ## fresh: a new fight. Otherwise the corner only patches up a little.
 func start_round(fresh := true) -> void:
 	for who in 2:
-		health[who] = 100.0 if fresh else minf(health[who] + 14.0 * fighter(who).profile.wind, 100.0)
+		health[who] = 100.0 if fresh else minf(health[who] + 14.0 * fighter(who).profile.wind + mend[who], 100.0)
 	round_damage = [0.0, 0.0]
 	round_downs = [0, 0]
+	round_falls = [0, 0]
 	_habit = [-1, -1]
 	stamina = [1.0, 1.0]
 	combo = [0, 0]
@@ -151,6 +158,8 @@ func level_field() -> void:
 	agility = [1.0, 1.0]
 	bruise = [1.0, 1.0]
 	guarded = [1.0, 1.0]
+	mend = [0.0, 0.0]
+	most_downs = MAX_DOWNS
 	counter_time = COUNTER_TIME
 
 
@@ -168,7 +177,7 @@ func form(who: int) -> float:
 
 ## After this many times on the canvas nobody lets him go on.
 func can_rise(who: int) -> bool:
-	return downs[who] <= MAX_DOWNS
+	return downs[who] <= most_downs
 
 
 ## 0..1+, how badly the last blow left him: how hard it was and where, how often he has
@@ -222,6 +231,8 @@ func _physics_process(dt: float) -> void:
 		_threat[who] += dt
 		# A clean punch does not drop a fresh man: he must be worn down or out of breath.
 		f.grit = lerpf(0.42, 1.10, smoothstep(0.10, 0.80, 1.0 - health[who] / 100.0)) * lerpf(1.25, 1.0, f.arms.vigor)
+		if not mortal:                 # Each time he goes down he learns to stay up.
+			f.grit /= 1.0 + 0.40 * round_falls[who]
 		_rest[who] += dt
 		counter_left[who] = maxf(counter_left[who] - dt, 0.0)
 		for side in 4:
@@ -280,6 +291,16 @@ func _physics_process(dt: float) -> void:
 				counter_left[who] = counter_time
 				stamina[who] = minf(stamina[who] + 0.22, 1.0)
 				perfect_dodge.emit(who)
+
+
+## Nobody is beaten twice against the same wall: whoever gets up there pushes the other away.
+func _make_room(who: int) -> void:
+	var man := fighter(who)
+	var foe := fighter(1 - who)
+	if not active or foe.state >= Fighter.State.FALLING or man.wall.room() > 1.25 or _gap() > 1.45:
+		return
+	foe.wall.send(man.facing_basis().x.x, 4.6 * clampf(sqrt(man.profile.total_mass / foe.profile.total_mass), 0.75, 1.25))
+	shoved.emit(who)
 
 
 func _hands(who: int) -> Array:

@@ -3,14 +3,14 @@
 Gioco di combattimento 3D basato sulla fisica: i pugni non sono animazioni, li guidi tu. Godot 4.8, Jolt Physics.
 Si gioca offline, da soli, su telefono o computer.
 
-- **Nove lottatori originali** in tre categorie di peso, più trenta avversari generati per la carriera.
+- **Settantuno lottatori originali**, più quelli che riempiono le classifiche delle leghe.
 - **Corpi scolpiti dal codice**: muscoli, grasso, volto, barba, tatuaggi. Allenandosi il fisico cambia davvero.
 - **Aspetto a scelta**: petto nudo, canotta, maglietta o felpa; pantaloncini o pantaloni; guantoni,
   guantini MMA o mani nude; colori, capelli, barba, tatuaggi.
 - **Sangue dinamico**: schizza nella direzione del colpo, cola, macchia pelle e vestiti, resta a terra e si secca.
   Si può ridurre o spegnere.
 - **Tre formati**: 3 round da 1:30, 5 round da 1:30 con decisione ai punti, oppure fino all'ultimo sangue.
-- **Carriera**: si parte fuori classifica, si sale fino alla cintura e si cambia categoria.
+- **Carriera**: sei storie diverse, dalla strada al Messico o alla Russia fino a cinque leghe, con allenatori, manager, contratti e un nemico personale. Tre pesi, sempre a scelta.
 - **Conta l'abilità**: chi schiva mentre l'altro carica guadagna un contrattacco molto più forte;
   chi tira a caso resta senza fiato.
 

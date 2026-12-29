@@ -5,6 +5,20 @@ extends RefCounted
 ## brink: they are about to go. Whoever has little to say (see QUIET) never borrows words.
 
 const LINES := {
+	&"orso": {mid = ["Tu correre. Io aspettare.", "Neve più dura di te.", "Vieni qui, fa caldo vicino a me.", "Io non fretta. Io inverno lungo.", "Zampa destra o zampa sinistra?"],
+		hit = ["Zampata.", "Tu volato!"], ouch = ["Hm. Miele.", "Ancora, lì prude."], brink = ["Sento... tana... lontana..."]},
+	&"luchador": {mid = ["La terza fila mi vede bene?", "Questa si chiama la Colomba Ubriaca!", "La maschera resta su, sia chiaro.", "Un applauso anche per lui, dai!", "Aspetta, la rifaccio più bella."],
+		hit = ["¡OLÉ!", "E la gente impazzisce!"], ouch = ["Mi hai storto la maschera!", "Non sulla faccia! È in affitto!"], brink = ["Abbassate... le luci..."]},
+	&"gallo": {mid = ["Quando parto te ne accorgi dopo.", "Sto ricaricando. Non guardare.", "Beccata in arrivo!", "Nel mio cortile si balla così.", "Conta fino a tre. Non ci arrivi."],
+		hit = ["Cinque! Preso!", "Becco!"], ouch = ["Le penne!", "Mi hai preso mentre respiravo!"], brink = ["Un'altra raffica... solo una..."]},
+	&"bombardiere": {mid = ["Lo senti che si carica?", "Non lo tiro finché non sono sicuro.", "Sto prendendo le misure.", "Tre metri di rincorsa, tre denti.", "Più ti muovi, più mi diverto."],
+		hit = ["Boato.", "E ho tenuto il freno."], ouch = ["Mi hai fatto partire il colpo a vuoto!", "Questo mi ha svegliato."], brink = ["L'ultimo... lo tengo... per te..."]},
+	&"volpe": {mid = ["Il piede davanti, figliolo.", "Risparmia il fiato, che poi ti serve.", "Questa finta l'ho inventata io.", "Guardi le mani. Guarda i fianchi.", "Un tempo per un gancio così ti offrivano da bere."],
+		hit = ["Scuola vecchia.", "Quello non te lo aspettavi. Nessuno se lo aspetta."], ouch = ["La schiena! Piano con la schiena!", "Ben fatto. Peccato farlo a me."], brink = ["Mi manca... una sedia..."]},
+	&"zanzara": {mid = ["Bzz bzz.", "Sono qui. No, qui. No, qui.", "Hai un livido nuovo. Conta.", "Uno in più, uno in meno...", "Più ti agiti, più ti pungo."],
+		hit = ["Punto. Punto. Punto.", "Assaggiato."], ouch = ["Con la ciabatta no!", "Troppo grosso, quel pugno!"], brink = ["Sento... odore di zampirone..."]},
+	&"macchina": {mid = ["Uno. Due. Corpo. Gancio.", "Temperatura normale.", "Ritmo invariato.", "Resta in posizione.", "Pausa non prevista."],
+		hit = ["Pezzo conforme.", "Sequenza corretta."], ouch = ["Urto rilevato.", "Tolleranza superata."], brink = ["Olio... serve olio..."]},
 	&"toro": {mid = ["Il muro è dietro di te. Volevo dirtelo.", "Io una marcia sola ho, ma è buona.", "Non è rabbia. È peso.", "Lo senti il terreno? Sono io.", "Scansati, dai. Se ci riesci."],
 		hit = ["Permesso.", "Scusa, non freno."], ouch = ["Chi ha spento la luce?", "Ehi, le corna no!"], brink = ["Un'altra carica... l'ultima..."]},
 	&"ercole": {mid = ["Questo muscolo qui non ha nemmeno un nome.", "Mia madre mi pesava con le mucche.", "Ti piacciono? Le ho fatte io.", "Aspetta, trovo la luce giusta.", "Non sudo. Brillo."],

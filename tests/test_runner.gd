@@ -6,7 +6,7 @@ extends Node3D
 const Seg := BodyProfile.Seg
 const SCENARIOS: Array[String] = [
 	"momentum", "stand", "push", "walk", "arm_tracking", "strikes", "guard_block", "knockdown",
-	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours", "flesh", "manners", "giants",
+	"fall_recover", "repeated_hits", "chaos", "quality", "touch", "desktop", "sparring", "solid", "reach", "dodge", "swipe", "guided", "counter", "free_aim", "career", "bodies", "follow", "loading", "gestures", "crosstalk", "kicks", "saves", "ladder", "ladder_more", "ladder_last", "ladder_hard", "gladiators", "gladiators_more", "gladiators_deep", "gladiators_last", "tempers", "training", "falls", "walls", "fairness", "wits", "roles", "roles_more", "arms", "honours", "flesh", "manners", "giants", "career_road", "weights", "corner_trap",
 ]
 
 var m: Match
@@ -947,8 +947,8 @@ func saves() -> void:
 	var c := Career.new()
 	c.persist = false
 	c.start(4, Roster.build(4))
-	c.record_fight(9, true, true)
-	c.record_fight(8, false, false)
+	_night(c, true)
+	_night(c, false)
 	c.train(1)
 	check("a save is written", SaveStore.write(name, c.to_dict()))
 	var d := Career.new()
@@ -959,7 +959,7 @@ func saves() -> void:
 	broken.store_string("{\"time\": 99999")
 	broken.close()
 	d.from_dict(SaveStore.read(name))
-	check("a broken file falls back to the copy", d.wins == 1 and d.rank == c.rank)
+	check("a broken file falls back to the copy", d.wins == 1 and d.step == c.step and d.money == c.money)
 	for p: String in [path, path + ".old", path + ".new"]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
@@ -972,8 +972,16 @@ func saves() -> void:
 	check("a code brings everything back", back.kind == "career" and JSON.stringify(d.to_dict()) == JSON.stringify(c.to_dict()), "%d characters" % code.length())
 	var wrong := code.substr(0, 60) + ("A" if code[60] != "A" else "B") + code.substr(61)
 	check("a wrong letter is noticed", SaveStore.from_code(wrong).is_empty() and SaveStore.from_code("ciao").is_empty() and SaveStore.from_code("").is_empty())
-	d.from_dict({active = true, base = 999, rank = -5, stats = [99, "x", 3, 3], outfit = {skin = 400, hair = -9, top = 77}, belts = [7, 1, 1], met = {a = 3}})
-	check("absurd values are put right", d.base < Roster.FIGHTERS.size() and d.rank == 0 and d.stats[0] == 12 and d.outfit.skin < Build.SKINS.size() and d.belts == [1])
+	d.from_dict({active = true, base = 999, rank = -5, stats = [99, "x", 3, 3], outfit = {skin = 400, hair = -9, top = 77, mask = 3}, belts = [7, 1, 1], met = {a = 3}})
+	check("absurd values are put right", d.base < Roster.FIGHTERS.size() and d.stats[0] == 12 and d.outfit.skin < Build.SKINS.size() and d.titles == ["europa|1"] and d.build().mask == 0)
+	d.from_dict({active = true, base = 11, origin = "gelo", act = 40, league = "luna", table = {luna = [1], acl = [0, 99, "x"]}, titles = ["acl|7", "acl|1", 4], queue = ["meet:9", "event:nulla", "arrive:x:3", 8], coach = "nessuno", manager = "", next = {health = -900, foe = 99}, offers = [{league = "acl"}, 3], deal = 7, edge = 50, rival_score = "x"})
+	check("an impossible story too", d.act == 2 and d.league == "" and d.titles == ["acl|1"] and d.coach == "zima" and d.manager == "mila" and d.next.health == -40.0 and d.edge == 1.5 and d.offers.is_empty() and JSON.stringify(d.table) == '{"acl":[0,11,0]}', str([d.act, d.league, d.titles, d.coach, d.manager, d.next, d.edge, d.offers]))
+	check("and it goes on from there", d.scene().get("who", "") == "zub" and d.needs_deal() and d.proposals().size() >= 2, str([d.scene(), d.left, d.proposals().size()]))
+	# Careers of the version before had ranks, no story.
+	d.from_dict({active = true, base = 11, weight = 1, rank = 8, wins = 4, losses = 1, stats = [7, 6, 5, 5]})
+	check("an old beginner meets his story", d.origin == "marciapiede" and d.act == 0 and d.step == 2 and d.wins == 4 and d.stats == [7, 6, 5, 5] and d.moved and str(d.queue[0]) == "intro:0")
+	d.from_dict({active = true, base = 3, weight = 2, rank = 0, belts = [1, 2], wins = 30, stats = [11, 11, 11, 11]})
+	check("an old champion keeps his belts", d.licensed() and d.rank == 0 and d.titles == ["europa|1", "europa|2"] and d.left == 3 and d.bouts().any(func(b: Dictionary) -> bool: return b.kind == "final"))
 	BodyMesh.create(Roster.profile(d.entry(), d.stats), d.build(), null)
 	# The arena: a run is one life, records are for ever.
 	var s := Story.new()
@@ -1030,16 +1038,29 @@ func saves() -> void:
 	check("weights are given back", absf(a.rig.segments[Seg.HAND_R].mass - heavy) < 0.001 and is_equal_approx(a.profile.quickness, quick) and a.rig.bodies[Seg.HAND_R].get_shape_owners().size() == 1)
 
 
-## Career rules, no graphics involved.
-func career() -> void:
+## One career fight, without fighting it.
+func _night(c: Career, won: bool, which := 0, facts := {}) -> Dictionary:
+	var able := c.bouts()
+	var f := {left = 60.0, rounds = 1, ko = won, perfects = 1, kicks = 0.0, body = 0.1, downs = 0, with = 2, bonus = false}
+	f.merge(facts, true)
+	return c.close(able[mini(which, able.size() - 1)], won, f)
+
+
+func _raw(base := 4, heavy := -1) -> Career:
 	var c := Career.new()
 	c.persist = false
-	c.start(4, Roster.build(4))
-	check("starts unranked and raw", c.rank == 11 and c.outfit["muscle"] <= 0.34 and c.points == 2)
+	c.start(base, Roster.build(base), heavy)
+	return c
+
+
+## Career rules, no graphics involved.
+func career() -> void:
+	seed(3)
+	var c := _raw()
+	check("starts raw, in the street", c.outfit["muscle"] <= 0.34 and c.points == 2 and not c.licensed() and c.here() in ["strada", "messico", "russia"])
 	var before: float = c.outfit["muscle"]
 	c.train(3)
 	check("weights build muscle", c.outfit["muscle"] > before and c.points == 1)
-	check("can only reach three places up", c.can_challenge(10) and c.can_challenge(8) and not c.can_challenge(7) and not c.can_challenge(11))
 	var fat: float = c.outfit["fat"]
 	c.points = 3
 	c.train(2, 2)
@@ -1049,38 +1070,245 @@ func career() -> void:
 	check("a lazy session is only a part of a step", c.stats[2] == wind and c.xp[2] == 40)
 	c.train(2, 3)
 	check("a perfect one is more than a step", c.stats[2] == wind + 1 and c.xp[2] == 90)
-	var statue := Career.new()
-	statue.persist = false
-	statue.start(4, Roster.build(4))
-	var first := statue.physique()
-	statue.stats = [12, 12, 12, 12]
-	statue._shape()
-	check("from the street to a greek statue", first < 0.35 and statue.physique() > 0.95 and statue.physique_name() == "Statua greca", "%.2f -> %.2f" % [first, statue.physique()])
-	c.record_fight(8, true, true, 2)
-	check("he remembers what beat him", c.grudge(c._man(8).name) == 2 and c.grudge("nobody") == -1)
-	check("a win takes the place", c.rank == 8 and c.kos == 1)
-	c.record_fight(7, false, false)
-	check("a loss drops one place", c.rank == 9)
-	while c.rank > 1:
-		c.record_fight(c.rank - 1, true, false)
-	check("number one may fight for the title", c.can_challenge(0) and not c.can_move_up())
-	c.record_fight(0, true, true)
-	var challenger: String = c.opponent(-1).name
-	check("a champion has challengers", c.can_challenge(-1) and challenger != "")
-	c.record_fight(-1, true, true)
-	check("one goes, another comes", c.defences == 1 and c.rank == 0 and c.opponent(-1).name != challenger)
-	check("belt won, next class open", c.belts == [c.weight] and c.can_move_up())
-	c.move_up()
-	check("new class starts from the bottom", c.rank == 11 and c.weight == 2)
+	# Two men to choose from: the harder one pays more.
+	var able := c.bouts()
+	check("there is a choice, and it has a price", able.size() == 2 and able[1].purse > able[0].purse and able[1].level > able[0].level and able[0].foe.name != able[1].foe.name)
+	var foe: String = able[0].foe.name
+	var paid := _night(c, false)
+	check("who loses down there gets nothing", paid.money == 0 and c.money == 0 and c.step == 0 and c.history(foe) == [0, 1])
+	c.queue.clear()
+	paid = _night(c, true)
+	check("who wins is paid", paid.money > 0 and c.money == paid.money and c.step == 1 and c.kos == 1 and c.fame > 0)
+	check("he remembers what beat him", c.grudge(foe) == 2 and c.grudge("nobody") == -1)
+	# He is measured by how he wins.
+	var easy := _raw()
+	var hard := _raw()
+	var level: int = easy.bouts()[0].level
+	for i in 3:
+		_night(easy, true, 0, {left = 95.0})
+		_night(hard, false)
+	check("whoever walks through them meets better ones", easy.edge > 0.5 and hard.edge < -0.2, "%.2f %.2f" % [easy.edge, hard.edge])
+	check("whoever falls gets a hand", hard.bouts()[0].level < level, "%d %d" % [hard.bouts()[0].level, level])
+	# Contracts.
+	c = _raw(11)
+	c.act = 2
+	c.manager = "sal"
+	c.fame = 60
+	c.queue.clear()
+	var offers := c.proposals().duplicate(true)
+	check("three leagues on the table", offers.size() == 3 and c.needs_deal() and c.bouts().is_empty())
+	check("the same tomorrow", JSON.stringify(c.proposals()) == JSON.stringify(offers))
+	var said := {}
+	for i in 60:
+		seed(i)
+		c.offers = offers.duplicate(true)
+		said[c.haggle(0)] = true
+	check("asking for more may go well, badly or nowhere", said.size() == 3, str(said.keys()))
+	c.offers = offers.duplicate(true)
+	c.offers[0].clause = "tutto"
+	c.sign_deal(0)
+	c.queue.clear()
+	check("signed", c.league == offers[0].league and c.left == offers[0].fights and c.rank == 11 and c.bouts().size() == 2)
+	check("all or nothing means nothing", _night(c, false).money == 0)
+	var purse: int = c.money
+	paid = _night(c, true)
+	check("the manager takes his part", c.rank == 10 and paid.cut > 0 and c.money == purse + paid.money)
+	c.left = 50
+	while c.rank > 0:
+		_night(c, true)
+	check("the belt", c.has_title(c.league, 1) and c.bouts()[0].kind == "defence")
+	var man: String = c.bouts()[0].foe.name
+	_night(c, true)
+	check("a champion has challengers, always new", c.defences == 1 and c.bouts()[0].foe.name != man)
+	c.set_weight(2)
+	check("another weight, another ladder", c.rank == 11 and c.titles.size() == 1)
+	c.set_weight(1)
+	check("and back", c.rank == 0)
+	_night(c, false)
+	check("a belt can be lost, not forgotten", c.rank == 1 and c.titles.size() == 1)
+	# Whoever stands at the corner is felt in the fight.
+	for id: String in People.COACHES:
+		var rules := FightRules.new()
+		var plain := JSON.stringify([rules.effort, rules.craft, rules.guarded, rules.agility, rules.counter_time, rules.rhythm, rules.mend])
+		c.coach = id
+		c.arm(rules)
+		check_quiet(plain != JSON.stringify([rules.effort, rules.craft, rules.guarded, rules.agility, rules.counter_time, rules.rhythm, rules.mend]))
+		rules.free()
+	c.money = 100
+	check("a trainer has a price", not c.hire("ada") and c.coach != "zurda")
+
+
+## Every story, walked to the end more than once, with whatever happens on the way.
+func career_road() -> void:
+	var events := {}
+	var foes := {}
+	var broken := []
+	var longest := 0
+	var origins := {}
+	for id: String in Saga.ORIGINS:
+		for turn in 6:
+			seed(100 + turn)
+			var c := Career.new()
+			c.persist = false
+			c.start(11, Roster.build(11), turn % 3)
+			c.queue.clear()
+			c.seen.clear()
+			c._begin_story(id)
+			var stages := {}
+			var nights := 0
+			var told := 0
+			while not c.legend and nights < 140:
+				for guard_ in 30:
+					var s := c.scene()
+					if s.is_empty():
+						break
+					told += 1
+					check_quiet(not "{" in s.say and Circuits.PLACES.has(s.place) and (s.who == "" or not People.find(s.who).is_empty()))
+					if str(c.queue[0]).begins_with("event"):
+						events[c.queue[0]] = true
+					var reply := c.answer(randi() % s.choices.size() if s.has("choices") else -1)
+					check_quiet(reply.is_empty() != s.has("choices") and not "{" in str(reply.get("say", "")))
+				if c.needs_deal() and not c.ready_for_last():
+					var list := c.proposals()
+					check_quiet(list.size() >= 2 and list.all(func(o: Dictionary) -> bool: return c.fame >= int(Circuits.PLACES[o.league].needs) and o.purse > 0))
+					if randf() < 0.4:
+						c.haggle(0)
+					c.sign_deal(randi() % c.proposals().size())
+					continue
+				stages[c.here()] = true
+				var able := c.bouts()
+				if able.is_empty():
+					check("%s: somebody to fight" % id, false, str([c.act, c.step, c.left, c.league]))
+					break
+				var which := randi() % able.size()
+				var b: Dictionary = able[which]
+				check_quiet(b.level >= 1 and b.purse > 0 and b.foe.stats.size() == 4 and Temper.KINDS.has(b.foe.temper) and b.arena in Arena.IDS and b.foe.name != c.entry().name)
+				check_quiet(c.task(b).has("id") and not (b.boxing and c.task(b).id == "kicks"))
+				foes[b.foe.name] = true
+				_night(c, randf() < 0.80, which, {ko = randf() < 0.5, left = randf_range(15, 95), rounds = randi_range(1, 3), kicks = randf() * 0.4, body = randf() * 0.5, perfects = randi() % 5})
+				nights += 1
+				if nights % 9 == 0:            # Closing and opening the game changes nothing.
+					var again := Career.new()
+					again.persist = false
+					again.from_dict(JSON.parse_string(JSON.stringify(c.to_dict())))
+					for key in Career.KEYS:
+						if not key in broken and JSON.stringify(again.get(key)) != JSON.stringify(c.get(key)) and not (c.get(key) is float and is_equal_approx(again.get(key), c.get(key))):
+							broken.append(key)
+							check("a save half way keeps %s" % key, false, "%s | %s" % [again.get(key), c.get(key)])
+			longest = maxi(longest, nights)
+			origins[id] = maxi(int(origins.get(id, 0)), nights)
+			check_quiet(stages.size() >= Saga.ORIGINS[id].route.size())
+			if not c.legend or c.queue.is_empty():
+				check("%s ends" % id, false, "%d nights, %s" % [nights, c.titles])
+			else:
+				# And after the end it goes on.
+				c.answer(-1)
+				for more in 12:
+					while not c.scene().is_empty():
+						c.answer(0)
+					if c.needs_deal():
+						c.sign_deal(0)
+					_night(c, randf() < 0.8)
+				check_quiet(c.bouts().size() > 0 or c.needs_deal())
+	check("every story ends, and goes on", true, str(origins))
+	check("many different men on the road", foes.size() > 120, str(foes.size()))
+	check("nearly everything that may happen happens", events.size() >= Saga.EVENTS.size() - 3, "%d of %d" % [events.size(), Saga.EVENTS.size()])
+	var friends := {}
+	for who: String in ["Gabriele D.", "Flavio C.", "Maser B.", "Mattia T."]:
+		friends[Saga.origin_for(who, [], 5)] = true
+	check("the four friends live four different lives", friends.size() == 4)
 	var names := {}
+	for league in Circuits.LEAGUES:
+		for w in 3:
+			var here := {}
+			var tempers_ := {}
+			for at in 11:
+				var man := Rivals.ranked(league, w, at)
+				here[man.name] = true
+				tempers_[man.temper] = true
+				names[man.name] = true
+			check_quiet(here.size() == 11 and tempers_.size() >= 8)
+	check("ladders are full of different people", names.size() >= 130, str(names.size()))
+	check("same ladder every time", Rivals.ranked("acl", 1, 5) == Rivals.ranked("acl", 1, 5) and Rivals.ranked("acl", 1, 5).name != Rivals.ranked("acl", 1, 5, 1).name)
+
+
+## Three classes, three bodies: always lean, a statue, full.
+func weights() -> void:
+	var raw := []
+	var done := []
 	for w in 3:
-		c.weight = w
-		for r in 11:
-			var foe := c.opponent(r)
-			names["%d %s" % [w, foe.name]] = true
-			check_quiet(foe.stats.size() == 4 and foe.name != c.entry().name)
-	check("ladders are full of different people", names.size() >= 31, str(names.size()))
-	check("same ladder every time", Roster.contender(1, 5).name == Roster.contender(1, 5).name and Roster.contender(1, 5).stats == Roster.contender(1, 5).stats)
+		var o := {}
+		Physique.shape(o, w, [2, 2, 2, 2])
+		raw.append(o)
+		o = {}
+		Physique.shape(o, w, [12, 12, 12, 12])
+		done.append(o)
+		check("%s: training shows" % Roster.CLASSES[w], Physique.progress(done[w], w) > 0.99 and Physique.progress(raw[w], w) < 0.01 and done[w].muscle > raw[w].muscle and done[w].fat < raw[w].fat)
+	check("the light one stays lean", done[0].muscle < raw[2].muscle and done[0].fat == 0.0 and done[0].tone == 1.0)
+	check("the middle one becomes a statue", done[1].muscle == 1.0 and done[1].fat == 0.0 and Physique.rate(done[1], 1) == "Statua greca")
+	check("the heavy one stays full", done[2].muscle > 1.2 and done[2].fat > 0.3)
+	var c := _raw(11, 0)
+	var p := [c.profile()]
+	for w in [1, 2]:
+		c.set_weight(w)
+		p.append(c.profile())
+	check("weight, speed and power follow", p[0].total_mass < p[1].total_mass and p[1].total_mass < p[2].total_mass and p[0].quickness > p[1].quickness and p[1].quickness > p[2].quickness and p[0].power < p[1].power and p[1].power < p[2].power)
+	# The three of them stand, walk and hit.
+	for w in 3:
+		c.set_weight(w)
+		m.set_fighters(c.profile(), BodyProfile.new(), c.build(), Build.new())
+		m.router.player = null
+		a = m.player
+		b = m.opponent
+		await place(0.76)
+		_hits.clear()
+		await draw_path(a, 1, [Vector2(-0.26, 0.0), Vector2(0.86, 0.13)], [0.14, 0.10])
+		await ticks(30)
+		release(a, 1)
+		await secs(0.6)
+		check("%s: he hits and stands" % Roster.CLASSES[w], a.state == Fighter.State.STABLE and _hits.any(func(h: HitEvent) -> bool: return h.attacker == a), "%s %s" % [a.state, _hits.map(func(h: HitEvent) -> int: return h.striker)])
+
+
+## With his back to the wall, against somebody who hits him every time he gets up.
+func corner_trap() -> void:
+	var rules := FightRules.new()
+	add_child(rules)
+	rules.bind(m)
+	var falls_ := 0
+	var shoves := [0]
+	rules.shoved.connect(func(_w: int) -> void: shoves[0] += 1)
+	for k in 3:
+		seed(k)
+		await place(1.0)
+		var wall := Arena.limit - 0.55
+		a.spawn_x = wall - 0.95
+		b.spawn_x = wall
+		a.reset()
+		b.reset()
+		rules.start_round()
+		rules.reset_stats()
+		rules.active = true
+		await ticks(20)
+		for i in 200:
+			b.shock = 1.0
+			await get_tree().physics_frame
+			if b.state >= Fighter.State.FALLING:
+				break
+		for i in Engine.physics_ticks_per_second * 9:
+			await get_tree().physics_frame
+			rules.health = [100.0, 40.0]
+			rules.stamina = [1.0, 1.0]
+			# One loaded right hand after another, as soon as he stands.
+			var t := i % 90
+			var close := absf(b.rig.com.x - a.rig.com.x) < 1.15
+			a.intent.move.x = signf(b.rig.com.x - a.rig.com.x) * (1.0 if not close else 0.0)
+			a.intent.arm_active[1] = b.state < Fighter.State.FALLING
+			a.intent.arm_offset[1] = Vector2(-0.40 if t < 60 else 0.70, 0.12) * Vector2(signf(b.rig.com.x - a.rig.com.x), 1.0)
+		a.intent.clear()
+		falls_ += rules.falls[1]
+	check("he makes himself room", shoves[0] >= 2, str(shoves[0]))
+	check("one blow does not put him down each time", falls_ <= 7, "%d falls in 27 seconds" % falls_)
+	rules.queue_free()
 
 
 ## Ten different men, each complete, and a rival who remembers.
@@ -1092,12 +1320,9 @@ func tempers() -> void:
 			check_quiet(Temper.line(id, moment) != "")
 	check("every temper is complete", true)
 	var seen := {}
-	var c := Career.new()
-	c.persist = false
-	c.start(4, Roster.build(4))
 	for at in range(5, 11):
-		seen[c.opponent(at).temper] = true
-		check_quiet(c.opponent(at).temper != c.opponent(at - 1).temper)
+		seen[Rivals.ranked("acl", 1, at).temper] = true
+		check_quiet(Rivals.ranked("acl", 1, at).temper != Rivals.ranked("acl", 1, at - 1).temper)
 	check("the ladder is full of different characters", seen.size() >= 5, str(seen.keys()))
 	var brain := m.brain
 	brain.become(&"maestro", 2)
@@ -1141,6 +1366,7 @@ func training() -> void:
 	add_child(g)
 	await get_tree().physics_frame
 	g.career.start(11, Roster.build(11))
+	g.career.queue.clear()
 	var got := [-1, -1]
 	g.gym.finished.connect(func(score: int, grade: int) -> void:
 		got[0] = score
@@ -1241,7 +1467,7 @@ func falls() -> void:
 func bodies() -> void:
 	var slowest := 0
 	for i in Roster.FIGHTERS.size():
-		for top in Build.TOPS.size():
+		for top in (range(Build.TOPS.size()) if i < 23 else [i % 7, (i * 3 + 2) % 7]):
 			var b := Roster.build(i)
 			b.top = top
 			b.hands = top % 3
@@ -1287,7 +1513,7 @@ func bodies() -> void:
 
 func check_quiet(ok: bool) -> void:
 	if not ok:
-		check("contender data", false)
+		check("a detail, line %d" % get_stack()[1].line if get_stack().size() > 1 else "a detail", false)
 
 
 ## The key skill: read the wind-up, dodge it, punish.

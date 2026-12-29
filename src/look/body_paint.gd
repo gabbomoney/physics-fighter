@@ -30,10 +30,84 @@ static func texture(b: Build) -> ImageTexture:
 	if b.tattoo == 2:
 		_sleeve(img, BodyMesh.ARM[0], 0.97, 1.13)
 		_chest(img)
+	_marks(img, b)
+	if b.mask > 0:
+		_mask(img, b)
 	if b.chain:
 		_chain(img)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
+
+
+## Cloth pulled tight over the whole head: holes for eyes and mouth, a drawing round them.
+static func _mask(img: Image, b: Build) -> void:
+	var ground: Color = Build.CLOTH_COLORS[b.mask_color]
+	var trim: Color = Build.CLOTH_COLORS[b.mask_trim]
+	_each(img.get_width(), BodyMesh.HEAD, BodyMesh.HEAD_RANGE, -0.129, 0.129, func(x: int, y: int, angle: float, t: float) -> void:
+		var h := lerpf(-0.129, 0.129, t)
+		var a := rad_to_deg(angle)
+		var s := absf(a)
+		var eye := Vector2((s - 22.5) / 13.5, (h - 0.0145) / 0.0125).length()
+		var mouth := Vector2(a / 21.0, (h + 0.060) / 0.0135).length()
+		if eye < 1.0 or mouth < 1.0:
+			return
+		var c := ground
+		var near := minf(eye, mouth)
+		match b.mask:
+			1:                                 # Flames going back from the eyes.
+				var tongue := absf(sin((h - 0.0145) * 95.0 + s * 0.05)) * 34.0 + 34.0
+				if near < 1.38 or s > 22.0 and s < 22.0 + tongue and absf(h - 0.012) < 0.034 * (1.0 - (s - 22.0) / tongue):
+					c = trim
+			2:                                 # A skull: black pits, a nose that is not there, teeth.
+				if eye < 1.75 or Vector2(a / 7.0, (h + 0.014) / 0.012).length() < 1.0 or s < 40.0 and absf(h + 0.060) < 0.022 and fposmod(a + 3.5, 9.0) < 2.2:
+					c = trim
+				elif h < -0.095 or s > 74.0:
+					c = ground.darkened(0.35)
+			_:                                 # Bands over the crown.
+				if near < 1.32 or s < 8.0 and h > 0.030 or s > 78.0 and s < 92.0:
+					c = trim
+		if s > 172.0 and fposmod(h, 0.016) < 0.005:
+			c = Color(0.85, 0.82, 0.74)        # Laces at the back.
+		img.set_pixel(x, y, c))
+
+
+## Ink that tells where a man has been.
+static func _marks(img: Image, b: Build) -> void:
+	if b.marks <= 0 or b.top > 1:
+		return
+	var ty := BodyMesh.TORSO_Y
+	var blue := Color(0.07, 0.11, 0.17, 0.78)
+	var star := func(at: Vector2, r: float, points: int) -> void:
+		_each(img.get_width(), BodyMesh.TORSO, ty, at.y - r, at.y + r, func(x: int, y: int, angle: float, t: float) -> void:
+			var q := Vector2(wrapf(angle - deg_to_rad(at.x), -PI, PI) * 0.145, lerpf(-r, r, t))
+			var turn := absf(fposmod(q.angle() / TAU * points + 0.25 * points, 1.0) - 0.5) * 2.0
+			var edge := r * lerpf(0.34, 1.0, pow(turn, 1.5))
+			if q.length() < edge:
+				img.set_pixel(x, y, Color(blue, blue.a * (1.0 if q.length() > edge * 0.62 or turn > 0.55 else 0.45))))
+	if b.marks == 1:
+		for s: float in [-1.0, 1.0]:
+			star.call(Vector2(s * 46.0, 1.435), 0.042, 8)
+		star.call(Vector2(180.0, 1.36), 0.085, 5)
+	elif b.marks == 2:
+		_each(img.get_width(), BodyMesh.TORSO, ty, 1.03, 1.46, func(x: int, y: int, angle: float, t: float) -> void:
+			var s := absf(rad_to_deg(angle))
+			# Domes on the back, scales on the flanks, letters nobody can read across the belly.
+			var on := false
+			if s > 118.0:
+				var col := fposmod(s, 21.0) / 21.0 - 0.5
+				var roof := 0.62 + 0.24 * cos((s - 180.0) * 0.045)
+				on = t < roof - 1.9 * col * col and absf(absf(col) - 0.34) > 0.07 and fposmod(t * 11.0, 1.0) > 0.18
+			elif s > 62.0:
+				on = Vector2(fposmod(s / 13.0 + float(int(t * 16.0) % 2) * 0.5, 1.0) - 0.5, fposmod(t * 16.0, 1.0) - 0.9).length() > 0.62
+			elif t > 0.16 and t < 0.24:
+				on = fposmod(s * 0.31 + sin(s * 1.7) * 0.4, 1.0) < 0.52
+			if on:
+				img.set_pixel(x, y, blue))
+	if b.marks == 3 or b.marks == 2:
+		for side in 2:
+			for band: Vector2 in [Vector2(1.10, 1.125), Vector2(1.29, 1.33), Vector2(1.345, 1.355)]:
+				_each(img.get_width(), BodyMesh.ARM[side], BodyMesh.ARM_Y, band.x, band.y, func(x: int, y: int, _angle: float, _t: float) -> void:
+					img.set_pixel(x, y, blue))
 
 
 ## Old cuts: a pale raised line with a dark edge, and the marks of the needle.
@@ -223,6 +297,9 @@ static func cloth(b: Build) -> ImageTexture:
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var accent: Color = Build.CLOTH_COLORS[b.top_accent if b.top_accent >= 0 else 1]
 	match Build.TOPS[b.top]:
+		&"canotta":
+			if b.top_accent >= 0:              # A sailor's vest.
+				_torso(img, 0.950, 1.527, func(_a: float, y: float) -> Color: return accent if fposmod(y, 0.052) < 0.024 else Color.TRANSPARENT)
 		&"maglietta":
 			if b.top_accent >= 0:
 				_torso(img, 1.500, 1.530, func(_a: float, _y: float) -> Color: return accent)

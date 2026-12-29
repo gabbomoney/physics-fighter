@@ -10,6 +10,7 @@ const KICK_ON := Color(0.36, 0.62, 0.92, 0.85)
 
 var touch: TouchInput
 var show_caption := true
+var fists_only := false
 var _font: Font
 var _shown := []
 
@@ -24,7 +25,7 @@ func _process(_dt: float) -> void:
 	if not visible or touch == null:
 		return
 	# Only when something has moved: drawing circles and letters again is not free.
-	var now := [touch.kicking, touch.guard, touch.dodge, touch.arms[0].active, touch.arms[1].active, touch.stick_origin, show_caption]
+	var now := [touch.kicking, touch.guard, touch.dodge, touch.arms[0].active, touch.arms[1].active, touch.stick_origin, show_caption, fists_only]
 	for i: int in touch.fingers:
 		now.append(i)
 		now.append((touch.fingers[i].pos as Vector2).snapped(Vector2.ONE * 2.0))
@@ -63,7 +64,7 @@ func _draw_switch() -> void:
 	var size := TouchInput.SWITCH_RADIUS
 	draw_circle(c, size, KICK_ON if touch.kicking else FILL)
 	draw_arc(c, size, 0, TAU, 40, LINE, 3.0, true)
-	var ink := Color(1, 1, 1, 0.92)
+	var ink := Color(1, 1, 1, 0.30 if fists_only else 0.92)
 	var foot := PackedVector2Array([Vector2(-15, -30), Vector2(6, -30), Vector2(5, -2), Vector2(24, 9), Vector2(31, 17), Vector2(31, 25), Vector2(-17, 25), Vector2(-18, 8)])
 	var fist := PackedVector2Array([Vector2(-22, -18), Vector2(-12, -26), Vector2(16, -25), Vector2(26, -15), Vector2(25, 6), Vector2(12, 14), Vector2(12, 28), Vector2(-14, 28), Vector2(-14, 12), Vector2(-23, 5)])
 	var shape := foot if touch.kicking else fist

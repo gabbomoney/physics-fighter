@@ -2,7 +2,7 @@ class_name GameFlow
 extends Node
 ## The game itself: menus, free fights, career, rounds, judges and feedback.
 
-enum Page { TITLE, PLAYER, FOE, SETUP, OUTFIT, CAREER, FIGHT, RESULT, COLOSSEUM, CAREERS, TRAIN }
+enum Page { TITLE, PLAYER, FOE, SETUP, OUTFIT, CAREER, FIGHT, RESULT, COLOSSEUM, CAREERS, TRAIN, SCENE, WEIGHT }
 
 const Seg := BodyProfile.Seg
 const SAVE_PATH := "user://settings.cfg"
@@ -11,6 +11,8 @@ const FORMATS: Array[Dictionary] = [
 	{name = "5 round", rounds = 5, time = 90.0, text = "La distanza dei titoli: qui conta il fiato."},
 	{name = "Ultimo sangue", rounds = 1, time = 0.0, text = "Niente round, niente tempo, niente giudici. Finisce quando uno non si rialza."}]
 const TOLL := 0.55                ## Fists and kicks on the street: a fight must have time to be one.
+const DARK_TOLL := 0.80         ## Where nobody rings a bell it has to end sooner...
+const DARK_DOWNS := 1             ## ...and nobody counts to ten more than once.
 const ARENA_TOLL := 0.80      ## In the arena every blow counts more.
 const LEVELS: Array[Dictionary] = [
 	{name = "Dilettante", level = 2}, {name = "Pro", level = 7}, {name = "Campione", level = 14}, {name = "Spietato", level = 26}]
@@ -55,7 +57,7 @@ var _marks: Image                 ## The blood he carries from one man to the ne
 
 # --- Current fight
 var in_career := false
-var career_rank := 0
+var bout := {}                    ## The career fight being fought (see Career.bouts).
 var round_number := 0
 var clock := 90.0
 var scores: Array[int] = [0, 0]
@@ -94,9 +96,13 @@ func _ready() -> void:
 	ceremonies = ceremonies and persist
 	if persist:
 		_load()
+		story.load_saved()
 		for c in careers:
 			c.load_saved()
-		story.load_saved()
+			if c.moved:                    # He has just been given a story: he starts from what he is worth.
+				c.moved = false
+				c.edge = maxf(c.edge, _form())
+				c.save()
 	match_node = Match.new()
 	match_node.name = "Match"
 	match_node.dev_ui = false
@@ -153,6 +159,12 @@ func _ready() -> void:
 		_slow(0.22, 1.0)
 		_end_round(1 - who, true))
 	rules.counted.connect(_count)
+	rules.shoved.connect(_on_shoved)
+	match_node.router.refused.connect(func() -> void:
+		if page == Page.FIGHT and hud.tip == "":
+			hud.tip = "Qui solo pugni: i calci sono vietati"
+			await _pause_for(1.8)
+			hud.tip = "")
 	rules.slammed.connect(_on_slammed)
 	rules.combo_changed.connect(func(who: int, count: int) -> void:
 		if count >= 2:
@@ -221,11 +233,26 @@ func _stage_free() -> void:
 	match_node.set_fighters(_profile(picks[0]), _profile(picks[1]), _build(picks[0]), _build(picks[1]))
 
 
-func _stage_career(at: int) -> void:
+## beside: who stands next to him in the menus, "" = nobody.
+func _stage_career(foe := {}, beside := "") -> void:
 	_leave_colosseum()
-	var foe := career.opponent(mini(at, 10))
-	foe_temper = foe.temper
-	match_node.set_fighters(Roster.profile(career.entry(), career.stats), Roster.profile(foe, foe.stats), career.build(), Build.from_dict(foe.look))
+	_companion = beside
+	var mine := career.profile()
+	if foe.is_empty() and beside == "":
+		match_node.set_fighters(mine, _profile(picks[1]), career.build(), _build(picks[1]))
+	elif foe.is_empty():
+		match_node.set_fighters(mine, People.profile(beside), career.build(), People.build(beside))
+	else:
+		foe_temper = foe.temper
+		match_node.set_fighters(mine, Roster.profile(foe, foe.stats), career.build(), Build.from_dict(foe.look))
+
+
+var _companion := ""
+
+
+## What he has shown so far in the arena, 0..0.9: whoever is that good does not start from zero.
+func _form() -> float:
+	return clampf(story.best / 145.0, 0.0, 0.9)
 
 
 func pick_fighter(index: int) -> void:
@@ -257,10 +284,11 @@ func _enter(next: Page) -> void:
 	_pause.visible = fighting
 	_message.wipe()
 	match_node.player.visible = next != Page.FOE
-	match_node.opponent.visible = not next in [Page.PLAYER, Page.OUTFIT, Page.CAREER, Page.COLOSSEUM] and (next != Page.TRAIN or Career.TRAININGS[training].id == &"mitts")
+	match_node.opponent.visible = (not next in [Page.PLAYER, Page.OUTFIT, Page.COLOSSEUM, Page.WEIGHT] and (next != Page.CAREER or _companion != "")) and (next != Page.TRAIN or Career.TRAININGS[training].id == &"mitts")
 	for who in 2:
 		if rules.fighter(who).visual:
 			rules.fighter(who).visual.turn = 0.0
+			rules.fighter(who).visual.shift = Vector3.ZERO
 	match_node.camera.drama = 0.0
 	match_node.camera.side_shift = {Page.TITLE: 0.85, Page.SETUP: 1.5}.get(next, 0.0)
 	if fighting or next == Page.TRAIN:
@@ -342,6 +370,7 @@ func go_back() -> void:
 		Page.FOE: _open_selection(Page.PLAYER)
 		Page.SETUP: _open_selection(Page.FOE)
 		Page.PLAYER: open_careers() if _new_career else show_title()
+		Page.WEIGHT: _open_selection(Page.PLAYER)
 		_: show_title()
 
 
@@ -349,9 +378,7 @@ func go_next() -> void:
 	match page:
 		Page.PLAYER:
 			if _new_career:
-				career.start(picks[0], _build(picks[0]))
-				_new_career = false
-				open_career()
+				open_weight()
 			else:
 				_open_selection(Page.FOE)
 		Page.FOE: show_setup()
@@ -482,17 +509,172 @@ func continue_career() -> void:
 		_open_selection(Page.PLAYER)
 
 
+## The last question before the first day: how big. It can be changed at any time.
+var weight_pick := 1
+
+func open_weight() -> void:
+	weight_pick = Roster.FIGHTERS[picks[0]].weight if page != Page.WEIGHT else weight_pick
+	_show_weight()
+
+
+func pick_weight(which: int) -> void:
+	weight_pick = which
+	_show_weight()
+
+
+## The body he will have if he works for it.
+func _show_weight() -> void:
+	var look := _build(picks[0]).to_dict()
+	var full := [10, 10, 11, 10]
+	Physique.shape(look, weight_pick, full)
+	var e: Dictionary = Roster.FIGHTERS[picks[0]].duplicate()
+	e.kg = Physique.kilos(weight_pick, full)
+	if not look.dressed:
+		look.top = 0
+	match_node.set_fighters(Roster.profile(e, full), match_node.opponent_profile, Build.from_dict(look), match_node.opponent_build)
+	_enter(Page.WEIGHT)
+	match_node.reset()
+	_present(0)
+	_stand_easy()
+	menu.show_weight(weight_pick)
+
+
+func begin_career() -> void:
+	var taken := []
+	for c in careers:
+		if c.active and c != career:
+			taken.append(c.origin)
+	career.start(picks[0], _build(picks[0]), weight_pick, taken, _form())
+	_new_career = false
+	hub_tab = 0
+	open_career()
+
+
 func open_career() -> void:
 	if not career.active:
 		open_careers()
 		return
 	in_career = true
-	_stage_career(career.rank - 1)
+	var told := career.scene()
+	if not told.is_empty():
+		show_scene(told)
+		return
+	var beside := {0: career.coach, 1: career.manager, 3: career.coach}.get(hub_tab, "") as String
+	_open_hub(beside)
+
+
+const CAREER_TABS: Array[String] = ["Palestra", "Storia", "Classifica", "Angolo", "Look", "Trofei"]
+const LOOK_TAB := 4
+
+
+func _open_hub(beside: String) -> void:
+	_stage_career({}, beside)
+	var home: StringName = Circuits.PLACES[career.here()].arena if career.here() != "" else &"ring"
+	if home == &"cage" or home == &"stage":
+		home = &"ring"               # Between two nights everybody goes back to the same old gym.
+	if match_node.arena_id != home:
+		match_node.set_arena(home)
 	_enter(Page.CAREER)
 	blood.clear()
 	match_node.reset()
-	_present(0, Vector2(0.98, 3.7), 0.75, 0.0)
+	_present(0, Vector2(0.98, 3.9), 0.75, 0.0)
+	_place_companion()
+	_stand_easy()
 	_show_off = 1.0
+	menu.show_career()
+
+
+## A step behind and a little to the side, arms down, looking at the same thing.
+func _place_companion() -> void:
+	if _companion == "" or match_node.opponent.visual == null:
+		return
+	var v := match_node.opponent.visual
+	v.shift = Vector3(-1.35 * 0.5 - 0.02, 0.0, -0.95)
+	v.turn = 1.05
+	match_node.player.visual.shift = Vector3(-0.20, 0.0, 0.0)
+	match_node.opponent.intent.arm_active = [true, true]
+	match_node.opponent.intent.arm_offset = [Vector2(0.24, -0.62), Vector2(0.24, -0.62)]
+
+
+## Somebody has something to say.
+func show_scene(s: Dictionary, reply := {}) -> void:
+	var says: Dictionary = reply if not reply.is_empty() else s
+	var who: String = says.get("who", "")
+	_stage_career({}, who)
+	var where: StringName = Circuits.PLACES[says.place].arena
+	if match_node.arena_id != where:
+		match_node.set_arena(where)
+	_enter(Page.SCENE)
+	blood.clear()
+	match_node.reset()
+	match_node.player.visible = who == ""
+	match_node.opponent.visible = who != ""
+	_present(0 if who == "" else 1, Vector2(1.22, 2.9), 0.85, 760.0)
+	match_node.camera.snap()
+	match_node.camera.snap()
+	if who == "":
+		_stand_easy()
+	else:
+		match_node.opponent.intent.arm_active = [true, true]
+		match_node.opponent.intent.arm_offset = [Vector2(0.24, -0.62), Vector2(0.24, -0.62)]
+	menu.show_scene(says, who, not reply.is_empty())
+
+
+func answer(which: int) -> void:
+	var reply := career.answer(which)
+	if reply.is_empty():
+		open_career()
+	else:
+		sound.play(&"bell", 0.35)
+		show_scene({}, reply)
+
+
+## The envelopes on the table.
+func open_offers() -> void:
+	_stage_career({}, career.manager)
+	_enter(Page.CAREER)
+	match_node.reset()
+	match_node.player.visible = false
+	match_node.opponent.visible = career.manager != ""
+	_present(1, Vector2(1.10, 3.3), 0.75, 1010.0)
+	match_node.opponent.intent.arm_active = [true, true]
+	match_node.opponent.intent.arm_offset = [Vector2(0.24, -0.62), Vector2(0.24, -0.62)]
+	menu.show_offers("")
+
+
+func sign_offer(i: int) -> void:
+	career.sign_deal(i)
+	sound.play(&"bell", 0.7)
+	open_career()
+
+
+func haggle(i: int) -> void:
+	var name: String = Circuits.PLACES[career.proposals()[i].league].name
+	var how := career.haggle(i)
+	sound.play(&"cheer" if how > 0 else &"tick", 0.5)
+	menu.show_offers({1: "%s ha ceduto. La cifra è salita." % name, 0: "%s non si muove di un euro." % name, -1: "%s si è alzata dal tavolo." % name}[how])
+
+
+func career_weight(which: int) -> void:
+	career.set_weight(which)
+	open_career()
+
+
+func hire_coach(id: String) -> void:
+	if career.hire(id):
+		sound.play(&"bell", 0.5)
+	open_career()
+
+
+func pick_manager(id: String) -> void:
+	if career.pick_manager(id):
+		sound.play(&"bell", 0.5)
+	open_career()
+
+
+func buy_session() -> void:
+	if career.buy_session():
+		sound.play(&"bell", 0.4)
 	menu.show_career()
 
 
@@ -508,11 +690,11 @@ func open_hub_tab(which: int) -> void:
 		# Beside the choices he stands closer and to the right.
 		_present(0, Vector2(1.06, 3.35) if which == 1 else Vector2(0.98, 3.9), 0.85, MenuScreen.PANEL if which == 1 else 0.0)
 		menu.show_colosseum()
-	elif which == 2:
+	elif which == LOOK_TAB:
 		open_outfit()
 	else:
 		hub_tab = which
-		menu.show_career()
+		open_career()
 
 
 func leave_hub() -> void:
@@ -537,7 +719,7 @@ func _photograph() -> void:
 	for c in careers:
 		if not c.active or portraits.has(portrait_key(c)):
 			continue
-		match_node.set_fighters(Roster.profile(c.entry(), c.stats), match_node.opponent_profile, c.build(), match_node.opponent_build)
+		match_node.set_fighters(c.profile(), match_node.opponent_profile, c.build(), match_node.opponent_build)
 		match_node.opponent.visible = false
 		await _pause_for(0.25)
 		if run != _run:
@@ -626,7 +808,7 @@ func train(which: int) -> void:
 	if career.points <= 0 or career.stats[which] >= Career.TOP_STAT:
 		return
 	training = which
-	_stage_career(career.rank - 1)
+	_stage_career({}, career.coach)
 	match_node.set_arena(&"ring")
 	_enter(Page.TRAIN)
 	blood.clear()
@@ -656,7 +838,7 @@ func _on_trained(score: int, grade: int) -> void:
 	await _pause_for(0.9)
 	if run != _run:
 		return
-	_stage_career(career.rank - 1)
+	_stage_career()
 	_enter(Page.RESULT)
 	match_node.reset()
 	match_node.opponent.visible = false
@@ -679,20 +861,16 @@ func toggle_shirt() -> void:
 	menu.show_career()
 
 
-func career_move_up() -> void:
-	career.move_up()
-	open_career()
-
-
-func career_fight(at: int) -> void:
+func career_fight(which: int) -> void:
+	var able := career.bouts()
+	if which >= able.size():
+		return
 	in_career = true
-	career_rank = at
-	_stage_career(at)
-	# From back alleys to the bright lights.
-	var where := 3 if at <= 0 else (2 if career.rank > 7 else (1 if at > 2 else 0))
-	match_node.set_arena(Arena.IDS[where])
-	task = career.task(at)
-	_begin(1 if at <= 0 else 0, career.level_of(at))
+	bout = able[which]
+	_stage_career(bout.foe)
+	match_node.set_arena(bout.arena)
+	task = career.task(bout)
+	_begin(0, bout.level, {name = Circuits.PLACES[bout.place].name, rounds = bout.rounds, time = bout.time})
 	match_node.brain.remember(career.grudge(foe_name))
 
 
@@ -992,11 +1170,11 @@ func start_free_fight() -> void:
 	_begin(format, LEVELS[difficulty].level)
 
 
-var _format := 0
+var _format := {}                 ## Rounds and time of this fight.
 var _scared := false              ## The man in front of him knows who he is.
 
-func _begin(which: int, level: int) -> void:
-	_format = which
+func _begin(which: int, level: int, format_ := {}) -> void:
+	_format = FORMATS[which] if format_.is_empty() else format_
 	_enter(Page.FIGHT)
 	if in_colosseum and _marks:
 		blood.next_man()
@@ -1010,11 +1188,15 @@ func _begin(which: int, level: int) -> void:
 	_heat = 0.0
 	match_node.brain.level = level
 	_said = {}
+	_corner_rest = -1.0
 	_quiet = randf_range(3.0, 6.0)
 	foe_name = match_node.opponent_profile.display_name
 	foe_words = Voices.line(arena_foe.id, "hello") if in_colosseum else Temper.line(foe_temper, "hello")
-	rules.toll = ARENA_TOLL if in_colosseum else TOLL
+	rules.toll = ARENA_TOLL if in_colosseum else (DARK_TOLL if in_career and bout.time <= 0.0 else TOLL)
 	rules.level_field()
+	var fists: bool = in_career and not in_colosseum and bout.boxing
+	match_node.router.fists_only = fists
+	touch_hud.fists_only = fists
 	var skill := match_node.brain.skill()
 	rules.damage_scale = [1.0, lerpf(0.66, 1.42, skill)]
 	if in_colosseum:
@@ -1051,17 +1233,34 @@ func _begin(which: int, level: int) -> void:
 		# Beginners react, professionals think.
 		match_node.brain.wits = clampf((skill - 0.55) * 0.45, 0.0, 0.18)
 		match_node.brain.moves = [who.song] if who.song.size() else []
+		if in_career:
+			_arm_career(skill)
 		for part: Array in [[who.soft, 1.35], [who.hard, 0.80]]:
 			if part[0] != "":
 				rules.softness[1][part[0]] = part[1]
 				if part[0] == "head":
 					rules.softness[1]["chin"] = part[1]
 	hud.names = [match_node.player_profile.display_name, match_node.opponent_profile.display_name]
-	hud.endless = FORMATS[which].time <= 0.0
+	hud.endless = _format.time <= 0.0
 	match_node.camera.shot = FightCamera.Shot.WIDE
 	match_node.camera.snap()
 	match_node.camera.shot = FightCamera.Shot.FIGHT
 	_open_fight()
+
+
+## The leagues are full of people who think, and who have heard of him.
+func _arm_career(skill: float) -> void:
+	var known := maxf(career.edge, 0.0)
+	match_node.brain.boxer = bout.boxing
+	match_node.brain.wits = clampf(0.10 + 0.55 * smoothstep(0.60, 0.97, skill) * float(career.licensed()) + 0.80 * known + (0.15 if bout.kind in ["boss", "title", "final", "rival"] else 0.0), 0.0, 1.0)
+	rules.damage_scale[1] *= 1.0 + (0.22 if career.edge > 0.0 else 0.55) * career.edge
+	if bout.time <= 0.0:
+		rules.most_downs = DARK_DOWNS
+	rules.guarded[1] *= 1.0 - 0.7 * minf(career.edge, 0.0)
+	rules.guarded[1] /= 1.0 + 0.50 * known + (0.10 if bout.kind in ["boss", "title", "final"] else 0.0)
+	career.arm(rules)
+	if bout.foe.get("hello", "") != "":
+		foe_words = bout.foe.hello
 
 
 ## He is introduced once, before the first bell.
@@ -1076,7 +1275,7 @@ func _open_fight() -> void:
 
 func _next_round() -> void:
 	var run := _run
-	var f := FORMATS[_format]
+	var f := _format
 	round_number += 1
 	_busy = true
 	rules.active = false
@@ -1087,6 +1286,8 @@ func _next_round() -> void:
 	match_node.camera.drama = 0.0
 	match_node.reset()
 	rules.start_round(round_number == 1)
+	if in_career and round_number == 1:
+		rules.health[0] -= career.bruises()
 	if in_colosseum:
 		rules.health[0] = story.run.health
 		quirk.on_start()
@@ -1227,7 +1428,7 @@ func _end_round(winner: int, by_ko: bool) -> void:
 		return
 	if by_ko:
 		_finish(winner == 0, true)
-	elif round_number >= FORMATS[_format].rounds:
+	elif round_number >= _format.rounds:
 		_finish(scores[0] >= scores[1], false)
 	else:
 		if ceremonies and not in_colosseum:
@@ -1240,7 +1441,7 @@ func _end_round(winner: int, by_ko: bool) -> void:
 func _finish(won: bool, by_ko: bool) -> void:
 	result_won = won
 	var how := "KO al round %d" % round_number if by_ko else "Decisione dei giudici: %d a %d" % [scores[0], scores[1]]
-	if _format == 2:
+	if _format.time <= 0.0:
 		how = "Non si è più rialzato" if won else "Non ti sei più rialzato"
 	var detail := ""
 	var buttons := []
@@ -1248,21 +1449,13 @@ func _finish(won: bool, by_ko: bool) -> void:
 		_after_arena(won)
 		return
 	if in_career:
-		var before := career.rank
-		var first_belt := career_rank == 0 and won and not career.weight in career.belts
-		var bonus := won and Career.task_done(task.get("id", ""), rules, round_number)
-		career.record_fight(career_rank, won, by_ko, rules.best_blow(0), bonus)
-		if first_belt:
-			detail = "La cintura dei pesi %s è tua." % Roster.CLASSES[career.weight].to_lower()
-		elif won and career_rank < 0:
-			detail = "La cintura resta a casa tua. Difesa numero %d." % career.defences
-		elif won:
-			detail = "Sali dal %s al numero %d." % ["fuori classifica" if before > 10 else "numero %d" % before, career.rank]
-		else:
-			detail = "Scendi in classifica, ma impari qualcosa: hai un allenamento in più."
-		if won:
-			detail += " %s: %s." % [task.text, "fatto, un allenamento in più" if bonus else "non riuscito"]
-		buttons = [menu._button("Torna in palestra", open_career, true, 30)]
+		var paid := _close_career(won, by_ko)
+		detail = "\n".join(paid.notes)
+		_enter(Page.RESULT)
+		_portrait(0 if won else 1)
+		match_node.opponent.visible = true
+		menu.show_purse(won, how, detail, paid, Temper.line(foe_temper, "lost" if won else "won"))
+		return
 	else:
 		if not won:
 			detail = _advice()
@@ -1271,6 +1464,15 @@ func _finish(won: bool, by_ko: bool) -> void:
 	_portrait(0 if won else 1)
 	match_node.opponent.visible = true
 	menu.show_result(won, how, detail, rules, buttons, Temper.line(foe_temper, "lost" if won else "won"))
+
+
+## The books of a career fight, once and for all.
+func _close_career(won: bool, by_ko: bool) -> Dictionary:
+	var all := maxf(rules.dealt[0], 0.01)
+	var did := won and Career.task_done(task.get("id", ""), rules, round_number)
+	var paid := career.close(bout, won, {left = rules.health[0], rounds = round_number, ko = by_ko, perfects = rules.perfects[0], kicks = rules.blows[0][4] / all, body = rules.blows[0][3] / all, downs = rules.downs[0], with = rules.best_blow(0), bonus = did})
+	paid.task = "" if not won or not task.has("text") else "%s: %s." % [task.text, "fatto, un allenamento in più" if did else "non riuscito"]
+	return paid
 
 
 ## A blade still inside him stays there.
@@ -1331,7 +1533,12 @@ func _present_foe() -> void:
 	if in_colosseum:
 		menu.show_versus("%s" % foe_name, {name = "%d   %s" % [story.run.depth + 1, arena_foe.title], text = arena_foe.text, weak = arena_foe.weak}, foe_words, "")
 	else:
-		menu.show_versus(foe_name, Temper.of(foe_temper), words, task.get("text", "") if in_career else "")
+		var about := Temper.of(foe_temper).duplicate()
+		if in_career:
+			about.name = "%s   %d kg, %d cm" % [bout.foe.nick if bout.foe.nick != "" else about.name, bout.foe.kg, roundi(bout.foe.tall * 178.0)]
+			if bout.foe.get("bio", "") != "":
+				about.text = bout.foe.bio
+		menu.show_versus(foe_name, about, words, task.get("text", "") if in_career else "")
 	match_node.brain.show_off(match_node.brain.manners[0] if match_node.brain.manners.size() else &"")
 	await _until_chosen(7.0)
 	if run != _run:
@@ -1371,6 +1578,8 @@ func _until_chosen(seconds: float) -> void:
 
 
 ## A minute on the stool, squeezed into a few seconds: one thing only.
+var _corner_rest := -1.0          ## Time to answer after a dodge, as it was at the first bell.
+
 func _corner() -> void:
 	var run := _run
 	_corner_choice = -1
@@ -1387,10 +1596,12 @@ func _corner() -> void:
 	if run != _run:
 		return
 	rules.breath = [1.0, 1.0]
-	rules.counter_time = FightRules.COUNTER_TIME
+	if _corner_rest < 0.0:
+		_corner_rest = rules.counter_time
+	rules.counter_time = _corner_rest
 	match _corner_choice:
 		1: rules.health[0] = minf(rules.health[0] + 12.0, 100.0)
-		2: rules.counter_time = FightRules.COUNTER_TIME + 0.6
+		2: rules.counter_time = _corner_rest + 0.6
 		_: rules.breath[0] = 1.35
 	# The other corner works too.
 	if rules.health[1] < 60.0:
@@ -1411,6 +1622,9 @@ func _corner_advice() -> String:
 		return "Ti sta imparando: hai usato quasi solo %s. Cambia." % Temper.HABITS[rules.best_blow(0)]
 	if who.soft != "" and (mine[3] if who.soft == "body" else (mine[4] if who.soft == "legs" else mine[2])) / all < 0.2:
 		return Temper.CORNER[who.soft]
+	if in_career and randf() < 0.45:
+		var lines: Array = People.COACHES[career.coach].corner
+		return lines[randi() % lines.size()]
 	if rules.perfects[0] == 0:
 		return "Non stai schivando. Guarda la spalla che si carica e togliti."
 	return who.weak
@@ -1515,6 +1729,8 @@ func foe_card() -> Dictionary:
 		return {name = foe_name, title = arena_foe.title, words = foe_words, text = arena_foe.text, weak = arena_foe.weak,
 			more = "Uomo %d, %d kg, %d cm" % [story.run.depth + 1, arena_foe.kg, roundi(arena_foe.tall * 178.0)]}
 	var who := Temper.of(foe_temper)
+	if in_career and bout.foe.get("bio", "") != "":
+		return {name = foe_name, title = bout.foe.nick, words = foe_words, text = bout.foe.bio, weak = who.weak, more = "%s, %d kg. Ti chiedono: %s" % [who.name, bout.foe.kg, (task.text as String).to_lower()]}
 	return {name = foe_name, title = who.name, words = foe_words, text = who.text, weak = who.weak,
 		more = "Il maestro chiede: %s" % (task.text as String).to_lower() if in_career and task.has("text") else "%d kg" % roundi(match_node.opponent_profile.total_mass)}
 
@@ -1541,7 +1757,7 @@ func give_up() -> void:
 	if in_colosseum:
 		open_colosseum()
 	elif in_career:
-		career.record_fight(career_rank, false, false)
+		_close_career(false, false)
 		open_career()
 	else:
 		show_title()
@@ -1578,7 +1794,7 @@ func _process(dt: float) -> void:
 			var f := rules.fighter(who)
 			if f.visual:
 				f.visual.set_condition(clampf(0.12 + _heat * 0.75 + (1.0 - rules.stamina[who]) * 0.2, 0.0, 1.0), (100.0 - rules.health[who]) / 130.0)
-	elif page in [Page.PLAYER, Page.FOE, Page.CAREER]:
+	elif page in [Page.PLAYER, Page.FOE]:
 		# The candidate shadow-boxes.
 		_show_off -= dt
 		if _show_off < 0.0:
@@ -1823,6 +2039,16 @@ func _on_slammed(who: int, amount: float, speed: float, side: float, soft: bool)
 	if power > 0.45 and page == Page.FIGHT:
 		sound.play(&"grunt", 0.7, 0.95)
 		_slow(0.25, 0.16)
+
+
+func _on_shoved(who: int) -> void:
+	if page != Page.FIGHT:
+		return
+	sound.play(&"grunt", 0.8, 0.95 if who == 1 else 1.05)
+	sound.play(&"body", 0.6, 0.8)
+	match_node.camera.shake(0.02)
+	if who == 1:
+		match_node.brain.on_stood()
 
 
 func _on_alarm() -> void:

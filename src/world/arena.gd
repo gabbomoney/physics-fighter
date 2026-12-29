@@ -3,13 +3,15 @@ extends Node3D
 ## Base arena: a physical floor at y = 0 and invisible limits. Subclasses only add
 ## scenery and light; gameplay is identical everywhere except for the usable length.
 
-const IDS: Array[StringName] = [&"cage", &"ring", &"alley", &"stage"]
-const NAMES: Array[String] = ["Gabbia", "Ring", "Vicolo", "Arena"]
+const IDS: Array[StringName] = [&"cage", &"ring", &"alley", &"stage", &"palenque", &"depot"]
+const NAMES: Array[String] = ["Gabbia", "Ring", "Vicolo", "Arena", "Palenque", "Deposito 13"]
 const BLURBS: Array[String] = [
 	"Rete metallica e luci bianche. Spazio largo.",
 	"Corde, angoli e folla. Spazio stretto: si combatte vicini.",
 	"Asfalto bagnato e neon. Nessun arbitro.",
-	"Buio, un solo faro e migliaia di occhi."]
+	"Buio, un solo faro e migliaia di occhi.",
+	"Messico. Pali, rete arrugginita, paglia e scommesse.",
+	"Russia. Container, fuoco nei bidoni, neve dal tetto."]
 
 @export var half_length := 5.0
 @export var half_depth := 2.2
@@ -52,6 +54,8 @@ static func create(id: StringName) -> Arena:
 		&"ring": return RingArena.new()
 		&"alley": return AlleyArena.new()
 		&"stage": return StageArena.new()
+		&"palenque": return PalenqueArena.new()
+		&"depot": return DepotArena.new()
 		&"colosseum": return ColosseumArena.new()
 	return Arena.new()
 

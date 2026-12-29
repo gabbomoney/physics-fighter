@@ -569,8 +569,43 @@ func _head() -> void:
 			sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, s * 0.07), to_head.call(Vector3(0.036, 0.022, s * 0.0785))), Vector3(0.044, 0.0046, 0.0020), dark, uv, 6, 10, 4.0)
 			sc.lump(Seg.HEAD, Transform3D(Basis(), to_head.call(Vector3(0.097, 0.021, s * 0.006))), Vector3(0.0030, 0.0030, 0.0110), dark, uv, 6, 8, 3.0)
 		sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.UP, s * 0.38), ear + Vector3(0.003, 0.0, s * 0.0045)), Vector3(0.0088, 0.0170, 0.0040), _shade(skin, 0.75), euv, 6, 10)
-	_hair(weigh, Color(hc.r, hc.g, hc.b, 0.1))
+	if b.mask == 0 and b.hat != 2:
+		_hair(weigh, Color(hc.r, hc.g, hc.b, 0.1))
+	_hat(weigh)
 	_beard(weigh, Color(hc.r, hc.g, hc.b, 0.1))
+
+
+## [height above the middle of the head, front and back, half width], from the brim to the crown.
+const HATS: Array[Array] = [[],
+	[[0.066, 0.158, 0.138], [0.060, 0.164, 0.142], [0.070, 0.108, 0.088], [0.105, 0.104, 0.084], [0.150, 0.094, 0.070], [0.168, 0.070, 0.044], [0.160, 0.030, 0.012], [0.158, 0.001, 0.001]],
+	[[0.030, 0.108, 0.092], [0.034, 0.124, 0.108], [0.098, 0.126, 0.110], [0.104, 0.112, 0.094], [0.150, 0.102, 0.084], [0.172, 0.070, 0.056], [0.178, 0.001, 0.001]],
+	[[0.092, 0.235, 0.225], [0.080, 0.242, 0.232], [0.064, 0.170, 0.160], [0.074, 0.106, 0.088], [0.130, 0.086, 0.070], [0.185, 0.048, 0.040], [0.200, 0.001, 0.001]],
+	[[0.052, 0.104, 0.085], [0.058, 0.108, 0.090], [0.090, 0.107, 0.089], [0.125, 0.088, 0.072], [0.142, 0.046, 0.038], [0.146, 0.001, 0.001]]]
+
+
+func _hat(weigh: Callable) -> void:
+	if b.hat <= 0:
+		return
+	var rings: Array = HATS[b.hat]
+	var tone: Color = [Color.WHITE, Color("2a2622"), Color("54402f"), Color("c9a765"), Color("1d2733")][b.hat]
+	var table := []
+	for i in rings.size():
+		table.append([float(i), rings[i][0], rings[i][1], rings[i][2]])
+	var last := rings.size() - 1.0
+	sc.tube(0.0, last, 40, 32, func(t: float, angle: float) -> Vector3:
+		var r := Sculptor.lookup(table, t)
+		var a := deg_to_rad(angle)
+		var furry := 0.006 * _noise.get_noise_2d(angle * 3.0, t * 90.0) if b.hat == 2 else 0.0
+		var dip := -0.012 * cos(a) * smoothstep(1.8, 0.0, t) if b.hat == 1 else 0.0
+		return Vector3(0.002 + cos(a) * (r[1] + furry), HEAD_Y + r[0] + dip, sin(a) * (r[2] + furry)),
+		weigh, func(t: float, _angle: float, hollow: float) -> Color:
+			var c := tone.darkened(0.55) if b.hat != 2 and t > 2.0 and t < 2.8 else tone
+			return _shade(Color(c.r, c.g, c.b, 0.3), hollow, 0.4), HEAD, HEAD_RANGE)
+	if b.hat == 4:
+		sc.lump(Seg.HEAD, Transform3D(Basis(Vector3.BACK, -0.16), Vector3(0.128, HEAD_Y + 0.058, 0.0)), Vector3(0.058, 0.005, 0.070), Color(tone.r, tone.g, tone.b, 0.3), HEAD.get_center(), 6, 18, 2.4)
+	elif b.hat == 2:
+		for s: float in [-1.0, 1.0]:                  # The flaps, down over the ears.
+			sc.lump(Seg.HEAD, Transform3D(Basis(), Vector3(-0.012, HEAD_Y - 0.006, s * 0.094)), Vector3(0.044, 0.062, 0.014), Color(tone.r * 0.9, tone.g * 0.9, tone.b * 0.9, 0.3), HEAD.get_center(), 8, 14, 2.6)
 
 
 func _head_point(y: float, angle: float, inflate := 0.0) -> Vector3:

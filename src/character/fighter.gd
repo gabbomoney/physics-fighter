@@ -5,6 +5,7 @@ extends Node3D
 
 signal state_changed(state: State)
 signal landed(speed: float)            ## The body has met the floor.
+signal stood                           ## Back on his feet after a fall.
 
 enum State { STABLE, STUMBLING, FALLING, DOWN, RISING }
 
@@ -48,6 +49,7 @@ var torso_target := Basis.IDENTITY
 ## Loss of muscle control caused by impacts, 0..1. Decays over time.
 var shock := 0.0
 var leg_shock := 0.0
+var poise := 0.0                       ## Seconds in which whoever has just got up is hard to put down again.
 var control_usec := 0.0               ## Smoothed cost of this controller per tick.
 
 var _state_time := 0.0
@@ -127,6 +129,7 @@ func reset() -> void:
 	arms.vigor = 1.0
 	shock = 0.0
 	leg_shock = 0.0
+	poise = 0.0
 	_whip = Vector3.ZERO
 	_whip_goal = Vector3.ZERO
 	_whip_left = 0.0
@@ -224,6 +227,7 @@ func _physics_process(dt: float) -> void:
 	_state_time += dt
 	shock = move_toward(shock, 0.0, dt * SHOCK_RECOVERY)
 	leg_shock = move_toward(leg_shock, 0.0, dt * 1.6)
+	poise = maxf(poise - dt, 0.0)
 	_update_facing(dt)
 	_update_posture_inputs(dt)
 	var controlled := state == State.STABLE or state == State.STUMBLING
@@ -251,6 +255,8 @@ func _physics_process(dt: float) -> void:
 			steps.reset()
 			balance.reset()
 			_set_state(State.STABLE)
+			poise = 6.0
+			stood.emit()
 	elif state == State.FALLING and absf(rig.com.z) > 0.30 and rig.com.z * rig.com_vel.z > 0.0:
 		# He falls where he fought, not at the feet of the public.
 		for seg: int in [Seg.PELVIS, Seg.ABDOMEN, Seg.CHEST]:
@@ -588,6 +594,7 @@ func receive_shock(seg: int, impulse: float) -> void:
 	var gain := Tuning.shock_sensitivity / Tuning.body_mass / profile.toughness * grit
 	if arms.is_guarding(0) and arms.is_guarding(1):
 		gain *= 0.5   # Chin tucked, neck braced: what slips through hurts less.
+	gain *= lerpf(1.0, 0.28, smoothstep(0.0, 3.0, poise))
 	match seg:
 		Seg.HEAD, Seg.NECK: shock += impulse * 0.031 * gain
 		Seg.ABDOMEN: shock += impulse * 0.014 * gain

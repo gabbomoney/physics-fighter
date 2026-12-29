@@ -57,6 +57,11 @@ const CLOTH_COLORS: Array[Color] = [
 @export var chain := false
 @export var studs := false
 @export var dressed := false        ## Never shown bare-chested.
+@export var mask := 0               ## Wrestler's mask: 1 flames, 2 skull, 3 bands. Not for sale.
+@export var mask_color := 2
+@export var mask_trim := 1
+@export var hat := 0                ## 1 felt, 2 fur, 3 straw, 4 cap. Only outside the ring.
+@export var marks := 0              ## More ink: 1 stars on the shoulders, 2 a whole back and belly, 3 bands on the arms.
 
 
 ## Tops this person can wear, as indices into TOPS.
@@ -100,8 +105,8 @@ static func from_dict(d: Dictionary) -> Build:
 
 const KEYS: Array[String] = ["skin", "hair", "hair_color", "beard", "tattoo", "muscle", "fat", "tone", "jaw", "nose", "brow", "upper", "neck", "arm_l", "arm_r", "head",
 	"top", "top_color", "bottom", "bottom_color", "hands", "glove_color", "barefoot",
-	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt", "crown", "cloak", "scars", "ink"]
-const EARNED: Array[String] = ["crown", "cloak", "scars", "ink"]      ## Never taken from a code.
+	"shoes", "top_accent", "bottom_accent", "socks", "sash", "glasses", "chain", "studs", "dressed", "shirt", "crown", "cloak", "scars", "ink", "mask", "mask_color", "mask_trim", "hat", "marks"]
+const EARNED: Array[String] = ["crown", "cloak", "scars", "ink", "mask", "mask_color", "mask_trim", "hat", "marks"]      ## Never taken from a code.
 
 
 ## Only known keys, only values that exist: saves and codes come from outside.
@@ -112,9 +117,10 @@ static func sanitize(d: Dictionary) -> Dictionary:
 		"top_color": cloth, "bottom_color": cloth, "glove_color": cloth, "shoes": cloth, "top_accent": cloth, "bottom_accent": cloth, "socks": cloth, "sash": cloth}
 	var low := {"top_accent": -1, "bottom_accent": -2, "socks": -1, "sash": -1}
 	var out := {}
+	var plain := Build.new()
 	for key: String in KEYS:
 		if key in EARNED and d.has(key):
-			out[key] = 0
+			out[key] = plain.get(key)
 			continue
 		if not d.has(key) or not (d[key] is int or d[key] is float or d[key] is bool):
 			continue

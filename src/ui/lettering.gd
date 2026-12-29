@@ -56,6 +56,10 @@ const GLYPHS := {
 static var _cache := {}
 
 
+## Capitals have no accents here: names from everywhere still have to be written.
+const PLAIN := {"À": "A", "Á": "A", "Â": "A", "Ä": "A", "È": "E", "É": "E", "Ê": "E", "Ì": "I", "Í": "I", "Ò": "O", "Ó": "O", "Ö": "O", "Ù": "U", "Ú": "U", "Ü": "U", "Ñ": "N", "Š": "S", "Ž": "Z", "Ć": "C", "Č": "C"}
+
+
 static func width_of(text: String) -> float:
 	var w := 0.0
 	for c in text:
@@ -64,6 +68,7 @@ static func width_of(text: String) -> float:
 
 
 static func _advance(c: String) -> float:
+	c = PLAIN.get(c, c)
 	return (GLYPHS[c][0] if GLYPHS.has(c) else 3.2) + GAP
 
 
@@ -78,6 +83,7 @@ static func draw(on: CanvasItem, text: String, at: Vector2, height: float, color
 
 ## One letter through any transform. border in letter units.
 static func glyph(on: CanvasItem, c: String, t: Transform2D, color: Color, border: float, ink := Style.INK) -> void:
+	c = PLAIN.get(c, c)
 	if not GLYPHS.has(c):
 		return
 	var key := "%s%.1f" % [c, border]

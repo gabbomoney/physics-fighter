@@ -20,6 +20,7 @@ var _bruised := false
 var _dirty := false
 var _upload := 0.0
 var turn := 0.0                      ## Menu preview: extra rotation around the pelvis.
+var shift := Vector3.ZERO            ## Menu preview: drawn somewhere else, beside or behind somebody.
 var _skeleton: Skeleton3D
 var _body: MeshInstance3D
 
@@ -152,7 +153,7 @@ func _sculpt() -> ArrayMesh:
 	var plain := build.to_dict()
 	for name: String in Build.EARNED:
 		plain.erase(name)              # Worn or painted: the body under them is the same.
-	var key := "%s|%.3f" % [plain, fighter.profile.scale]
+	var key := "%s|%.3f|%d|%s" % [plain, fighter.profile.scale, build.hat, build.mask > 0]
 	if not _sculpted.has(key):
 		if _sculpted.size() > 24:
 			_sculpted.clear()
@@ -161,7 +162,7 @@ func _sculpt() -> ArrayMesh:
 
 
 func _paint() -> ImageTexture:
-	var key := "%d|%d|%d|%d|%d|%s" % [build.skin, build.scars, build.ink, build.tattoo, roundi(build.carved() * 20.0) if build.top <= 1 else 0, [build.top, build.short_sleeves(), build.chain]]
+	var key := "%d|%d|%d|%d|%d|%s" % [build.skin, build.scars, build.ink, build.tattoo, roundi(build.carved() * 20.0) if build.top <= 1 else 0, [build.top, build.short_sleeves(), build.chain, build.mask, build.mask_color, build.mask_trim, build.marks]]
 	if not _paints.has(key):
 		_paints[key] = BodyPaint.texture(build)
 	return _paints[key]
@@ -211,10 +212,10 @@ func _process(dt: float) -> void:
 
 
 func _follow() -> void:
-	if turn != 0.0 or not transform.is_equal_approx(Transform3D.IDENTITY):
+	if turn != 0.0 or shift != Vector3.ZERO or not transform.is_equal_approx(Transform3D.IDENTITY):
 		var hip := fighter.rig.bodies[Seg.PELVIS].get_global_transform_interpolated().origin
 		var spin := Basis(Vector3.UP, turn)
-		transform = Transform3D(spin, hip - spin * hip) if turn != 0.0 else Transform3D.IDENTITY
+		transform = Transform3D(spin, hip - spin * hip + shift) if turn != 0.0 or shift != Vector3.ZERO else Transform3D.IDENTITY
 	for i in Seg.COUNT:
 		var t := fighter.rig.bodies[i].get_global_transform_interpolated()
 		_skeleton.set_bone_pose_position(i, t.origin)

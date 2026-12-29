@@ -96,6 +96,7 @@ var mime := Mime.new()
 var manners: Array = []
 var _show_in := 4.0
 signal performed(gesture: StringName)
+var boxer := false             ## No kicks here, whatever he would like.
 var moves: Array = []          ## His own series, tried before the ones everybody knows.
 const SERIES: Array[Array] = [
 	[JAB, CROSS, HOOK], [JAB, JAB, CROSS], [JAB, BODY, HOOK], [BODY, UPPERCUT], [CROSS, HOOK, BODY],
@@ -132,6 +133,7 @@ func become(id: Variant, remembers := -1) -> void:
 	_escapes = [0.5, 0.5, 0.5]
 	_grudge = remembers
 	wits = 0.0
+	boxer = false
 	moves = []
 	strong = -1
 	tipsy = 0.0
@@ -343,13 +345,26 @@ func on_was_hit(low := false) -> void:
 		return
 	var s := skill()
 	# Two in a row are enough: he covers up or gets out of there.
-	if _taken >= 2.0 - 0.7 * wits and _dodge_left <= 0.0 and _rng.randf() < lerpf(0.25, 0.80, s) * lerpf(1.0, 0.45, clampf(_fire(), 0.0, 1.0)):
+	var away := signf(fighter.rig.com.x - fighter.opponent.rig.com.x)
+	if fighter.wall.can_escape() and _dodge_left <= 0.0 and _rng.randf() < 0.20 + 0.55 * s:
 		_taken = 0.0
 		_guard_left = 0.0
-		_dodge_to(Vector2(signf(fighter.rig.com.x - fighter.opponent.rig.com.x), 0.0), 0.40)
+		_dodge_to(Vector2(-away, 0.0), 0.34)      # Behind him there is a wall: the way out is past the other man.
+		_enter(Phase.STALK)
+	elif _taken >= 2.0 - 0.7 * wits and _dodge_left <= 0.0 and _rng.randf() < lerpf(0.25, 0.80, s) * lerpf(1.0, 0.45, clampf(_fire(), 0.0, 1.0)):
+		_taken = 0.0
+		_guard_left = 0.0
+		_dodge_to(Vector2(away, 0.0), 0.40)
 		_enter(Phase.STALK)
 	elif _rng.randf() < lerpf(0.35, 0.85, s):
 		_guard_left = _rng.randf_range(0.35, 0.8)
+
+
+## Up again: gloves high, and out of there before the other comes back.
+func on_stood() -> void:
+	calm()
+	_guard_left = lerpf(0.5, 1.0, skill())
+	_wait = _rng.randf_range(0.2, 0.7)
 
 
 ## Hurt men change: some catch fire, some think twice. -1..+1.6
@@ -377,6 +392,8 @@ func _enter(next: Phase) -> void:
 
 func _throw(kind: int, hurry := 1.0) -> void:
 	var s := skill()
+	if boxer and kind >= PUSH and kind <= HIGH_KICK:
+		kind = [JAB, BODY, HOOK, CROSS][kind - PUSH]
 	if fighter.bladed():
 		kind = _with_blade(kind)
 	var spec: Array = PUNCHES[kind]

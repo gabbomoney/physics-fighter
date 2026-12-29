@@ -65,8 +65,32 @@ const KINDS := {
 	&"maestro": {name = "Professore", text = "Ti studia. Quello che ti riesce due volte, la terza non funziona.", weak = "Cambia sempre colpo: se non sa cosa arriva, è un uomo come gli altri.",
 		wait = 0.95, near = 0.04, love = [28, 22, 12, 12, 16, 4, 4, 2, 0], combo = 1.0, dodge = 0.65, ways = [2, 2, 2], read = 0.05,
 		counter = 0.80, open = 0.75, cover = 0.20, feint = 0.35, heart = -0.2, learns = 1.6, drift = 1.0, soft = "", hard = "", song = [JAB, BODY, CROSS]},
+	&"orso": {name = "Orso", text = "Avanza piano e non si ferma. I colpi al corpo gli fanno il solletico.", weak = "Le gambe portano un armadio: calci bassi, e viene giù da solo.",
+		wait = 1.05, near = -0.12, love = [4, 16, 34, 22, 18, 4, 0, 0, 0], combo = 0.2, dodge = 0.06, ways = [1, 1, 0], read = -0.06,
+		counter = 0.35, open = 1.85, cover = 0.22, feint = 0.0, heart = 0.6, learns = 0.1, drift = 0.3, soft = "legs", hard = "body", song = [HOOK, UPPERCUT]},
+	&"lottatore": {name = "Lottatore", text = "Accorcia, ti blocca il passo e colpisce da vicinissimo. Le gambe sono le tue, ma le usa lui.", weak = "Quando entra abbassa la testa: aspettalo col montante.",
+		wait = 0.75, near = -0.14, love = [8, 10, 14, 24, 18, 6, 20, 0, 0], combo = 0.9, dodge = 0.45, ways = [0, 5, 1], read = 0.06,
+		counter = 0.65, open = 1.05, cover = 0.30, feint = 0.15, heart = 0.3, learns = 0.4, drift = 0.6, soft = "chin", hard = "legs", song = [LOW_KICK, BODY, UPPERCUT]},
+	&"luchador": {name = "Luchador", text = "Combatte per il pubblico: finte, giravolte, calci che arrivano dal soffitto.", weak = "Ogni numero finisce con un inchino. Colpiscilo mentre si inchina.",
+		wait = 0.85, near = 0.12, love = [10, 8, 12, 8, 4, 16, 8, 16, 22], combo = 0.9, dodge = 0.80, ways = [2, 3, 3], read = 0.05,
+		counter = 0.60, open = 1.60, cover = 0.0, feint = 0.60, heart = 0.4, learns = 0.3, drift = 2.0, soft = "body", hard = "", song = [PUSH, HIGH_KICK]},
+	&"gallo": {name = "Gallo", text = "Esplode: cinque colpi in un secondo, poi scappa a riprendere fiato.", weak = "Lascialo sfogare, poi inseguilo: dopo la raffica non ha più niente.",
+		wait = 1.55, near = 0.16, love = [30, 20, 24, 10, 14, 2, 0, 0, 0], combo = 2.8, dodge = 0.75, ways = [5, 1, 1], read = 0.04,
+		counter = 0.50, open = 1.40, cover = 0.0, feint = 0.10, heart = 0.8, learns = 0.2, drift = 1.8, soft = "body", hard = "", song = [JAB, CROSS, HOOK, CROSS, HOOK]},
+	&"bombardiere": {name = "Bombardiere", text = "Un colpo ogni tanto. Quando arriva, lo senti anche tra i denti.", weak = "Si vede da un chilometro: schiva sotto e rispondi, è tutto aperto.",
+		wait = 1.60, near = 0.02, love = [4, 52, 24, 10, 10, 0, 0, 0, 0], combo = 0.0, dodge = 0.25, ways = [3, 1, 0], read = 0.02,
+		counter = 0.75, open = 2.10, cover = 0.35, feint = 0.12, heart = 0.2, learns = 0.3, drift = 0.6, soft = "", hard = "head", song = [CROSS]},
+	&"volpe": {name = "Vecchia volpe", text = "Si muove di un palmo e ti fa sbagliare di un metro. Ha già visto tutto quello che farai.", weak = "Ha i polmoni che ha: allunga l'incontro e lavora la pancia.",
+		wait = 1.45, near = 0.02, love = [22, 24, 14, 18, 18, 2, 2, 0, 0], combo = 0.4, dodge = 0.88, ways = [1, 3, 4], read = 0.22,
+		counter = 0.95, open = 0.65, cover = 0.18, feint = 0.45, heart = -0.2, learns = 1.2, drift = 0.4, soft = "body", hard = "", song = [JAB, UPPERCUT]},
+	&"zanzara": {name = "Zanzara", text = "Punge, punge, punge. Nessun colpo fa male, tutti insieme sì.", weak = "È leggero: un colpo caricato vale dieci dei suoi. Prendine uno e restituiscilo.",
+		wait = 0.40, near = 0.06, love = [50, 10, 4, 2, 24, 2, 10, 0, 0], combo = 1.4, dodge = 0.70, ways = [4, 2, 2], read = 0.06,
+		counter = 0.30, open = 0.60, cover = 0.0, feint = 0.20, heart = -0.3, learns = 0.3, drift = 2.2, soft = "head", hard = "", song = [JAB, JAB, BODY]},
+	&"macchina": {name = "Macchina", text = "Stesso ritmo al primo minuto e all'ultimo. Non si stanca, non si arrabbia, non si ferma.", weak = "Ripete sempre la stessa sequenza: imparala e infilati tra il secondo e il terzo colpo.",
+		wait = 0.70, near = -0.02, love = [30, 28, 16, 6, 16, 4, 0, 0, 0], combo = 1.4, dodge = 0.30, ways = [2, 1, 0], read = 0.12,
+		counter = 0.60, open = 0.85, cover = 0.45, feint = 0.0, heart = 0.0, learns = 0.2, drift = 0.3, soft = "head", hard = "body", song = [JAB, CROSS, BODY, HOOK]},
 }
-const POOL: Array[StringName] = [&"picchiatore", &"fantasma", &"fortezza", &"martello", &"cecchino", &"furbo", &"calciatore", &"attendista", &"furia", &"maestro", &"danzatore", &"soldato"]
+const POOL: Array[StringName] = [&"picchiatore", &"fantasma", &"fortezza", &"martello", &"cecchino", &"furbo", &"calciatore", &"attendista", &"furia", &"maestro", &"danzatore", &"soldato", &"lottatore", &"gallo", &"bombardiere", &"volpe", &"zanzara", &"macchina", &"orso", &"luchador"]
 
 ## hello, hurt (he is losing), ahead (you are), risen (back from the count), won, lost.
 const WORDS := {
@@ -95,6 +119,14 @@ const WORDS := {
 		risen = ["Adesso sono arrabbiato."], won = ["Dovevi finirmi prima."], lost = ["Non avevo più niente dentro."]},
 	&"maestro": {hello = ["Fammi vedere tutto. Ho una buona memoria.", "La prima ripresa è tua. Io prendo appunti."], hurt = ["Interessante. Rifallo.", "Questa non l'avevo ancora vista."], ahead = ["Sempre lo stesso colpo.", "Hai tre idee. Le conosco tutte."],
 		risen = ["Pagina nuova."], won = ["Ripassa la lezione."], lost = ["Mi hai insegnato qualcosa. Grazie."]},
+	&"orso": {hello = ["Vieni. Non mordo. Quasi."], hurt = ["Prurito.", "Hai bussato?"], ahead = ["Tu cadere presto.", "Ancora in piedi? Bravo piccolo."], risen = ["Era sonno."], won = ["Finito letargo."], lost = ["Tu... cacciatore."]},
+	&"lottatore": {hello = ["Più vicino. Ancora. Ecco."], hurt = ["Bene. Adesso ti tengo.", "Buon colpo. Corto, ma buono."], ahead = ["Non hai spazio, eh?", "Qui dentro comando io."], risen = ["Il tappeto lo conosco bene."], won = ["Ti sei lasciato chiudere."], lost = ["Non sono riuscito ad avvicinarmi."]},
+	&"luchador": {hello = ["Applausi, prego!"], hurt = ["Questo non era nel copione!", "Il pubblico ha fatto oooh. Bene."], ahead = ["E adesso... il gran finale!", "Vi è piaciuto? Bis!"], risen = ["Secondo atto!"], won = ["Sipario."], lost = ["Che finale... che finale..."]},
+	&"gallo": {hello = ["Cinque secondi. Contali."], hurt = ["Chicchirichì un corno!", "Un attimo, respiro!"], ahead = ["Non li hai visti tutti, vero?", "Ne ho altri cinque!"], risen = ["È già mattina?"], won = ["Il pollaio è mio."], lost = ["Ho... finito... l'aria."]},
+	&"bombardiere": {hello = ["Ne tiro pochi. Scegli bene dove stare."], hurt = ["Sto ancora caricando.", "Bello. Il mio è più grosso."], ahead = ["Hai sentito? Era quello piccolo.", "Un altro e andiamo a casa."], risen = ["Ho ancora una cartuccia."], won = ["Bersaglio."], lost = ["Tutti a vuoto. Tutti."]},
+	&"volpe": {hello = ["Fai con calma. Io ho tempo, ne ho già usato tanto."], hurt = ["Ah. Questo l'avevo dimenticato.", "Le ginocchia. Non dirlo a nessuno."], ahead = ["Un palmo. Bastava un palmo.", "Lo facevano già nel settanta."], risen = ["Mi ero seduto."], won = ["Torna tra vent'anni."], lost = ["Era ora che qualcuno ci arrivasse."]},
+	&"zanzara": {hello = ["Bzz."], hurt = ["Ahia! Non vale!", "Mi hai quasi preso!"], ahead = ["Quindici. Sedici. Diciassette.", "Ti gratti già?"], risen = ["Sono ancora in giro."], won = ["Morte per mille punture."], lost = ["Schiacciata..."]},
+	&"macchina": {hello = ["Sequenza avviata."], hurt = ["Danno registrato.", "Continuo."], ahead = ["Come previsto.", "Ritmo costante."], risen = ["Riavvio."], won = ["Fine turno."], lost = ["Errore... errore..."]},
 }
 ## When they have met before. %s = the blow that beat him.
 const REMATCH: Array[String] = ["Stavolta %s non mi frega.", "Ho sognato %s per settimane. Adesso so cosa fare.", "Mi sono allenato solo contro %s."]

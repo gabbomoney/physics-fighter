@@ -192,7 +192,7 @@ func show_title() -> void:
 	_title("FIGHTER", 88, 0, 154, Style.RED.lightened(0.10))
 	var c := flow.career
 	var story := flow.story
-	var bars := [["CARRIERA", "%s, %s" % [(c.entry().name as String).get_slice(" ", 0), "campione" if c.rank == 0 else ("fuori classifica" if c.rank > 10 else c.place_name().to_lower())] if c.active else "Parti dal basso", flow.open_careers, 98.0, 44.0],
+	var bars := [["CARRIERA", "%s, %s" % [(c.entry().name as String).get_slice(" ", 0), c.place_name().to_lower() if c.licensed() else Circuits.PLACES[c.here()].name.to_lower()] if c.active else "Parti dal basso", flow.open_careers, 98.0, 44.0],
 		["COLOSSEO", "%s, %s" % ["Sopravvivi", "record %d" % story.best if story.best else "a mani nude"], flow.open_colosseum, 84.0, 36.0],
 		["INCONTRO", "Subito, contro chi vuoi", flow.open_free, 84.0, 36.0]]
 	var y := 278.0
@@ -360,18 +360,41 @@ func show_fighters(title: String, selected: int, next_label: String, customise: 
 	var weight: int = e.weight
 	for w in 3:
 		var tab := _small(Roster.CLASSES[w], func() -> void: flow.pick_fighter(Roster.of_class(w)[0]), w == weight, 184)
-		_put(tab, w * 192, 298)
+		_put(tab, w * 192, 288)
 	var ids := Roster.of_class(weight)
+	# Fourteen at a time; the last plate turns the page.
+	const EACH := 14
+	var pages := ceili(ids.size() / float(EACH))
+	var sheet := ids.find(selected) / EACH if _sheet < 0 or _sheet >= pages else _sheet
+	_sheet = -1
+	if pages > 1:
+		var turn := _small("Altri  %d/%d" % [sheet + 1, pages], func() -> void:
+			_sheet = (sheet + 1) % pages
+			show_fighters(title, selected, next_label, customise), false, 188)
+		turn.add_theme_color_override(&"font_color", Style.GOLD)
+		turn.custom_minimum_size.y = 42
+		_put(turn, 2 * 192, 344 + 4 * 47)
+	ids = ids.slice(sheet * EACH, (sheet + 1) * EACH)
 	for k in ids.size():
 		var id := ids[k]
-		var b := _small(Roster.FIGHTERS[id].name, func() -> void: flow.pick_fighter(id), id == selected, 280)
-		b.custom_minimum_size.y = 48
-		_put(b, (k % 2) * 288, 364 + (k / 2) * 56)
+		var b := _small(Roster.FIGHTERS[id].name, func() -> void: flow.pick_fighter(id), id == selected, 188)
+		b.add_theme_font_size_override(&"font_size", 16)
+		b.custom_minimum_size.y = 42
+		b.clip_text = true
+		for state: StringName in [&"normal", &"hover", &"pressed"]:
+			b.get_theme_stylebox(state).content_margin_left = 6
+			b.get_theme_stylebox(state).content_margin_right = 6
+			b.get_theme_stylebox(state).content_margin_top = 5
+			b.get_theme_stylebox(state).content_margin_bottom = 5
+		_put(b, (k % 3) * 192, 344 + (k / 3) * 47)
 	var buttons := [_button("Indietro", flow.go_back)]
 	if customise:
 		buttons.append(_button("Aspetto", flow.open_outfit))
 	buttons.append(_button(next_label, flow.go_next, true))
 	_bottom(buttons)
+
+
+var _sheet := -1                  ## Page of the list of fighters, -1 = the one with the chosen man.
 
 
 func show_outfit(b: Build) -> void:
@@ -557,7 +580,7 @@ func show_careers() -> void:
 		card.title = (c.entry().name as String).to_upper()
 		card.title_size = 34.0
 		card.title_at = Vector2(24, tall - 126.0)
-		card.put(c.place_name(), 18, Vector2(20, tall - 80.0), Style.GOLD, true)
+		card.put("%s, %s" % [c.tale().title, c.place_name().to_lower()], 17, Vector2(20, tall - 80.0), Style.GOLD, true, width - 36.0, HORIZONTAL_ALIGNMENT_LEFT, TextServer.AUTOWRAP_OFF)
 		card.put("%s (%d KO), %s" % [_count(c.wins, "vinto", "vinti"), c.kos, _count(c.losses, "perso", "persi")], 18, Vector2(16, tall - 48.0), Style.CREAM)
 	var chosen := flow.career
 	var row := HBoxContainer.new()
@@ -611,130 +634,27 @@ func show_message(title: String, words: String, back: Callable) -> void:
 
 const ICONS: Array[StringName] = [&"sacco", &"corda", &"corsa", &"pesi"]
 
+var career_pages := CareerPages.new(self)
+
+
 func show_career() -> void:
-	_new_page(0.1)
-	_side_shades()
-	var c := flow.career
-	var room := _room()
-	_turntable(Rect2(470, 0, room.x - 940.0, room.y - 90.0))
-	_title(c.entry().name, 46, 0, 28, Style.CREAM, 460)
-	_text("%s, %s, %d KO" % [c.place_name(), _count(c.wins, "vinto", "vinti"), c.kos], 21, 2, 86, Style.GOLD, true)
-	match flow.hub_tab:
-		0: _gym(c, room)
-		1: _ladder(c, room)
-		3: _trophies(c, room)
-	_tabs(["Palestra", "Classifica", "Spogliatoio", "Trofei"], flow.hub_tab, flow.open_hub_tab)
+	career_pages.hub()
 
 
-func _gym(c: Career, room: Vector2) -> void:
-	if c.can_move_up():
-		var card := _slab(Vector2(470, 200), Callable(), -10, 136)
-		card.put("LA CINTURA È TUA", 18, Vector2(56, 18), Style.DIM, true)
-		card.put("Puoi restare campione, oppure salire tra i pesi %s e ricominciare dal basso contro gente più grossa." % Roster.CLASSES[c.weight + 1].to_lower(), 21, Vector2(48, 52), Style.CREAM, false, 390)
-		var up := _slab(Vector2(440, 88), flow.career_move_up, -22, 362)
-		up.fill = Style.RED
-		up.title = "SALI DI PESO"
-	elif c.rank > 0:
-		var next := mini(c.rank - 1, 10)
-		var foe := c.opponent(next)
-		var card := _slab(Vector2(470, 232), Callable(), -10, 136)
-		card.lean = 30.0
-		card.put("PROSSIMO INCONTRO" if next > 0 else "PER LA CINTURA", 18, Vector2(50, 16), Style.DIM, true)
-		card.title = (foe.name as String).to_upper()
-		card.title_size = 34.0
-		card.title_at = Vector2(46, 48)
-		var who := Temper.of(foe.temper)
-		card.put(who.name, 21, Vector2(42, 92), Style.GOLD, true)
-		card.put(who.text, 19, Vector2(38, 122), Style.CREAM, false, 400)
-		var past := c.history(foe.name)
-		if past[0] + past[1] > 0:
-			card.put("Rivale: contro di lui %s e %s." % [_count(past[0], "vinto", "vinti"), _count(past[1], "perso", "persi")], 20, Vector2(24, 188), Color("e0857c"), false, 400)
-		var go := _slab(Vector2(440, 92), func() -> void: flow.career_fight(next), -22, 392)
-		go.fill = Style.RED
-		go.title = "COMBATTI"
-		go.title_size = 42.0
-	else:
-		var foe := c.opponent(-1)
-		var card := _slab(Vector2(470, 232), Callable(), -10, 136)
-		card.lean = 30.0
-		card.put("DIFENDI LA CINTURA" + (" (%d)" % c.defences if c.defences else ""), 18, Vector2(50, 16), Style.DIM, true)
-		card.title = (foe.name as String).to_upper()
-		card.title_size = 34.0
-		card.title_at = Vector2(46, 48)
-		card.put(Temper.of(foe.temper).name, 21, Vector2(42, 92), Style.GOLD, true)
-		card.put(Temper.of(foe.temper).text, 19, Vector2(38, 122), Style.CREAM, false, 400)
-		var go := _slab(Vector2(440, 92), func() -> void: flow.career_fight(-1), -22, 392)
-		go.fill = Style.RED
-		go.title = "COMBATTI"
-		go.title_size = 42.0
-	# The body, in one line, and the shirt.
-	_text(c.physique_name(), 21, 0, 500, Style.CREAM, true)
-	_text("Grasso %d%%" % c.body_fat(), 18, 172, 528, Style.DIM)
-	_bar(0, 538, 155, c.physique())
-	if not c.build().dressed:
-		_put(_small("Maglia su" if c.outfit.get("top", 0) == 0 else "Maglia via", flow.toggle_shirt, false, 150), 290, 500)
-	var x := room.x - 440.0
-	_text("%d allenament%s" % [c.points, "o" if c.points == 1 else "i"] if c.points else "Allenamenti finiti: combatti", 23, x + 30, 40, Style.GOLD if c.points else Style.DIM, true)
-	for i in 4:
-		var t: Dictionary = Career.TRAININGS[i]
-		var full: bool = c.stats[i] >= Career.TOP_STAT
-		var y := 84 + i * 114.0
-		var b := _slab(Vector2(318, 96), func() -> void: flow.train(i), x - i * 6.0, y)
-		b.disabled = c.points <= 0 or full
-		b.icon = ICONS[i]
-		b.put(t.name, 22, Vector2(98, 10), Color(Style.CREAM, 0.5 if b.disabled else 1.0), true)
-		b.put("%s %d%s" % [t.text, c.stats[i], "" if c.best[i] == 0 else ", record %d" % c.best[i]], 17, Vector2(95, 40), Style.DIM)
-		_bar(x - i * 6.0 + 96, y + 72, 190, 1.0 if full else c.xp[i] / 100.0, Color(Style.GOLD, 0.5 if b.disabled else 1.0))
-		var fast := _slab(Vector2(92, 96), func() -> void: flow.train_quickly(i), x - i * 6.0 + 318, y)
-		fast.disabled = b.disabled
-		fast.pen = 2.0
-		fast.put("Alla\nsvelta", 17, Vector2(4, 22), Color(Style.DIM, 0.5 if b.disabled else 1.0), false, 80, HORIZONTAL_ALIGNMENT_CENTER)
+func show_weight(which: int) -> void:
+	career_pages.weight(which)
 
 
-func _ladder(c: Career, room: Vector2) -> void:
-	var tall := minf((room.y - 220.0) / 11.0, 46.0)
-	for at in 11:
-		var y := 124.0 + at * tall
-		var mark := "C" if at == 0 else str(at)
-		if at == c.rank:
-			var me := _slab(Vector2(430, tall - 5.0), Callable(), -8, y)
-			me.lean = 12.0
-			me.pen = 0.0
-			me.fill = Style.GOLD
-			me.put("%s    %s" % [mark, c.entry().name], 20, Vector2(26, tall * 0.5 - 17.0), Style.INK, true)
-			continue
-		var open := c.can_challenge(at)
-		var b := _slab(Vector2(430, tall - 5.0), (func() -> void: flow.career_fight(at)) if open else Callable(), -8, y)
-		b.lean = 12.0
-		b.pen = 2.0 if open else 0.0
-		b.fill = Color(0.085, 0.08, 0.085, 0.92 if open else 0.55)
-		b.put("%s    %s" % [mark, c.opponent(at).name], 20, Vector2(26, tall * 0.5 - 17.0), Style.CREAM if open else Color(1, 1, 1, 0.38), open)
-		if open:
-			b.put("Sfida", 18, Vector2(346, tall * 0.5 - 16.0), Style.RED.lightened(0.35), true)
-	var x := room.x - 400.0
-	_text("Puoi sfidare chi sta fino a tre posti sopra di te. Più in alto miri, più impari se vinci.", 20, x, 60, Style.DIM, false, 350)
-	_text("Ultimi incontri", 23, x, 176, Style.CREAM, true)
-	_text("\n".join(c.log) if c.log.size() else "Ancora nessuno.", 20, x, 212, Style.DIM)
+func show_scene(s: Dictionary, who: String, reply: bool) -> void:
+	career_pages.scene(s, who, reply)
 
 
-func _trophies(c: Career, room: Vector2) -> void:
-	for w in 3:
-		var won: bool = w in c.belts
-		var b := _slab(Vector2(430, 88), Callable(), -8 - w * 5.0, 136 + w * 108.0)
-		b.fill = Color(0.42, 0.30, 0.08, 0.95) if won else Color(0.085, 0.08, 0.085, 0.7)
-		b.line = Style.GOLD if won else Color(1, 1, 1, 0.25)
-		b.put("Cintura dei pesi %s" % Roster.CLASSES[w].to_lower(), 23, Vector2(40, 14), Style.CREAM if won else Style.DIM, true)
-		b.put("Vinta" if won else "Ancora da vincere", 18, Vector2(36, 46), Style.GOLD if won else Style.DIM)
-	var x := room.x - 400.0
-	var total := maxi(c.wins + c.losses, 1)
-	var rows := [["Incontri", str(c.wins + c.losses)], ["Vittorie", "%d%%" % roundi(100.0 * c.wins / total)], ["KO", str(c.kos)], ["Cinture", str(c.belts.size())]]
-	for i in 4:
-		_text(rows[i][0], 23, x, 66 + i * 58.0, Style.DIM)
-		_title(rows[i][1].replace("%", ""), 34, x + 210, 64 + i * 58.0, Style.GOLD)
-		if rows[i][1].ends_with("%"):
-			_text("su 100", 18, x + 290, 74 + i * 58.0, Style.DIM)
-	_put(_small("Codice di recupero", func() -> void: show_code("career"), false, 300), x, 330)
-	_saved_note(x, 392)
+func show_offers(note: String) -> void:
+	career_pages.offers(note)
+
+
+func show_purse(won: bool, how: String, detail: String, paid: Dictionary, words: String) -> void:
+	career_pages.purse(won, how, detail, paid, words)
 
 
 # --- Colosseum: survival -------------------------------------------------------------------------------

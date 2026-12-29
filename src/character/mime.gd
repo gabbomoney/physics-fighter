@@ -39,7 +39,9 @@ const OF := {
 	# In the ring, by temper.
 	&"neutro": [&"scrolla", &"vieni"], &"picchiatore": [&"incudine", &"vieni", &"petto"], &"attendista": [&"vieni", &"dietro", &"spallucce"], &"fantasma": [&"saltella", &"nono", &"danza"],
 	&"martello": [&"scrolla", &"incudine", &"agguato"], &"cecchino": [&"indica", &"nono", &"saltella"], &"fortezza": [&"toctoc", &"croce", &"vieni"], &"calciatore": [&"saltella", &"scrolla", &"inchino"],
-	&"furbo": [&"finta", &"spallucce", &"mani"], &"furia": [&"scoppia", &"ruggito", &"croce"]}
+	&"furbo": [&"finta", &"spallucce", &"mani"], &"furia": [&"scoppia", &"ruggito", &"croce"],
+	&"orso": [&"petto", &"ruggito", &"schiaccia"], &"luchador": [&"inchino", &"danza", &"declama"], &"gallo": [&"saltella", &"scoppia", &"croce"],
+	&"bombardiere": [&"bacio", &"incudine", &"misura"], &"volpe": [&"nono", &"schiena", &"dietro"], &"zanzara": [&"saltella", &"finta", &"lecca"], &"macchina": [&"attenti", &"conta", &"indica"]}
 
 var fighter: Fighter
 var id: StringName = &""

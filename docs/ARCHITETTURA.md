@@ -125,7 +125,7 @@ Semplificazioni dichiarate:
 
 - `Temper` descrive i caratteri: ritmo, colpi preferiti, schivate, punto debole, frasi. `OpponentBrain.become(id, colpo_che_lo_ha_battuto)` li usa; il cervello conta le abitudini del giocatore (`_habits`) e da dove schiva (`_escapes`).
 - `FightRules.toll` è il prezzo di pugni e calci: 0,55 per strada, 0,80 nel Colosseo. Più basso, incontri più lunghi. `softness` rende vero il punto debole. I colpi a vuoto costano fiato.
-- `Career._shape()` ricava muscoli, grasso e definizione dalle quattro qualità: il corpo non si salva, si ricalcola. `xp` sono i centesimi del prossimo punto.
+- `Career._shape()` (con `Physique`) ricava muscoli, grasso e definizione dalle quattro qualità e dal peso scelto: il corpo non si salva, si ricalcola. `xp` sono i centesimi del prossimo punto.
 - `Gym` sono i quattro allenamenti giocati; il voto (0-3) decide quanto vale la seduta.
 - Cadute: `Fighter.drop()` per i KO (rigido o svuotato), `ArmController.let_go()` spegne la guida delle mani e `RagdollRig.hold_shoulders()` stringe le spalle ai limiti veri. Mai lasciare la guida accesa su un corpo a terra.
 - `tests/human_bot.gd` gioca come una persona con il telefono: serve a misurare la difficoltà.
@@ -176,3 +176,17 @@ Lo scheletro è uguale per tutti: `src/character/flesh.gd` sa quanto la pelle è
 
 ## Peso
 Forze e molle sono tarate su 78 kg. Per chi pesa di più tutto passa da `BodyProfile.heft()` (spostare) e `bulk()` (girare): molle dei giunti, equilibrio, guida di mani e piedi, rialzarsi. Una forza nuova senza questi fattori fa crollare di lato i giganti. Chi si scansa resta attraversabile finché i corpi non sono davvero separati (`WallSense._part`); chi si rialza torna sulla linea (`RecoveryController`). Prova: `giants`.
+
+## Carriera: storie, luoghi, contratti
+- `Saga.ORIGINS`: sei storie. Ognuna ha il suo percorso (`route`, l'ultima tappa è sempre `leghe`), allenatore, manager, nemico, scene. `Saga.OF` lega i quattro amici a quattro storie diverse; gli altri ne ricevono una non ancora in corso negli altri posti. `Saga.EVENTS`: cosa può succedere tra un incontro e l'altro (scelte con effetti, vedi `Career.apply`).
+- `Circuits.PLACES`: tre luoghi senza licenza (un round solo, senza tempo, `DARK_TOLL`, un solo conteggio) e cinque leghe con regole, borse e gusti (`loves`). `boxing` vieta i calci a tutti e due (`InputRouter.fists_only`, `OpponentBrain.boxer`).
+- `Career.bouts()` dice chi si può affrontare stasera; `Career.close()` fa i conti dopo la campana. `queue` sono le scene in attesa, come testo (`event:busta`, `meet:1`): si salvano così.
+- `Career.edge` (-0,45..1,5) misura quanto il giocatore è più forte del previsto: sale se vince senza fatica, scende se perde, parte dal record del Colosseo (`GameFlow._form`). Alza livello, testa (`wits`), colpi e mento degli avversari.
+- `People`: allenatori (ognuno con un vantaggio vero, `Career.arm`), manager (quanto trattengono, quanto sanno trattare). Si vedono in 3D accanto al lottatore (`BodyVisual.shift`).
+- `Rivals.PEOPLE`: 48 persone fatte a mano; `Rivals.ranked` riempie le classifiche (dodici corporature, nomi per paese). `Roster.FIGHTERS` = i primi 23 + tutti questi: aggiungere solo in fondo, i salvataggi usano l'indice.
+- `Physique`: leggero sempre magro, medio statua, massimo pieno.
+- Un salvataggio senza `origin` viene dalle versioni prima della storia: `Career._from_before`.
+- Prove: `career`, `career_road` (tutte le storie fino in fondo), `weights`, `saves`.
+
+## Contro il muro
+Chi si rialza con le spalle al muro spinge via l'altro (`FightRules._make_room`), per sei secondi è difficile da rimettere giù (`Fighter.poise`) e a ogni caduta del round regge di più. Il computer, colpito all'angolo, esce passando sotto. Prova: `corner_trap`.

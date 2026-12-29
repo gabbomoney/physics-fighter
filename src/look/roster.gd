@@ -1,13 +1,13 @@
 class_name Roster
 extends RefCounted
-## Original fighters of the game, plus generated contenders for the career ladder.
+## Original fighters of the game. The ladders are filled by Rivals.
 
 const CLASSES: Array[String] = ["Leggeri", "Medi", "Massimi"]
 const CLASS_KG: Array[int] = [70, 84, 110]
 const STAT_NAMES: Array[String] = ["Potenza", "Velocità", "Fiato", "Resistenza"]
 
 ## name, nickname, class, stats [power, speed, wind, toughness] 1..10, height scale, mass, look.
-const FIGHTERS: Array[Dictionary] = [
+const FIRST_ONES: Array[Dictionary] = [
 	{name = "Nico Zolfo", temper = &"furia", nick = "Miccia Corta", weight = 0, stats = [5, 9, 7, 4], tall = 1.00, kg = 68,
 		look = {skin = 0, hair = 4, hair_color = 3, beard = 1, muscle = 0.55, fat = 0.02, nose = 0.6, jaw = -0.5, tattoo = 1, bottom_color = 5, hands = 1, glove_color = 0}},
 	{name = "Yuma Sette", temper = &"attendista", nick = "Il Sarto", weight = 0, stats = [6, 7, 8, 5], tall = 0.96, kg = 69,
@@ -65,11 +65,8 @@ const FIGHTERS: Array[Dictionary] = [
 		look = {skin = 2, hair = 1, hair_color = 0, beard = 4, muscle = 1.35, fat = 0.0, tone = 1.0, neck = 0.4, jaw = 0.7, brow = 0.4, bottom_color = 8, hands = 0, glove_color = 8, barefoot = false, shoes = 8}},
 ]
 
-const FIRST: Array[String] = ["Aldo", "Brando", "Cesare", "Davor", "Elia", "Fausto", "Goran", "Hamid", "Ivo", "Jacopo", "Karim", "Lapo",
-	"Milo", "Nestor", "Omar", "Primo", "Rocco", "Samir", "Tiago", "Ugo", "Vasco", "Walid", "Zeno", "Bartolo", "Ciro", "Duilio"]
-const LAST: Array[String] = ["Argano", "Bufera", "Catrame", "Dente", "Falce", "Ghiaia", "Incudine", "Lastra", "Morsa", "Notte", "Ortica",
-	"Pece", "Rasoio", "Selce", "Tenaglia", "Uncino", "Vipera", "Zavorra", "Brace", "Corvo", "Maglio", "Spina", "Trave", "Fosso"]
-
+## Everybody who can be picked: the first ones, then the people met on the way (see Rivals).
+static var FIGHTERS: Array[Dictionary] = FIRST_ONES + Rivals.everybody()
 
 static func build(index: int) -> Build:
 	return Build.from_dict(FIGHTERS[index].look)
@@ -94,20 +91,3 @@ static func profile(entry: Dictionary, stats: Array) -> BodyProfile:
 	p.wind = 0.60 + 0.075 * stats[2]
 	p.toughness = 0.70 + 0.060 * stats[3]
 	return p
-
-
-## Same seed, same man: the ladder is stable between sessions.
-static func contender(weight: int, rank: int) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7919 * (weight + 1) + 104729 * absi(rank + 3) + (611953 if rank < 0 else 0)
-	var strength := 3.4 + (10 - rank) * 0.55 + weight * 0.7
-	var stats := []
-	for i in 4:
-		stats.append(clampi(roundi(minf(strength, 10.5) + rng.randf_range(-1.8, 1.8)), 1, 11))
-	var heavy := weight / 2.0
-	var look := {skin = rng.randi() % 5, hair = rng.randi() % 6, hair_color = rng.randi() % 5, beard = rng.randi() % 5,
-		muscle = clampf(0.25 + mini(10 - rank, 12) * 0.055 + rng.randf_range(-0.1, 0.15), 0.1, 1.0),
-		fat = clampf(rng.randf_range(-0.1, 0.25) + heavy * 0.30, 0.0, 0.8), jaw = rng.randf_range(-1, 1), nose = rng.randf_range(-1, 1),
-		brow = rng.randf_range(-0.6, 1), tattoo = rng.randi() % 3, bottom_color = rng.randi() % 8, hands = 1, glove_color = rng.randi() % 8}
-	return {name = "%s %s" % [FIRST[rng.randi() % FIRST.size()], LAST[posmod(rank * 5 + weight * 7 + rng.randi() % 3, LAST.size())]], nick = "", weight = weight, temper = Temper.POOL[posmod(rank * 3 + weight * 4, Temper.POOL.size())],
-		stats = stats, tall = rng.randf_range(0.97, 1.02) + heavy * 0.04, kg = CLASS_KG[weight] - rng.randi_range(0, 4), look = look}
